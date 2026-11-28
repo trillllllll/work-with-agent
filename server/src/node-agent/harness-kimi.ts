@@ -319,7 +319,18 @@ export class KimiHarnessRuntime implements HarnessRuntime {
       return {};
     }
     if (method === 'model/list') {
+      if (params.refresh === true) {
+        if (this.turn) throw new CodexRejected('请等当前轮结束后刷新模型列表');
+        const resumed = await (await this.connect()).request('session/resume', {
+          sessionId: this.threadId, cwd: this.cwd, mcpServers: [],
+        }, 120_000).catch(failure);
+        if (resumed.sessionId && resumed.sessionId !== this.threadId) throw new Error('Kimi returned a different session');
+        if (!Array.isArray(resumed.configOptions)) throw new Error('Invalid Kimi model catalog');
+        // Do not change the saved/current permission mode as a side effect of reading a model list.
+        this.config = items(resumed.configOptions);
+      }
       const model = this.config.find((option) => option.id === 'model');
+      if (!Array.isArray(model?.options)) throw new Error('Invalid Kimi model catalog');
       const efforts = items(this.config.find((option) => option.id === 'thinking')?.options)
         .flatMap((option) => text(option.value) ? [{ reasoningEffort: text(option.value) }] : []);
       const choices = items(model?.options).flatMap((option) => Array.isArray(option.options)

@@ -7,7 +7,7 @@ import type { HarnessNotification } from './harness-codex.js';
 import { KimiHarnessRuntime } from './harness-kimi.js';
 import { kimiHistoryTurns, readKimiThread, readKimiTurns } from './harness-kimi-library.js';
 import { readHarnessLibrary } from './harness-library.js';
-import { readKimiSettings } from './harness-settings.js';
+import { changeKimiSelection, codexTurnSettings, readCodexSelection, readKimiSettings } from './harness-settings.js';
 
 vi.setConfig({ testTimeout: 20_000 });
 const stub = fileURLToPath(new URL('../../test/stub-kimi-acp.mjs', import.meta.url));
@@ -16,7 +16,7 @@ let directory = '';
 let cwd = '';
 let store = '';
 let notifications: Recorded[] = [];
-const knobs = ['HARNESS_TEST_KIMI_ASK', 'HARNESS_TEST_KIMI_HOLD', 'HARNESS_TEST_KIMI_LOCKED', 'HARNESS_TEST_KIMI_NO_IMAGE'];
+const knobs = ['HARNESS_TEST_KIMI_ASK', 'HARNESS_TEST_KIMI_HOLD', 'HARNESS_TEST_KIMI_LOCKED', 'HARNESS_TEST_KIMI_NO_IMAGE', 'HARNESS_TEST_KIMI_NO_MODEL', 'HARNESS_TEST_KIMI_CATALOG'];
 
 const until = async (check: () => boolean) => {
   const deadline = Date.now() + 10_000;
@@ -204,4 +204,41 @@ it('honours the negotiated image capability', async () => {
   await expect(send(app, threadId, 'cmd-image', '看图', { input: [{ type: 'text', text: '看图' }, { type: 'image', url: 'data:image/png;base64,AAAA' }] }))
     .rejects.toThrow('Kimi Code 当前模型不支持图片附件');
   await app.close();
+});
+
+it('recovers missing ACP current model independently of the selectable catalogue', async () => {
+  await start({ HARNESS_TEST_KIMI_NO_MODEL: '1' });
+  const gate = join(directory, 'catalog-ready');
+  vi.stubEnv('HARNESS_TEST_KIMI_CATALOG', gate);
+  const app = runtime();
+  try {
+    const result = await app.request('thread/start', { cwd });
+    const threadId = (result.thread as Record<string, string>).id;
+    const selection = readCodexSelection(result);
+    expect(await readKimiSettings(app, selection, true)).toMatchObject({ model: null, models: [], catalogAvailable: true });
+    await writeFile(gate, '');
+    const listed = await readKimiSettings(app, selection, true, true);
+    expect(listed).toMatchObject({ model: null, revision: 0, models: [
+      expect.objectContaining({ id: 'kimi-code/kimi-for-coding' }), expect.objectContaining({ id: 'kimi-code/k3.1-pro' }),
+    ] });
+    expect(notifications).toEqual([]);
+    expect((await persisted(threadId)).turns).toEqual([]);
+    const defaults = codexTurnSettings(selection, cwd, {}, true, false);
+    expect(defaults).not.toHaveProperty('model');
+    await send(app, threadId, 'default-model', 'fixture', defaults);
+    await settled('default-model');
+    expect((await persisted(threadId)).model).toBe('kimi-code/k3.1-pro');
+    const chosen = changeKimiSelection(listed, { model: 'kimi-code/kimi-for-coding' });
+    await send(app, threadId, 'chosen-model', 'fixture', codexTurnSettings(chosen, cwd, {}, true, false));
+    await settled('chosen-model');
+    expect(await persisted(threadId)).toMatchObject({ model: 'kimi-code/kimi-for-coding', mode: 'default' });
+    await app.close();
+    const restored = runtime();
+    try {
+      const resumed = await restored.request('thread/resume', { threadId });
+      expect(await readKimiSettings(restored, readCodexSelection(resumed), true)).toMatchObject({
+        model: null, models: expect.arrayContaining([expect.objectContaining({ id: 'kimi-code/kimi-for-coding' })]),
+      });
+    } finally { await restored.close(); }
+  } finally { await app.close(); }
 });

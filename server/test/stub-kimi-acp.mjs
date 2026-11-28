@@ -29,7 +29,7 @@ const modes = currentModeId => ({
   ],
 });
 const configOptions = current => [
-  { type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: current.model, options: [
+  { type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: process.env.HARNESS_TEST_KIMI_NO_MODEL ? undefined : current.model, options: process.env.HARNESS_TEST_KIMI_CATALOG && !existsSync(process.env.HARNESS_TEST_KIMI_CATALOG) ? [] : [
     { value: 'kimi-code/kimi-for-coding', name: 'K2.8 Preview' },
     { value: 'kimi-code/k3.1-pro', name: 'K3.1 Pro' },
   ] },

@@ -85,6 +85,7 @@ export class HarnessController {
   private stopped = false;
   private timeline = false;
   private settingsEnabled = false;
+  private modelSelection = false;
   private workspace = false;
   private permissionsEnabled = false;
   private advancedPermissions = false;
@@ -101,10 +102,10 @@ export class HarnessController {
   private get bindingPath() { return resolve(this.directory, 'session.json'); }
 
   consume(lease: Assignment, timeline = false, settings = false, workspace = false, permissions = false, advancedPermissions = false,
-    adapterOptions = false) {
+    adapterOptions = false, modelSelection = false) {
     if (this.stopped || this.work) return;
     this.nativeApprovalOptions = (this.harness === 'opencode' || this.harness === 'kimi') && permissions && adapterOptions;
-    this.work = this.processLease(lease, timeline, settings, workspace, permissions, permissions && advancedPermissions).finally(() => {
+    this.work = this.processLease(lease, timeline, settings, workspace, permissions, permissions && advancedPermissions, modelSelection).finally(() => {
       this.work = null;
       this.lastWork = Date.now();
       this.drainQueue();
@@ -112,13 +113,15 @@ export class HarnessController {
     return this.work;
   }
 
-  private async processLease(lease: Assignment, timeline: boolean, settings: boolean, workspace: boolean, permissions: boolean, advancedPermissions: boolean) {
+  private async processLease(lease: Assignment, timeline: boolean, settings: boolean, workspace: boolean, permissions: boolean, advancedPermissions: boolean, modelSelection: boolean) {
     if (!this.release) this.release = await exclusiveDataGuard([resolve(this.directory, 'owner')]);
     const permissionsChanged = this.permissionsEnabled !== permissions || this.advancedPermissions !== advancedPermissions;
-    if (this.timeline !== timeline || this.settingsEnabled !== settings || this.workspace !== workspace || permissionsChanged) {
+    if (this.timeline !== timeline || this.settingsEnabled !== settings || this.workspace !== workspace || permissionsChanged || this.modelSelection !== modelSelection) {
       await this.upload?.catch(() => undefined);
       this.timeline = timeline;
       this.settingsEnabled = settings;
+      if (this.app && this.modelSelection !== modelSelection) this.seq++;
+      this.modelSelection = modelSelection;
       this.workspace = workspace;
       this.permissionsEnabled = permissions;
       this.advancedPermissions = advancedPermissions;
@@ -349,11 +352,11 @@ export class HarnessController {
     this.snapshotNeeded = true;
   }
 
-  private settings(app: HarnessRuntime, selection: HarnessSettingsSelection, binding: Binding) {
-    if (this.harness === 'claude') return readClaudeSettings(app, selection, this.permissionsEnabled, this.advancedPermissions);
-    if (this.harness === 'grok') return readGrokSettings(app, selection, this.permissionsEnabled);
-    if (this.harness === 'kimi') return readKimiSettings(app, selection, this.permissionsEnabled);
-    if (this.harness === 'dsh') return readDshSettings(app, selection, this.advancedPermissions);
+  private settings(app: HarnessRuntime, selection: HarnessSettingsSelection, binding: Binding, refresh = false) {
+    if (this.harness === 'claude') return readClaudeSettings(app, selection, this.permissionsEnabled, this.advancedPermissions, refresh);
+    if (this.harness === 'grok') return readGrokSettings(app, selection, this.permissionsEnabled, refresh);
+    if (this.harness === 'kimi') return readKimiSettings(app, selection, this.permissionsEnabled, refresh);
+    if (this.harness === 'dsh') return readDshSettings(app, selection, this.advancedPermissions, refresh);
     if (this.harness === 'opencode') return readOpenCodeSettings(app, selection);
     return readCodexSettings(app, selection, this.workspace ? { cwd: binding.cwd, provider: binding.modelProvider } : undefined,
       this.permissionsEnabled, this.advancedPermissions);
@@ -442,6 +445,15 @@ export class HarnessController {
         return;
       }
       const configuring = Object.keys(command.changes).length > 0;
+      if (!configuring && (this.harness === 'dsh' || this.harness === 'kimi') && current?.status === 'inProgress') {
+        throw new CodexRejected('请等当前轮结束后刷新模型列表');
+      }
+      // Clicking an already-selected model is not a request to change the effective permission selection.
+      if (Object.keys(command.changes).length === 1 && command.changes.model === before.model) {
+        await writeJson(this.bindingPath, { ...binding, settingsCommand: command.commandId });
+        binding.settingsCommand = command.commandId;
+        return;
+      }
       if (configuring && this.harness === 'claude' && this.advancedPermissions) {
         before = { ...before, permissionModes: await readClaudePermissionModes(app, command.changes.model ?? before.model, true) };
       }
@@ -449,7 +461,12 @@ export class HarnessController {
         : this.harness === 'claude' ? changeClaudeSelection(before, command.changes)
           : this.harness === 'grok' ? changeGrokSelection(before, command.changes)
             : this.harness === 'kimi' ? changeKimiSelection(before, command.changes) : changeCodexSelection(before, command.changes);
-      const view = configuring ? { ...before, ...settings } : await this.settings(app, settings, binding);
+      // Codex's collaboration-mode settings require a concrete model. Do not invent one
+      // from the registry or silently start a different mode when the user toggles it.
+      if (this.harness === 'codex' && !settings.model && settings.mode !== before.mode) {
+        throw new CodexRejected('请先选择模型，再切换工作模式');
+      }
+      const view = configuring ? { ...before, ...settings } : await this.settings(app, settings, binding, true);
       await writeJson(this.bindingPath, { ...binding, settings, settingsCommand: command.commandId });
       binding.settings = settings;
       binding.settingsCommand = command.commandId;
@@ -498,7 +515,7 @@ export class HarnessController {
     }
     if (command.operation === 'approvePlan') {
       const settings = binding.settings;
-      if (!settings || settings.mode !== 'plan' || current?.id !== command.turnId || current.status !== 'completed'
+      if (!settings?.model || settings.mode !== 'plan' || current?.id !== command.turnId || current.status !== 'completed'
           || !this.view.plan?.ready || this.view.plan.turnId !== command.turnId || this.view.queue?.items.length) {
         throw new CodexRejected('当前计划已变更，请刷新后重试');
       }
@@ -590,9 +607,12 @@ export class HarnessController {
       throw new CodexRejected('此权限模式需要新版页面和电脑执行器，请刷新后重试');
     }
     const nameFirstTurn = this.library && this.harness === 'codex' && !binding.native && !this.view.turn;
+    // A newly exposed model-less Codex view must not start overriding native sandbox/approval
+    // defaults just because settings are now visible. After an explicit change, use the saved settings.
     const overrides = this.harness !== 'zcode' && settings && (this.settingsEnabled || settings.revision > 0)
-      ? this.harness === 'opencode' ? { model: settings.model, effort: settings.effort, collaborationMode: { mode: settings.mode } }
-        : codexTurnSettings(settings, binding.cwd, this.workspaceSandbox, this.view.settings?.planAvailable === true)
+      && (this.harness !== 'codex' || settings.model !== null || settings.revision > 0)
+      ? this.harness === 'opencode' ? { ...(settings.model ? { model: settings.model, effort: settings.effort } : {}), collaborationMode: { mode: settings.mode } }
+        : codexTurnSettings(settings, binding.cwd, this.workspaceSandbox, this.view.settings?.planAvailable === true, this.harness === 'codex')
       : {};
     const input = await codexInput(binding.cwd, value, attachments);
     if (app instanceof ClaudeHarnessRuntime && !binding.native && !binding.claudeStarted) {
@@ -858,9 +878,14 @@ export class HarnessController {
 
   private emit(event: HarnessEvent, schedule = true) {
     this.view = applyHarnessEvent(this.view, event);
-    const wire = harnessEventForClient(event, this.timeline, this.settingsEnabled, this.workspace, this.permissionsEnabled, this.advancedPermissions);
-    if (!wire) return;
-    this.events.push({ seq: ++this.seq, event: wire });
+    const wire = harnessEventForClient(event, this.timeline, this.settingsEnabled, this.workspace, this.permissionsEnabled, this.advancedPermissions, this.modelSelection);
+    if (!wire) {
+      // A legacy relay must lose a previously advertised settings view, not retain a stale model.
+      if (event.kind === 'settings' && this.settingsEnabled && !this.modelSelection && event.settings.model === null) {
+        this.snapshotNeeded = true;
+        this.seq++;
+      } else return;
+    } else this.events.push({ seq: ++this.seq, event: wire });
     if (this.events.length > HARNESS_EVENTS) {
       this.events = this.events.slice(-HARNESS_EVENTS);
       this.snapshotNeeded = true;
@@ -886,7 +911,7 @@ export class HarnessController {
       const snapshot: HarnessSnapshot = { type: 'snapshot', threadId: binding.threadId, epoch: binding.epoch, seq: this.seq, view: this.view };
       const sendingSnapshot = this.snapshotNeeded;
       const sequence = sendingSnapshot ? snapshot.seq : batch.at(-1)!.seq;
-      const result = await this.sync(binding.sessionId, sendingSnapshot ? harnessSnapshotForClient(snapshot, this.timeline, this.settingsEnabled, this.workspace, this.permissionsEnabled, this.advancedPermissions)
+      const result = await this.sync(binding.sessionId, sendingSnapshot ? harnessSnapshotForClient(snapshot, this.timeline, this.settingsEnabled, this.workspace, this.permissionsEnabled, this.advancedPermissions, this.modelSelection)
         : { type: 'events', epoch: binding.epoch, events: batch });
       if (this.binding !== binding) return;
       if (result.snapshotRequested) {
@@ -895,7 +920,7 @@ export class HarnessController {
         continue;
       }
       this.events = this.events.filter((event) => event.seq > sequence);
-      this.snapshotNeeded = this.events.length > 0 && this.events[0].seq !== sequence + 1;
+      this.snapshotNeeded = this.seq > sequence && this.events[0]?.seq !== sequence + 1;
     }
   }
 

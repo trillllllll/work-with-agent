@@ -27,7 +27,7 @@ export class ClaudeHarnessRuntime implements HarnessRuntime {
   private bypassEnabled = false;
   private effort: string | null = null;
   private needsNativeHistory = false;
-  private models: Frame[] = [];
+  private models: Frame[] | null = null;
   private requests = new Map<string, (result: Frame | Error) => void>();
   private tools = new Map<string, NativeTool>();
   private awaitingToolResult = new Map<string, string | undefined>();
@@ -77,7 +77,7 @@ export class ClaudeHarnessRuntime implements HarnessRuntime {
       ...(enableBypass ? ['--allow-dangerously-skip-permissions'] : []),
       // Effort only exists as a launch flag; a changed level relaunches and resumes the same session.
       ...(effort ? ['--effort', effort] : []),
-      resume ? '--resume' : '--session-id', threadId,
+      ...(threadId ? [resume ? '--resume' : '--session-id', threadId] : []),
     ], { cwd: this.cwd, env, stdio: 'pipe', windowsHide: true });
     this.child = child;
     child.stderr.resume();
@@ -99,7 +99,7 @@ export class ClaudeHarnessRuntime implements HarnessRuntime {
       this.receive(frame);
     });
     const hello = await this.control('initialize');
-    this.models = items(hello.models);
+    this.models = Array.isArray(hello.models) ? items(hello.models) : null;
     this.permissionMode = claudePermissionMode.safeParse(hello.current_permission_mode).data ?? 'default';
     const previous = resume ? (await readClaudeTurns(threadId, this.cwd, null, 1)).data[0] : null;
     return {
@@ -113,7 +113,7 @@ export class ClaudeHarnessRuntime implements HarnessRuntime {
     const settings = await this.control('get_settings').catch(() => null);
     if (!settings?.effective || typeof settings.effective !== 'object' || Array.isArray(settings.effective)) return [];
     const permissions = asObject(asObject(settings.effective).permissions);
-    const option = this.models.find((item) => item.value === model);
+    const option = this.models?.find((item) => item.value === model);
     return [
       ...(option?.supportsAutoMode === true && permissions.disableAutoMode !== 'disable' ? ['auto'] : []),
       ...(this.canEnableBypass && permissions.disableBypassPermissionsMode !== 'disable' ? ['bypassPermissions'] : []),
@@ -242,10 +242,19 @@ export class ClaudeHarnessRuntime implements HarnessRuntime {
       return this.resume(threadId);
     }
     if (method === 'thread/turns/list') return readClaudeTurns(threadId, this.cwd, text(params.cursor) || null, Number(params.limit) || 20);
-    if (method === 'model/list') return { data: this.models.map((model) => ({
-      model: model.value, displayName: model.displayName,
-      supportedReasoningEfforts: claudeEfforts.map((effort) => ({ reasoningEffort: effort })),
-    })) };
+    if (method === 'model/list') {
+      if (params.refresh === true) {
+        // initialize advertises models; probe in the same cwd without sending a user frame or resuming the original UUID.
+        const probe = new ClaudeHarnessRuntime(this.cwd, () => undefined, () => undefined);
+        try { await probe.launch('', false); this.models = probe.models; }
+        finally { await probe.close(); }
+      }
+      if (!this.models) throw new Error('Invalid Claude Code model catalog');
+      return { data: this.models.map((model) => ({
+        model: model.value, displayName: model.displayName,
+        supportedReasoningEfforts: claudeEfforts.map((effort) => ({ reasoningEffort: effort })),
+      })) };
+    }
     if (method === 'collaborationMode/list') return { data: [{ mode: 'default' }, { mode: 'plan' }] };
     if (method === 'permissionMode/list') return { data: await this.advancedModes(text(params.model) || this.model) };
     if (method === 'turn/start') return this.send(params);

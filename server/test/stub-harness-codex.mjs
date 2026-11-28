@@ -24,7 +24,7 @@ let requestId = 800;
 
 const send = (data) => console.log(JSON.stringify(data));
 const reply = (id, result) => send({ id, result });
-const sessionInfo = () => ({ thread, modelProvider, model: thread.model ?? 'fixture-default',
+const sessionInfo = () => ({ thread, modelProvider, ...(process.env.HARNESS_TEST_CODEX_NO_MODEL ? {} : { model: thread.model ?? 'fixture-default' }),
   reasoningEffort: thread.effort ?? 'medium', sandbox: { type: 'workspaceWrite' } });
 const notify = (method, params) => send({ method, params: { threadId, ...params } });
 const persist = () => library ? writeFileSync(file(threadId), JSON.stringify({ thread, turns: history }))

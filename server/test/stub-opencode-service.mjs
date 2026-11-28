@@ -138,7 +138,7 @@ const server = createServer(async (request, response) => {
     const data = read();
     const id = 'ses_test_' + (data.counters.session = (data.counters.session ?? 0) + 1);
     data.sessions.push({ id, projectID: 'proj_' + (body?.location?.directory ?? '').length, title: '',
-      agent: null, model: { id: 'stub-model', providerID: 'opencode' }, outcome: null, running: false, messages: [],
+      agent: null, ...(process.env.HARNESS_TEST_OPENCODE_NO_MODEL ? {} : { model: { id: 'stub-model', providerID: 'opencode' } }), outcome: null, running: false, messages: [],
       location: { directory: body?.location?.directory ?? '' }, permissions: [],
       time: { created: Date.now(), updated: Date.now() } });
     save(data);
@@ -237,6 +237,10 @@ const server = createServer(async (request, response) => {
     return send(204);
   }
   if (request.method === 'GET' && url.pathname === '/api/model') {
+    const file = process.env.HARNESS_TEST_OPENCODE_CATALOG;
+    const state = file && existsSync(file) ? readFileSync(file, 'utf8') : 'ready';
+    if (state === 'error') return send(503, { message: 'fixture catalog offline' });
+    if (state === 'empty') return send(200, { data: [] });
     return send(200, { data: [
       { id: 'stub-model', name: 'Stub Model', providerID: 'opencode', enabled: true,
         variants: [{ id: 'low', settings: { reasoningEffort: 'low' } }, { id: 'high', settings: { reasoningEffort: 'high' } }] },

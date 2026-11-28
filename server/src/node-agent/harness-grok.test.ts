@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { readCodexSelection, readGrokSettings, changeGrokSelection, codexTurnSettings } from './harness-settings.js';
 import { GrokAgentRuntime, grokAvailable } from './harness-grok.js';
 
 const sessionId = '01a21348-ae50-7260-9166-0480e752ad35';
@@ -20,7 +21,7 @@ const note = (entry) => appendFileSync(log, JSON.stringify(entry) + '\\n');
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
 const update = (u) => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } });
 const configOptions = [
-  { id: 'model', name: 'Model', type: 'select', currentValue: 'grok-test', options: [{ id: 'grok-test', name: 'Grok Test' }] },
+  { id: 'model', name: 'Model', type: 'select', currentValue: process.env.DOVUN_FAKE_GROK_NO_MODEL ? undefined : 'grok-test', options: [{ id: 'grok-test', name: 'Grok Test' }] },
   { id: 'reasoning_effort', name: 'Effort', type: 'select', currentValue: 'low', options: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
 ];
 const modes = { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] };
@@ -36,7 +37,7 @@ lines.on('line', (line) => {
   }
   note({ method: message.method, params: message.params });
   if (message.method === 'initialize') {
-    send({ id: message.id, result: { protocolVersion: 1, authMethods: [], _meta: { defaultAuthMethodId: 'grok.com', modelState: { availableModels: [
+    send({ id: message.id, result: { protocolVersion: 1, authMethods: [], _meta: { defaultAuthMethodId: 'grok.com', modelState: { availableModels: process.env.DOVUN_FAKE_GROK_EMPTY_CATALOG ? [] : [
       { modelId: 'grok-test', name: 'Grok Test', _meta: { totalContextTokens: 100000, reasoningEfforts: [
         { id: 'low', value: 'low', label: 'Low', default: true }, { id: 'high', value: 'high', label: 'High', default: false }] } },
     ] } } } });
@@ -242,3 +243,34 @@ it('rejects unknown sessions and image attachments, and surfaces the native logi
     await rm(setup.root, { recursive: true, force: true });
   }
 }, 20_000);
+
+it('keeps an unknown Grok model unset and refreshes the native catalogue on demand', async () => {
+  vi.stubEnv('DOVUN_FAKE_GROK_NO_MODEL', '1');
+  vi.stubEnv('DOVUN_FAKE_GROK_EMPTY_CATALOG', '1');
+  const setup = await harness();
+  const calls = async () => (await readFile(setup.log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  try {
+    const begun = await setup.runtime.request('thread/start', { cwd: setup.project });
+    const selection = readCodexSelection(begun);
+    expect(await readGrokSettings(setup.runtime, selection, true)).toMatchObject({ model: null, models: [], catalogAvailable: true });
+    vi.stubEnv('DOVUN_FAKE_GROK_EMPTY_CATALOG', '');
+    const view = await readGrokSettings(setup.runtime, selection, true, true);
+    expect(view).toMatchObject({ model: null, revision: 0, models: [{ id: 'grok-test' }] });
+    expect((await calls()).map(({ method }) => method)).toEqual(['initialize', 'session/new', 'initialize']);
+    await setup.runtime.request('turn/start', { ...codexTurnSettings(selection, setup.project, {}, true, false),
+      threadId: sessionId, input: [{ type: 'text', text: 'Regular prompt' }] });
+    await setup.until(entry => entry.method === 'turn/completed');
+    expect((await calls()).filter(({ method }) => method === 'session/set_config_option')).toEqual([]);
+    const changed = changeGrokSelection(view, { model: 'grok-test' });
+    expect(changed.model).toBe('grok-test');
+    await setup.runtime.request('turn/start', { ...codexTurnSettings(changed, setup.project, {}, true, false),
+      threadId: sessionId, input: [{ type: 'text', text: 'Regular prompt' }] });
+    expect((await calls()).filter(({ method, params }) => method === 'session/set_config_option' && params.configId === 'model')).toEqual([
+      expect.objectContaining({ params: { sessionId, configId: 'model', value: { value: 'grok-test' } } }),
+    ]);
+  } finally {
+    await setup.runtime.close();
+    vi.unstubAllEnvs();
+    await rm(setup.root, { recursive: true, force: true });
+  }
+});

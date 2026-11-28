@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -36,10 +36,15 @@ function complete(prompt) {
 
 for await (const line of createInterface({ input: process.stdin })) {
   const frame = JSON.parse(line);
+  if (process.env.HARNESS_TEST_CLAUDE_CALLS) appendFileSync(process.env.HARNESS_TEST_CLAUDE_CALLS,
+    JSON.stringify({ type: frame.type, ...frame.request, ...(frame.type === 'user' ? { model, permissionMode } : {}) }) + '\n');
   if (frame.type === 'control_request') {
     const { subtype, mode } = frame.request;
     let response = {};
-    if (subtype === 'initialize') response = { models, current_permission_mode: permissionMode };
+    if (subtype === 'initialize') {
+      const catalog = process.env.HARNESS_TEST_CLAUDE_CATALOG;
+      response = { models: catalog && existsSync(catalog) ? JSON.parse(readFileSync(catalog, 'utf8')) : models, current_permission_mode: permissionMode };
+    }
     if (subtype === 'get_settings') response = { effective: {} };
     if (subtype === 'set_model') model = frame.request.model;
     if (subtype === 'set_permission_mode') {

@@ -346,13 +346,13 @@ export async function listHarnessSessions(raw: unknown = {}) {
     nextCursor: hasMore ? sessions.at(-1)!.id : null,
   };
 }
-export async function readHarnessSession(id: string, timeline = false, settings = false, workspace = false, permissions = false, advanced = false) {
+export async function readHarnessSession(id: string, timeline = false, settings = false, workspace = false, permissions = false, advanced = false, modelSelection = false) {
   const row = await prisma.harnessSession.findUnique({ where: { id } });
   if (!row) throw new DomainError('HARNESS_NOT_FOUND', '会话不存在', 404);
   const node = await prisma.agentNode.findUnique({ where: { id: row.nodeId } });
   const view = cache.get(id);
   const snapshot = view?.snapshot.epoch === row.epoch ? view.snapshot : null;
-  return { ...sessionDto(row, node, (await firstPrompts([row])).get(id)), snapshot: snapshot && harnessSnapshotForClient(snapshot, timeline, settings, workspace, permissions, advanced),
+  return { ...sessionDto(row, node, (await firstPrompts([row])).get(id)), snapshot: snapshot && harnessSnapshotForClient(snapshot, timeline, settings, workspace, permissions, advanced, modelSelection),
     current: !!view && !view.stale && view.snapshot.epoch === row.epoch };
 }
 export async function createHarnessSession(body: unknown) {
@@ -718,19 +718,19 @@ export async function syncHarness(node: AgentNode, id: string, raw: unknown) {
 }
 
 export function subscribeHarness(id: string, after: { epoch: number; seq: number } | null, emit: (event: StreamEvent) => void,
-  timeline = false, library = false, settings = false, workspace = false, permissions = false, advanced = false) {
+  timeline = false, library = false, settings = false, workspace = false, permissions = false, advanced = false, modelSelection = false) {
   let cursor = after;
-  const projectEvent = (event: HarnessEvent) => harnessEventForClient(event, timeline, settings, workspace, permissions, advanced);
+  const projectEvent = (event: HarnessEvent) => harnessEventForClient(event, timeline, settings, workspace, permissions, advanced, modelSelection);
   const send = (frame: StreamEvent) => {
     if (frame.type === 'snapshot') {
       cursor = frame;
-      emit(harnessSnapshotForClient(frame, timeline, settings, workspace, permissions, advanced));
+      emit(harnessSnapshotForClient(frame, timeline, settings, workspace, permissions, advanced, modelSelection));
       return;
     }
     if (frame.type === 'event') {
       const event = projectEvent(frame.event);
       if (!event) {
-        if (frame.event.kind === 'settings' && settings && requiresAdvancedPermissions(frame.event.settings)) {
+        if (frame.event.kind === 'settings' && settings && (requiresAdvancedPermissions(frame.event.settings) || !modelSelection && frame.event.settings.model === null)) {
           const snapshot = cache.get(id)?.snapshot;
           if (snapshot) send(snapshot);
         }

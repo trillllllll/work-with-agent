@@ -232,16 +232,18 @@ test('opens a project OpenCode history on a phone and continues its original ses
     await mkdir(project);
     const threadId = 'ses_opencode_mac_original';
     const store = join(root, 'opencode-store.json');
+    const catalog = join(root, 'catalog');
+    await writeFile(catalog, 'empty');
     await writeFile(store, JSON.stringify({ counters: { session: 1 }, sessions: [{
       id: threadId, title: 'Mac 上的原 OpenCode 对话', agent: 'build', outcome: 'succeeded', running: false,
-      model: { id: 'stub-model', providerID: 'opencode' }, location: { directory: project }, permissions: [],
+      location: { directory: project }, permissions: [],
       time: { created: 1, updated: 2 }, messages: [
         { id: 'user-original', type: 'user', text: '原 OpenCode 历史消息', time: { created: 1 } },
         { id: 'assistant-original', type: 'assistant', content: [{ type: 'text', text: '原 OpenCode 历史回复' }], time: { created: 2 } },
         { id: 'idle-original', type: 'idle', outcome: 'succeeded', time: { created: 2 } },
       ] }] }));
     service = spawn(process.execPath, [resolve('server/test/stub-opencode-service.mjs'), '--port=0'], {
-      env: { ...process.env, HARNESS_TEST_OPENCODE_STORE: store, HARNESS_TEST_OPENCODE_ASK: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+      env: { ...process.env, HARNESS_TEST_OPENCODE_STORE: store, HARNESS_TEST_OPENCODE_ASK: '1', HARNESS_TEST_OPENCODE_NO_MODEL: '1', HARNESS_TEST_OPENCODE_CATALOG: catalog }, stdio: ['ignore', 'pipe', 'inherit'] });
     const port = await new Promise<number>((resolve) => {
       service!.stdout!.on('data', (chunk) => {
         const match = /"port":(\d+)/.exec(String(chunk));
@@ -274,10 +276,24 @@ test('opens a project OpenCode history on a phone and continues its original ses
     const projectAllow = chat.getByRole('button', { name: '本项目内允许匹配操作', exact: true });
     await expect(projectAllow).toBeVisible();
     await expect(chat.getByRole('button', { name: '本会话内允许', exact: true })).toHaveCount(0);
+    await expect(chat.locator('header.assistant-header')).toHaveCount(1);
+    await expect(chat.getByRole('button', { name: '会话设置' })).toContainText('跟随本机默认');
     await chat.getByRole('button', { name: '会话设置' }).tap();
     const settings = phone.getByRole('dialog', { name: '会话设置' });
     await expect(settings.getByText(/工具权限由 Mac 上的 OpenCode 项目规则决定/)).toBeVisible();
     await expect(settings.getByText('只读', { exact: true })).toHaveCount(0);
+    await expect(settings.getByText('本机暂未返回可用模型。')).toBeVisible();
+    await writeFile(catalog, 'error');
+    await settings.getByRole('button', { name: '刷新模型列表' }).tap();
+    await expect(settings.getByText('暂时读不到 Mac 上的模型列表。')).toBeVisible();
+    await writeFile(catalog, 'ready');
+    await settings.getByRole('button', { name: '刷新模型列表' }).tap();
+    const plain = settings.getByRole('radio', { name: 'Stub Plain', exact: true });
+    await expect(plain).toBeEnabled();
+    await expect(plain).not.toBeChecked();
+    await expect(settings.getByRole('radio', { name: 'Stub Model', exact: true })).not.toBeChecked();
+    await plain.tap();
+    await expect(plain).toBeChecked();
     await phone.keyboard.press('Escape');
     await expect(settings).toBeHidden();
     const composer = chat.getByRole('textbox', { name: '输入消息' });
@@ -287,6 +303,8 @@ test('opens a project OpenCode history on a phone and continues its original ses
     await projectAllow.tap();
     await expect(chat.getByText('OpenCode stub 记得 从手机接着聊', { exact: true })).toBeVisible({ timeout: 12_000 });
     await expect(chat.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
+    expect(JSON.parse(await readFile(store, 'utf8')).sessions.find((row: { id: string }) => row.id === threadId).model)
+      .toEqual({ providerID: 'opencode', id: 'stub-plain' });
     const id = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('sessionId');
     expect((await data<{ threadId: string }>(await request.get(apiUrl + '/' + id))).threadId).toBe(threadId);
     await composer.fill('模拟 OpenCode 执行失败');
@@ -305,6 +323,9 @@ test('opens a project OpenCode history on a phone and continues its original ses
     const newId = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('sessionId');
     expect(newId).not.toBe(id);
     await expect.poll(async () => (await data<{ threadId: string }>(await request.get(apiUrl + '/' + newId))).threadId).toMatch(/^ses_test_/);
+    await expect(chat.getByRole('button', { name: '会话设置' })).toContainText('跟随本机默认', { timeout: 12_000 });
+    await chat.getByRole('button', { name: '会话设置' }).tap();
+    await expect(settings.getByRole('radio', { name: 'Stub Plain', exact: true })).toBeEnabled();
   } finally {
     for (const child of [agent, service]) {
       if (child && child.exitCode === null && child.signalCode === null) {

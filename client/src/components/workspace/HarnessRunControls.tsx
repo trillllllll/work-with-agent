@@ -128,7 +128,7 @@ export function HarnessQueueControls({ queue, running, disabled, act }: {
       return <div key={item.id} className="flex min-w-0 items-center gap-2">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm" title={item.text}>{item.text}</p>
-          <p className="truncate text-xs text-muted-foreground">{item.error || (item.status === 'starting' ? t('harness.queue.starting') : item.settings?.model)}</p>
+          <p className="truncate text-xs text-muted-foreground">{item.error || (item.status === 'starting' ? t('harness.queue.starting') : item.settings && (item.settings.model ?? t('harness.settings.followDefault')))}</p>
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button size="sm" variant="ghost" type="button" className="min-h-11" disabled={disabled || item.status === 'starting'}>{t('harness.queue.actions')}</Button></DropdownMenuTrigger>

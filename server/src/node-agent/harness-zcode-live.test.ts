@@ -212,3 +212,73 @@ it('preserves the desktop conversation, command IDs and streaming tool rows acro
   } finally { await live.close(); }
   expect(close).toHaveBeenCalledOnce();
 });
+
+it.each(['new', 'original'] as const)('exposes a model-less %s ZCode session and refreshes catalogues without changing its config', async (source) => {
+  const cwd = process.cwd(), threadId = 'sess_no_model', topic = 'conversation/' + threadId, subscriptionId = 'model-picker';
+  const workspace = { workspacePath: cwd, workspaceKey: cwd };
+  let emit: (wire: Record<string, unknown>) => void;
+  let revision = 4;
+  let config: Record<string, unknown> = { mode: 'build', planEnabled: false };
+  let catalogue: 'empty' | 'failed' | 'ready' | 'replaced' = 'empty';
+  const nativeActions: Array<Record<string, unknown>> = [];
+  const snapshot = () => emit({ topic, subscriptionId, wireVersion: 3, kind: 'complete',
+    frame: { topic, subscriptionId, fromSeq: 0, toSeq: revision, payload: { kind: 'snapshot', snapshot: {
+      sessionId: threadId, revision, config, rows: { window: [] }, pendingInteractions: [],
+    } } },
+  });
+  const request = vi.fn(async (name: string, arg: Record<string, unknown>) => {
+    if (name === 'session/list') return { sessions: [{ sessionId: threadId, workspace, updatedAt: 1 }] };
+    if (name === 'session/resume') {
+      if (catalogue === 'failed') throw new Error('fixture unavailable');
+      return { session: { sessionId: threadId }, settings: { model: { available: catalogue === 'empty' ? []
+        : (catalogue === 'ready' ? ['a', 'b'] : ['c']).map(modelId => ({ ref: { providerId: 'fixture', modelId }, label: modelId })) } } };
+    }
+    if (name === 'provider/refreshRegistry') return {};
+    if (name === 'v4/conversation/subscribe' || name === 'v4/conversation/resync') {
+      snapshot();
+      return { ack: { subscriptionId } };
+    }
+    expect(name).toBe('v4/command');
+    if (arg.type === 'createSession') return { commandId: arg.commandId, status: 'accepted',
+      result: { type: 'createSession', sessionId: threadId } };
+    nativeActions.push(arg);
+    if (arg.type === 'switchModelConfig') {
+      expect(arg.baseRevision).toBe(revision);
+      config = { ...config, ...(arg.payload as object) };
+      revision++;
+    }
+    return { commandId: arg.commandId, status: 'accepted' };
+  });
+  vi.mocked(openZCode).mockImplementation(async (_cwd, onMessage) => {
+    emit = (wire) => onMessage('v4/conversation/frame', wire);
+    return { request, close: vi.fn(async () => undefined) } as unknown as Awaited<ReturnType<typeof openZCode>>;
+  });
+  const live = await ZCodeLiveConversation.open(cwd, source === 'new' ? { createCommandId: 'create' } : threadId,
+    vi.fn(), vi.fn(), () => true, vi.fn(async () => undefined));
+  try {
+    const first = live.settings()!;
+    expect(first).toMatchObject({ model: null, models: [], catalogAvailable: true, permissionMode: 'build' });
+    catalogue = 'failed';
+    expect(await live.selectModel(undefined, 'failed', first.revision)).toMatchObject({
+      model: null, models: [], catalogAvailable: false, revision: first.revision,
+    });
+    catalogue = 'ready';
+    const recovered = (await live.selectModel(undefined, 'ready', first.revision))!;
+    expect(recovered).toMatchObject({ model: null, models: [{ id: 'fixture/a' }, { id: 'fixture/b' }], catalogAvailable: true, revision: first.revision });
+    expect(nativeActions).toEqual([]);
+    await live.send('fixture default', 'default');
+    expect(nativeActions.map(({ type }) => type)).toEqual(['sendText']);
+    const chosen = (await live.selectModel('fixture/b', 'pick', first.revision))!;
+    expect(chosen).toMatchObject({ model: 'fixture/b', permissionMode: 'build' });
+    expect(chosen.revision).not.toBe(first.revision);
+    expect(await live.selectModel('fixture/b', 'same', chosen.revision)).toEqual(chosen);
+    expect(nativeActions.map(({ type }) => type)).toEqual(['sendText', 'switchModelConfig']);
+    catalogue = 'replaced';
+    expect(await live.selectModel(undefined, 'reload', chosen.revision)).toMatchObject({
+      model: 'fixture/b', models: [{ id: 'fixture/c' }], revision: chosen.revision,
+    });
+    const changed = await live.selectModel('fixture/c', 'replace', chosen.revision);
+    expect(changed).toMatchObject({ model: 'fixture/c', permissionMode: 'build' });
+    expect(nativeActions.map(({ type }) => type)).toEqual(['sendText', 'switchModelConfig', 'switchModelConfig']);
+  } finally { await live.close(); }
+});

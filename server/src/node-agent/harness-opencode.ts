@@ -70,7 +70,7 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
     this.agent = agent;
     return {
       thread: { id: codexText(session.id), cwd: this.cwd, status: { type: 'idle' } },
-      model: this.model, modelProvider: 'opencode',
+      model: this.model, reasoningEffort: this.variant, modelProvider: 'opencode',
       collaborationMode: { mode: agent === 'plan' ? 'plan' : 'default' },
     };
   }
@@ -160,7 +160,8 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
       const service = await this.connect();
       const page = await openCodeRequest<{ data?: Frame[] }>(service, 'GET',
         `/api/model?location%5Bdirectory%5D=${encodeURIComponent(this.cwd)}`);
-      this.models = codexItems(page.data).filter((model) => codexText(model.id) && model.enabled !== false)
+      if (!Array.isArray(page.data)) throw new Error('Invalid OpenCode model list');
+      this.models = codexItems(page.data).filter((model) => codexText(model.id) && codexText(model.providerID) && model.enabled !== false)
         .map((model) => {
           const efforts = variantEfforts(model);
           return {
@@ -186,10 +187,9 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
     if (this.turn || this.pendingEvents) throw new CodexRejected('当前轮仍在运行，请稍候再试');
     const model = codexText(params.model);
     const effort = codexText(params.effort) || null;
-    const mode = asObject(params.collaborationMode).mode === 'plan' ? 'plan' : 'default';
-    const target = model || this.model;
-    if (target && (target !== this.model || effort !== this.variant)) await this.switchModel(target, effort);
-    await this.switchAgent(mode);
+    const mode = asObject(params.collaborationMode).mode;
+    if (model && (model !== this.model || effort !== this.variant)) await this.switchModel(model, effort);
+    if (mode === 'plan' || mode === 'default') await this.switchAgent(mode);
     const inputs = codexItems(params.input);
     const text = inputs.filter((part) => part.type === 'text').map((part) => codexText(part.text)).join('\n');
     const files = inputs.flatMap<Frame>((part) => {

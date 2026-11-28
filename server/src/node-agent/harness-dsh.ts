@@ -27,6 +27,7 @@ export class DshHarnessRuntime implements HarnessRuntime {
   private turn: { id: string; cancelled: boolean; bridged: boolean } | null = null;
   private config: Frame[] = [];
   private catalog: Frame[] | null = null;
+  private registryCatalog = false;
   private image = false;
   private preset: string = PRESET.workspaceWrite;
   private tools = new Map<string, Frame & { description: string }>();
@@ -92,14 +93,39 @@ export class DshHarnessRuntime implements HarnessRuntime {
     };
   }
 
-  private async models() {
+  private async models(refresh = false) {
+    if (refresh) {
+      if (this.turn) throw new CodexRejected('请等当前轮结束后刷新模型列表');
+      if (this.bridgeReady) {
+        // The bridge reads the providers directly, without taking the session's write lock again.
+        const answer = await this.bridge!.call<{ models?: unknown }>('catalog', {}, 5_000);
+        if (!Array.isArray(answer?.models)) throw new Error('Invalid DSH model catalog');
+        this.catalog = codexItems(answer.models);
+        this.registryCatalog = true;
+      } else {
+        // Without the bridge the ACP resume metadata is the native source of selectable options.
+        const resumed = await (await this.connect()).request('session/resume', {
+          sessionId: this.threadId, cwd: this.cwd, mcpServers: [],
+        }).catch(resumeFailure);
+        if (resumed.sessionId && resumed.sessionId !== this.threadId) throw new Error('DSH returned a different session');
+        if (!Array.isArray(resumed.configOptions)) throw new Error('Invalid DSH model catalog');
+        this.config = codexItems(resumed.configOptions);
+        this.catalog = null;
+        this.registryCatalog = false;
+      }
+    }
     if (!this.catalog && this.bridge?.ready) {
       const answer = await this.bridge.call<{ models?: unknown }>('catalog', {}, 5_000);
       if (answer) this.catalog = codexItems(answer.models);
     }
     const detailed = new Map((this.catalog ?? []).map((model) => [codexText(model.value), model]));
-    const groups = codexItems(this.config.find((item) => item.id === 'model')?.options);
-    const choices = groups.flatMap((group) => codexItems(group.options).map((choice) => ({ group, choice })));
+    const options = this.config.find((item) => item.id === 'model')?.options;
+    if (!this.registryCatalog && !Array.isArray(options)) throw new Error('Invalid DSH model catalog');
+    const groups = codexItems(options);
+    const choices = this.registryCatalog ? (this.catalog ?? []).map((entry) => ({
+      group: { name: entry.provider }, choice: { value: entry.value, name: entry.label },
+    })) : groups.flatMap((group) => Array.isArray(group.options)
+      ? codexItems(group.options).map((choice) => ({ group, choice })) : [{ group: {}, choice: group }]);
     const names = choices.map(({ choice }) => codexText(choice.name));
     const selected = this.current('model');
     // Without the bridge only the selected model's efforts are known, from the options ACP returns with it.
@@ -140,7 +166,7 @@ export class DshHarnessRuntime implements HarnessRuntime {
       return this.selection();
     }
     if (method === 'thread/turns/list') return readDshTurns(threadId, this.cwd, codexText(params.cursor) || null, Number(params.limit) || 20);
-    if (method === 'model/list') return { data: await this.models() };
+    if (method === 'model/list') return { data: await this.models(params.refresh === true) };
     // DSH exposes no plan mode over ACP.
     if (method === 'collaborationMode/list') return { data: [] };
     if (method === 'turn/start') return this.send(params);

@@ -1,21 +1,22 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { rawFrame, writeSession } from '../../test/dsh-fixtures.mjs';
 import { CodexRejected, type HarnessNotification } from './harness-codex.js';
+import { DshBridge } from './harness-dsh-client.js';
 import { DshHarnessRuntime } from './harness-dsh.js';
 import { dshProjectKey, readDshLibrary, readDshTurns } from './harness-dsh-library.js';
 import { decodeFirstZstdFrame, decodeZstd } from './harness-dsh-zstd.js';
-import { readDshSettings } from './harness-settings.js';
+import { changeCodexSelection, codexTurnSettings, readCodexSelection, readDshSettings } from './harness-settings.js';
 
 // Each runtime starts a process and waits up to 1.5 s for its bridge plugin, which needs headroom on a busy machine.
 vi.setConfig({ testTimeout: 15_000 });
 
 const stub = fileURLToPath(new URL('../../test/stub-dsh-acp.mjs', import.meta.url));
 const knobs = ['HARNESS_TEST_DSH_LOCKED', 'HARNESS_TEST_DSH_ASK', 'HARNESS_TEST_DSH_HOLD', 'HARNESS_TEST_DSH_NO_BRIDGE',
-  'HARNESS_TEST_DSH_COMMIT_ORDER'];
+  'HARNESS_TEST_DSH_COMMIT_ORDER', 'HARNESS_TEST_DSH_NO_MODEL', 'HARNESS_TEST_DSH_CATALOG'];
 const model = '["stub","stub-model"]';
 
 type Recorded = { method: string; params: Record<string, unknown>; id?: number | string };
@@ -304,4 +305,70 @@ it('decodes framed logs and drops a frame that is still being written', () => {
   // The project key collapses separator runs and escapes everything else; membership still follows the header.
   expect(dshProjectKey('/Users/byc/Work Space')).toBe('--Users-byc-Work~0020Space--');
   expect(dshProjectKey('/a//b/:c')).toBe('--a-b-c--');
+});
+
+it('reads and refreshes ACP model options even without model.currentValue', async () => {
+  await start({ HARNESS_TEST_DSH_NO_MODEL: '1', HARNESS_TEST_DSH_NO_BRIDGE: '1' });
+  // ACP alone supplies the model ids. Keep this regression runnable without a Unix socket.
+  const overlay = join(directory, 'empty-patch.yml');
+  await writeFile(overlay, '');
+  const bridge = vi.spyOn(DshBridge, 'start').mockResolvedValue({
+    ready: false, overlay, waitForPlugin: async () => undefined, stop: async () => undefined, call: async () => null,
+  } as unknown as DshBridge);
+  const gate = join(directory, 'catalog-ready');
+  process.env.HARNESS_TEST_DSH_CATALOG = gate;
+  const app = runtime();
+  try {
+    const result = await app.request('thread/start', { cwd });
+    const threadId = (result.thread as Record<string, string>).id;
+    const selection = readCodexSelection(result);
+    expect(selection).toMatchObject({ model: null, effort: null, revision: 0, permission: 'workspace' });
+    expect(await readDshSettings(app, selection, false)).toMatchObject({ model: null, models: [], catalogAvailable: true });
+    await writeFile(gate, '');
+    const listed = await readDshSettings(app, selection, false, true);
+    expect(listed.models.map(({ id }) => id)).toEqual([model, '["stub","stub-lite"]']);
+    expect(listed.revision).toBe(0);
+    expect(notifications).toEqual([]);
+    const defaults = codexTurnSettings(selection, cwd, {}, false, false);
+    expect(defaults).not.toHaveProperty('model');
+    await send(app, threadId, 'default-model', 'fixture', defaults);
+    await settled();
+    const chosen = changeCodexSelection(listed, { model: '["stub","stub-lite"]' });
+    await send(app, threadId, 'chosen-model', 'fixture', codexTurnSettings(chosen, cwd, {}, false, false));
+    await until(() => methods('turn/completed').length === 2);
+    expect(JSON.parse(await readFile(store, 'utf8')).sessions[threadId]).toMatchObject({
+      model: '["stub","stub-lite"]', preset: 'workspace-write',
+    });
+    await app.close();
+    const restored = runtime();
+    try {
+      const recovered = await restored.request('thread/resume', { threadId });
+      expect(await readDshSettings(restored, readCodexSelection(recovered), false)).toMatchObject({
+        model: null, models: expect.arrayContaining([expect.objectContaining({ id: '["stub","stub-lite"]' })]),
+      });
+    } finally { await restored.close(); }
+  } finally { await app.close(); bridge.mockRestore(); }
+});
+
+it('refreshes the DSH bridge registry without changing the current session preset', async () => {
+  await start({ HARNESS_TEST_DSH_NO_MODEL: '1', HARNESS_TEST_DSH_NO_BRIDGE: '1' });
+  const overlay = join(directory, 'empty-patch.yml');
+  await writeFile(overlay, '');
+  process.env.HARNESS_TEST_DSH_CATALOG = join(directory, 'unused-acp-catalog');
+  const call = vi.fn(async () => ({ models: [] as Array<Record<string, unknown>> }));
+  const bridge = vi.spyOn(DshBridge, 'start').mockResolvedValue({
+    ready: true, overlay, waitForPlugin: async () => undefined, stop: async () => undefined, call,
+  } as unknown as DshBridge);
+  const app = runtime();
+  try {
+    const started = await app.request('thread/start', { cwd });
+    const selection = readCodexSelection(started);
+    expect(await readDshSettings(app, selection, false)).toMatchObject({ model: null, models: [], catalogAvailable: true });
+    call.mockResolvedValue({ models: [{ value: '["new-provider","new-model"]', label: 'New model', provider: 'New provider', efforts: [] }] });
+    expect(await readDshSettings(app, selection, false, true)).toMatchObject({
+      model: null, revision: 0, permission: 'workspace', models: [{ id: '["new-provider","new-model"]' }],
+    });
+    expect(call.mock.calls).toHaveLength(2);
+    expect(notifications).toEqual([]);
+  } finally { await app.close(); bridge.mockRestore(); }
 });

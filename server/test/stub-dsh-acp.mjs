@@ -64,8 +64,8 @@ const record = (current, row) => {
 };
 
 const configOptions = (current) => [
-  { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: current.model,
-    options: [{ group: 'stub', name: 'Stub', options: CATALOG.map(({ value, label }) => ({ value, name: label })) }] },
+  { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: process.env.HARNESS_TEST_DSH_NO_MODEL ? undefined : current.model,
+    options: [{ group: 'stub', name: 'Stub', options: (process.env.HARNESS_TEST_DSH_CATALOG && !existsSync(process.env.HARNESS_TEST_DSH_CATALOG) ? [] : CATALOG).map(({ value, label }) => ({ value, name: label })) }] },
   { id: 'reasoning_effort', name: 'Reasoning effort', category: 'thought_level', type: 'select', currentValue: current.effort,
     options: ['off', 'low', 'high', 'max'].map((id) => ({ value: id, name: id[0].toUpperCase() + id.slice(1) })) },
 ];

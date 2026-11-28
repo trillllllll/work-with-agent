@@ -11,23 +11,22 @@ export function codexModelId(value: unknown) {
   return id.length > 0 && id.length <= 200 ? id : null;
 }
 
-export function readCodexSelection(result: Record<string, unknown>): HarnessSettingsSelection | undefined {
+export function readCodexSelection(result: Record<string, unknown>): HarnessSettingsSelection {
   const model = codexModelId(result.model);
-  if (!model) return;
   const sandbox = asObject(result.sandbox).type;
   return {
-    revision: 0, model, effort: codexModelId(result.reasoningEffort),
+    revision: 0, model, effort: model ? codexModelId(result.reasoningEffort) : null,
     mode: asObject(result.collaborationMode).mode === 'plan' ? 'plan' : 'default',
     permission: sandbox === 'readOnly' ? 'readOnly' : sandbox === 'dangerFullAccess' ? 'fullAccess' : 'workspace',
   };
 }
 
-async function readModels(app: HarnessRuntime) {
+async function readModels(app: HarnessRuntime, refresh = false) {
   const models = new Map<string, HarnessModelOption>();
   const seen = new Set<string>();
   let cursor: string | undefined;
   do {
-    const page = await app.request('model/list', { limit: 100, includeHidden: false, ...(cursor ? { cursor } : {}) });
+    const page = await app.request('model/list', { limit: 100, includeHidden: false, ...(refresh ? { refresh: true } : {}), ...(cursor ? { cursor } : {}) });
     if (!Array.isArray(page.data)) throw new Error('Invalid model list');
     for (const model of codexItems(page.data)) {
       const id = codexModelId(model.model) ?? codexModelId(model.id);
@@ -49,9 +48,9 @@ async function readModels(app: HarnessRuntime) {
 }
 
 export async function readCodexSettings(app: HarnessRuntime, selection: HarnessSettingsSelection,
-  workspace?: { cwd: string; provider?: string }, nativePermissions = false, advancedPermissions = false): Promise<HarnessSettingsView> {
+  workspace?: { cwd: string; provider?: string }, nativePermissions = false, advancedPermissions = false, refresh = false): Promise<HarnessSettingsView> {
   const [models, modes, config, requirements] = await Promise.all([
-    readModels(app).catch(() => null), app.request('collaborationMode/list', {}).catch(() => null),
+    readModels(app, refresh).catch(() => null), app.request('collaborationMode/list', {}).catch(() => null),
     workspace ? app.request('config/read', { cwd: workspace.cwd }).catch(() => null) : null,
     nativePermissions ? app.request('configRequirements/read', {}).catch(() => null) : null,
   ]);
@@ -83,24 +82,24 @@ export async function readOpenCodeSettings(app: HarnessRuntime, selection: Harne
 }
 
 /** DSH has no plan mode and ties approval to its three presets, so only the sandbox choices are offered. */
-export async function readDshSettings(app: HarnessRuntime, selection: HarnessSettingsSelection, advanced: boolean): Promise<HarnessSettingsView> {
-  const models = await readModels(app).catch(() => null);
+export async function readDshSettings(app: HarnessRuntime, selection: HarnessSettingsSelection, advanced: boolean, refresh = false): Promise<HarnessSettingsView> {
+  const models = await readModels(app, refresh).catch(() => null);
   // Presets can only change while the bridge plugin joined the launch; without it the page shows no choice.
   const sandboxChoices: NonNullable<HarnessSettingsView['sandboxChoices']> = app instanceof DshHarnessRuntime && app.bridgeReady
     ? advanced ? ['readOnly', 'workspace', 'fullAccess'] : ['readOnly', 'workspace'] : [];
   return { ...selection, models: models ?? [], catalogAvailable: models !== null, planAvailable: false, sandboxChoices };
 }
 
-export async function readClaudePermissionModes(app: HarnessRuntime, model: string, advanced: boolean): Promise<NonNullable<HarnessSettingsView['permissionModes']>> {
+export async function readClaudePermissionModes(app: HarnessRuntime, model: string | null, advanced: boolean): Promise<NonNullable<HarnessSettingsView['permissionModes']>> {
   const base = claudePermissionMode.options.filter((mode) => mode !== 'auto' && mode !== 'bypassPermissions');
   if (!advanced) return base;
-  const options = await app.request('permissionMode/list', { model }).catch(() => null);
+  const options = await app.request('permissionMode/list', model ? { model } : {}).catch(() => null);
   const available = options?.data;
   return Array.isArray(available) ? claudePermissionMode.options.filter((mode) => base.some((value) => value === mode) || available.includes(mode)) : base;
 }
 
-export async function readClaudeSettings(app: HarnessRuntime, selection: HarnessSettingsSelection, nativePermissions: boolean, advanced = false) {
-  const view = await readCodexSettings(app, selection);
+export async function readClaudeSettings(app: HarnessRuntime, selection: HarnessSettingsSelection, nativePermissions: boolean, advanced = false, refresh = false) {
+  const view = await readCodexSettings(app, selection, undefined, false, false, refresh);
   if (!nativePermissions) return view;
   const mode = claudePermissionMode.safeParse(selection.permissionMode);
   return { ...view, permissionModes: await readClaudePermissionModes(app, selection.model, advanced),
@@ -108,21 +107,21 @@ export async function readClaudeSettings(app: HarnessRuntime, selection: Harness
 }
 
 /** Grok: models come from initialize, permission modes are ask / auto / always-approve; plan runs as a session mode. */
-export async function readGrokSettings(app: HarnessRuntime, selection: HarnessSettingsSelection, nativePermissions: boolean) {
-  const view = await readCodexSettings(app, selection);
+export async function readGrokSettings(app: HarnessRuntime, selection: HarnessSettingsSelection, nativePermissions: boolean, refresh = false) {
+  const view = await readCodexSettings(app, selection, undefined, false, false, refresh);
   if (!nativePermissions) return view;
   const mode = grokPermissionMode.safeParse(selection.permissionMode);
   return { ...view, permissionModes: [...grokPermissionMode.options],
     permissionMode: selection.mode === 'plan' || selection.permission === 'readOnly' ? 'plan' as const : mode.data ?? 'default' as const };
 }
 
-export async function readKimiSettings(app: HarnessRuntime, selection: HarnessSettingsSelection, nativePermissions: boolean) {
-  const view = await readCodexSettings(app, selection);
+export async function readKimiSettings(app: HarnessRuntime, selection: HarnessSettingsSelection, nativePermissions: boolean, refresh = false) {
+  const view = await readCodexSettings(app, selection, undefined, false, false, refresh);
   if (!nativePermissions) return view;
   const native = await app.request('permissionMode/list', {}).catch(() => null);
   const nativeModes = native?.data;
   const available = Array.isArray(nativeModes) ? grokPermissionMode.options.filter((mode) => nativeModes.includes(mode)) : [...grokPermissionMode.options];
-  const current = grokPermissionMode.safeParse(native?.current ?? selection.permissionMode);
+  const current = grokPermissionMode.safeParse(selection.permissionMode ?? native?.current);
   return { ...view, sandboxChoices: [], permissionModes: available,
     permissionMode: selection.mode === 'plan' || selection.permission === 'readOnly' ? 'plan' as const : current.data ?? 'default' as const };
 }
@@ -191,17 +190,17 @@ export function changeGrokSelection(current: HarnessSettingsView, changes: Harne
 
 export const changeKimiSelection = changeGrokSelection;
 
-export function codexTurnSettings(selection: HarnessSettingsSelection, cwd: string, workspaceSandbox: Record<string, unknown>, planAvailable: boolean) {
+export function codexTurnSettings(selection: HarnessSettingsSelection, cwd: string, workspaceSandbox: Record<string, unknown>, planAvailable: boolean, requiresModelForMode = true) {
   const readOnly = selection.mode === 'plan' || selection.permission === 'readOnly';
   const fullAccess = selection.permission === 'fullAccess';
   const sandboxPolicy = readOnly ? { type: 'readOnly' }
     : fullAccess ? { type: 'dangerFullAccess' }
       : workspaceSandbox.type === 'workspaceWrite' ? workspaceSandbox : { type: 'workspaceWrite', writableRoots: [cwd] };
   return {
-    model: selection.model, effort: selection.effort,
+    ...(selection.model ? { model: selection.model, effort: selection.effort } : {}),
     sandboxPolicy, approvalPolicy: readOnly || fullAccess ? 'never' : selection.approvalPolicy ?? 'on-request',
-    ...(planAvailable || selection.mode === 'plan' ? { collaborationMode: {
-      mode: selection.mode, settings: { model: selection.model, reasoning_effort: selection.effort, developer_instructions: null },
+    ...((planAvailable || selection.mode === 'plan') && (selection.model || !requiresModelForMode) ? { collaborationMode: {
+      mode: selection.mode, ...(selection.model ? { settings: { model: selection.model, reasoning_effort: selection.effort, developer_instructions: null } } : {}),
     } } : {}),
   };
 }

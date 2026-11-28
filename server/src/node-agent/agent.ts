@@ -18,7 +18,7 @@ import { zcodeAvailable } from './harness-zcode-client.js';
 import { grokHarnessAvailable } from './harness-runtimes.js';
 import { kimiAvailable } from './harness-kimi-client.js';
 import {
-  HARNESS_ADAPTERS_FEATURE, HARNESS_ADVANCED_PERMISSIONS_FEATURE, HARNESS_DSH_FEATURE, HARNESS_FEATURE, HARNESS_KIMI_FEATURE, HARNESS_LARGE_IMAGES_FEATURE, HARNESS_LIBRARY_FEATURE, HARNESS_LIBRARY_LEASES, HARNESS_LIBRARY_READS, HARNESS_ORGANIZATION_FEATURE, HARNESS_PERMISSIONS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_TIMELINE_FEATURE, HARNESS_WORKSPACE_FEATURE, HARNESS_ZCODE_LIVE_FEATURE,
+  HARNESS_ADAPTERS_FEATURE, HARNESS_ADVANCED_PERMISSIONS_FEATURE, HARNESS_DSH_FEATURE, HARNESS_FEATURE, HARNESS_KIMI_FEATURE, HARNESS_LARGE_IMAGES_FEATURE, HARNESS_LIBRARY_FEATURE, HARNESS_LIBRARY_LEASES, HARNESS_LIBRARY_READS, HARNESS_ORGANIZATION_FEATURE, HARNESS_PERMISSIONS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_MODEL_SELECTION_FEATURE, HARNESS_TIMELINE_FEATURE, HARNESS_WORKSPACE_FEATURE, HARNESS_ZCODE_LIVE_FEATURE,
   harnessLeaseSchema, harnessLibraryLeaseSchema, harnessReadTaskSchema, type HarnessKind, type HarnessLease, type HarnessReadTask,
   HARNESS_MESSAGE_ORIGIN_FEATURE, HARNESS_ZCODE_CREATE_FEATURE, withoutHarnessMessageOrigins, withoutHarnessSyncMessageOrigins,
 } from './harness-protocol.js';
@@ -116,7 +116,7 @@ export class NodeAgent {
           'Content-Type': 'application/json', Authorization: `Node ${this.config.token}`,
           ...(path === '/lease' ? { 'X-Dovun-Node-Features': HARNESS_FEATURE, 'X-Dovun-Directory-Browser': DIRECTORY_FEATURE,
             'X-Dovun-Harness-Timeline': HARNESS_TIMELINE_FEATURE, 'X-Dovun-Harness-Library': HARNESS_LIBRARY_FEATURE,
-            'X-Dovun-Harness-Settings': HARNESS_SETTINGS_FEATURE, 'X-Dovun-Harness-Workspace': HARNESS_WORKSPACE_FEATURE,
+            'X-Dovun-Harness-Settings': HARNESS_SETTINGS_FEATURE, 'X-Dovun-Harness-Model-Selection': HARNESS_MODEL_SELECTION_FEATURE, 'X-Dovun-Harness-Workspace': HARNESS_WORKSPACE_FEATURE,
             'X-Dovun-Harness-Large-Images': HARNESS_LARGE_IMAGES_FEATURE,
             'X-Dovun-Harness-Permissions': HARNESS_PERMISSIONS_FEATURE,
             'X-Dovun-Harness-Advanced-Permissions': HARNESS_ADVANCED_PERMISSIONS_FEATURE,
@@ -151,6 +151,7 @@ export class NodeAgent {
         this.serverAccepts.delete(HARNESS_ORGANIZATION_FEATURE);
         this.serverAccepts.delete(HARNESS_MESSAGE_ORIGIN_FEATURE);
         this.serverAccepts.delete(HARNESS_SETTINGS_FEATURE);
+        this.serverAccepts.delete(HARNESS_MODEL_SELECTION_FEATURE);
         this.serverAccepts.delete(HARNESS_PERMISSIONS_FEATURE);
         this.serverAccepts.delete(HARNESS_ADVANCED_PERMISSIONS_FEATURE);
         this.serverAccepts.delete(HARNESS_WORKSPACE_FEATURE);
@@ -315,7 +316,8 @@ export class NodeAgent {
       this.serverAccepts.has(HARNESS_SETTINGS_FEATURE) && (!zcode || this.serverAccepts.has(HARNESS_ZCODE_LIVE_FEATURE)),
       !zcode && library && this.serverAccepts.has(HARNESS_WORKSPACE_FEATURE), this.serverAccepts.has(HARNESS_PERMISSIONS_FEATURE),
       this.serverAccepts.has(HARNESS_ADVANCED_PERMISSIONS_FEATURE),
-      this.serverAccepts.has(HARNESS_ADAPTERS_FEATURE) || this.serverAccepts.has(HARNESS_KIMI_FEATURE))
+      this.serverAccepts.has(HARNESS_ADAPTERS_FEATURE) || this.serverAccepts.has(HARNESS_KIMI_FEATURE),
+      this.serverAccepts.has(HARNESS_MODEL_SELECTION_FEATURE))
       ?.catch((error) => this.rememberError(error));
   }
   private async answerHarnessRead(task: HarnessReadTask) {

@@ -99,6 +99,7 @@ export class ZCodeLiveConversation {
   private control: Fields = {};
   private permissions: HarnessApproval[] = [];
   private options = new Map<string, NativeModel>();
+  private catalogAvailable = false;
   private revision = 0;
   private snapshotNumber = 0;
   private repairing = false;
@@ -258,11 +259,15 @@ export class ZCodeLiveConversation {
 
   private async readModels() {
     await this.assertAvailable(this.app.pid, this.threadId);
-    const resumed = await this.app.request('session/resume', { sessionId: this.threadId, workspace: this.workspace });
+    const resumed = await this.app.request('session/resume', { sessionId: this.threadId, workspace: this.workspace }).catch(() => null);
     await this.assertAvailable(this.app.pid, this.threadId);
+    this.catalogAvailable = false;
+    this.options.clear();
+    if (!resumed) return;
     const session = asObject(resumed.session);
     if ((session.sessionId ?? session.id) !== this.threadId) throw new CodexRejected('ZCode 返回了不同的会话');
     const catalogue = asObject(asObject(resumed.settings).model);
+    if (!Array.isArray(catalogue.available)) return;
     const options = new Map<string, NativeModel>();
     // Keep only the model identifiers, display labels and native reasoning levels.
     for (const entry of items(catalogue.available)) {
@@ -280,18 +285,19 @@ export class ZCodeLiveConversation {
       options.set(id, { id, provider, model, label: label.slice(0, 200), thought, levels, defaultLevel });
     }
     this.options = options;
+    this.catalogAvailable = true;
   }
 
   private currentModelId() {
     const provider = text(this.config.provider), model = text(this.config.model);
-    return provider && model ? optionId(provider, model) : '';
+    const id = provider && model ? optionId(provider, model) : '';
+    return id && id.length <= 200 ? id : null;
   }
 
   settings(): HarnessSettingsView | undefined {
     const id = this.currentModelId();
-    if (!id || id.length > 200) return;
     const catalogue = [...this.options.values()].slice(0, HARNESS_MODELS);
-    const selected = this.options.get(id);
+    const selected = id ? this.options.get(id) : undefined;
     if (selected && !catalogue.includes(selected)) catalogue[catalogue.length - 1] = selected;
     const models = catalogue.map(({ id, label, levels, defaultLevel }) =>
       ({ id, label, efforts: levels, defaultEffort: defaultLevel || null }));
@@ -299,8 +305,8 @@ export class ZCodeLiveConversation {
     const mode = permissionMode && this.config.planEnabled === true ? 'plan' : 'default';
     // Compare effective settings separately from the conversation revision used by ZCode's CAS.
     const revision = crc32(Buffer.from(JSON.stringify(permissionMode ? [id, this.config.thought, permissionMode, mode] : [id, this.config.thought])));
-    return { model: id, revision, effort: text(this.config.thought) || null, mode, permission: 'workspace',
-      models, planAvailable: Boolean(permissionMode), catalogAvailable: models.length > 0,
+    return { model: id, revision, effort: id ? text(this.config.thought) || null : null, mode, permission: 'workspace',
+      models, planAvailable: Boolean(permissionMode), catalogAvailable: this.catalogAvailable,
       ...(permissionMode ? { permissionMode, permissionModes: zcodePermissionMode.options.filter((value) => value !== 'edit' || permissionMode === 'edit') } : {}) };
   }
 
@@ -334,7 +340,7 @@ export class ZCodeLiveConversation {
   private async command(commandId: string, type: 'sendText' | 'switchModelConfig' | 'switchCollaborationMode' | 'resolveInteraction' | 'stop', payload: Fields, revision?: number) {
     await this.assertAvailable(this.app.pid, this.threadId);
     const model = this.currentModelId();
-    if (type === 'sendText' && model && model.length <= 200 && !this.options.has(model)) {
+    if (type === 'sendText' && model && !this.options.has(model)) {
       throw new CodexRejected('当前 ZCode 模型在 Mac 上不可用，请先切换模型');
     }
     const ack = await this.app.request('v4/command', {
@@ -365,8 +371,9 @@ export class ZCodeLiveConversation {
 
   async selectModel(model: string | undefined, commandId: string, expectedSettingsRevision?: number, effort?: string | null) {
     if (model === undefined && effort === undefined) {
-      await this.app.request('provider/refreshRegistry', { reason: 'dovun-model-picker' });
-      await this.readModels();
+      const refreshed = await this.app.request('provider/refreshRegistry', { reason: 'dovun-model-picker' }).then(() => true, () => false);
+      if (refreshed) await this.readModels();
+      else { this.catalogAvailable = false; this.options.clear(); }
     }
     await this.refresh();
     const current = this.settings();
@@ -378,6 +385,7 @@ export class ZCodeLiveConversation {
     if (model !== undefined && model !== currentId && !next) throw new CodexRejected('这个模型在本机 ZCode 中不可用');
     const modelChanged = Boolean(next) && model !== currentId;
     const target = next ?? (currentId ? this.options.get(currentId) : undefined);
+    if (effort && !target?.levels.includes(effort)) throw new CodexRejected('这个模型不支持所选思考档位');
     const currentThought = text(this.config.thought);
     // An explicit effort wins; otherwise a model change adopts the new model's native default thought.
     const targetThought = effort ? effort : modelChanged && target ? target.thought : currentThought;

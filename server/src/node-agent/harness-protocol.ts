@@ -4,6 +4,8 @@ export const HARNESS_FEATURE = 'harness_sessions_v1';
 export const HARNESS_TIMELINE_FEATURE = 'harness_timeline_v1';
 export const HARNESS_LIBRARY_FEATURE = 'harness_library_v1';
 export const HARNESS_SETTINGS_FEATURE = 'harness_settings_v1';
+/** Negotiated separately: v1 peers require a non-empty model id in settings and queue snapshots. */
+export const HARNESS_MODEL_SELECTION_FEATURE = 'harness_model_selection_v1';
 export const HARNESS_PERMISSIONS_FEATURE = 'harness_permissions_v1';
 export const HARNESS_ADVANCED_PERMISSIONS_FEATURE = 'harness_advanced_permissions_v1';
 export const HARNESS_WORKSPACE_FEATURE = 'harness_workspace_v1';
@@ -90,11 +92,13 @@ const settingsFields = {
   permissionMode: permissionMode.optional(), approvalPolicy: codexApprovalPolicy.optional(),
 };
 const settingsChange = z.object(settingsFields).strict().partial();
-const settingsSelection = z.object({ ...settingsFields, revision: sequence }).strict();
+// null means no known or saved model override. It is never a configure command value.
+const settingsSelection = z.object({ ...settingsFields, model: id.nullable(), revision: sequence }).strict();
 const modelOption = z.object({
   id, label: z.string().min(1).max(200), defaultEffort: id.nullable(),
   efforts: z.array(id).max(32),
 }).strict();
+// catalogAvailable reports whether the read succeeded; a successful empty list is distinct from failure.
 const settingsView = settingsSelection.extend({
   models: z.array(modelOption).max(HARNESS_MODELS), planAvailable: z.boolean(), catalogAvailable: z.boolean(),
   provider: id.optional(), providers: z.array(id).max(50).optional(),
@@ -342,11 +346,12 @@ function legacyPermissionSettings<T extends HarnessSettingsSelection>(settings: 
   return legacy;
 }
 
-export function requiresAdvancedPermissions(settings?: HarnessSettingsChange) {
+export function requiresAdvancedPermissions(settings?: Pick<HarnessSettingsChange, 'permission' | 'permissionMode'>) {
   return settings?.permission === 'fullAccess' || settings?.permissionMode === 'auto' || settings?.permissionMode === 'bypassPermissions';
 }
 
-function projectPermissionSettings(settings: HarnessSettingsView, permissions: boolean, advanced: boolean): HarnessSettingsView | undefined {
+function projectPermissionSettings(settings: HarnessSettingsView, permissions: boolean, advanced: boolean, modelSelection: boolean): HarnessSettingsView | undefined {
+  if (!modelSelection && settings.model === null) return;
   if (!advanced && requiresAdvancedPermissions(settings)) return;
   if (permissions) return advanced ? settings : {
     ...settings,
@@ -357,21 +362,21 @@ function projectPermissionSettings(settings: HarnessSettingsView, permissions: b
   return legacyPermissionSettings(legacy);
 }
 
-function projectQueuePermissions(queue: HarnessQueue, permissions: boolean, advanced: boolean): HarnessQueue {
-  if (permissions && advanced) return queue;
+function projectQueuePermissions(queue: HarnessQueue, permissions: boolean, advanced: boolean, modelSelection: boolean): HarnessQueue {
+  if (permissions && advanced && modelSelection) return queue;
   return { ...queue, items: queue.items.map(({ settings, ...item }) => ({ ...item,
-    ...(settings && !requiresAdvancedPermissions(settings) ? { settings: permissions ? settings : legacyPermissionSettings(settings) } : {}),
+    ...(settings && (modelSelection || settings.model !== null) && (advanced && permissions || !requiresAdvancedPermissions(settings)) ? { settings: permissions ? settings : legacyPermissionSettings(settings) } : {}),
   })) };
 }
 
-export function harnessEventForClient(event: HarnessEvent, timeline: boolean, settings: boolean, workspace = false, permissions = false, advanced = false): HarnessEvent | null {
+export function harnessEventForClient(event: HarnessEvent, timeline: boolean, settings: boolean, workspace = false, permissions = false, advanced = false, modelSelection = false): HarnessEvent | null {
   if (event.kind === 'approval' && event.approval.options && !permissions) return null;
-  if (event.kind === 'queue') return workspace ? { ...event, queue: projectQueuePermissions(event.queue, permissions, advanced) } : null;
+  if (event.kind === 'queue') return workspace ? { ...event, queue: projectQueuePermissions(event.queue, permissions, advanced, modelSelection) } : null;
   if (event.kind === 'plan' || event.kind === 'usage' || event.kind === 'approval' && event.approval.kind === 'question') {
     return workspace ? event : null;
   }
   if (event.kind === 'settings') {
-    const projected = settings && projectPermissionSettings(event.settings, permissions, advanced);
+    const projected = settings && projectPermissionSettings(event.settings, permissions, advanced, modelSelection);
     return projected ? { ...event, settings: projected } : null;
   }
   if (!workspace && event.kind === 'message' && event.message.attachmentNames) {
@@ -389,7 +394,7 @@ export function harnessEventForClient(event: HarnessEvent, timeline: boolean, se
   return timeline ? event : legacyHarnessEvent(event);
 }
 
-export function harnessSnapshotForClient(snapshot: HarnessSnapshot, timeline: boolean, settings: boolean, workspace = false, permissions = false, advanced = false): HarnessSnapshot {
+export function harnessSnapshotForClient(snapshot: HarnessSnapshot, timeline: boolean, settings: boolean, workspace = false, permissions = false, advanced = false, modelSelection = false): HarnessSnapshot {
   if (!workspace) {
     const { queue: _queue, plan: _plan, usage: _usage, ...rest } = snapshot.view;
     snapshot = { ...snapshot, view: { ...rest, approvals: rest.approvals.filter((item) => item.kind !== 'question').map(({ decisions: _decisions, ...item }) => item),
@@ -399,10 +404,10 @@ export function harnessSnapshotForClient(snapshot: HarnessSnapshot, timeline: bo
   }
   const projected = timeline ? snapshot : legacyHarnessSnapshot(snapshot);
   const { settings: _settings, ...view } = projected.view;
-  const selection = settings && snapshot.view.settings && projectPermissionSettings(snapshot.view.settings, permissions, advanced);
+  const selection = settings && snapshot.view.settings && projectPermissionSettings(snapshot.view.settings, permissions, advanced, modelSelection);
   return { ...projected, view: { ...view,
     approvals: permissions ? view.approvals : view.approvals.filter((item) => !item.options),
-    ...(view.queue ? { queue: projectQueuePermissions(view.queue, permissions, advanced) } : {}),
+    ...(view.queue ? { queue: projectQueuePermissions(view.queue, permissions, advanced, modelSelection) } : {}),
     ...(selection ? { settings: selection } : {}),
   } };
 }

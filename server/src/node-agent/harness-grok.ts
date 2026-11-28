@@ -70,7 +70,7 @@ export class GrokAgentRuntime implements HarnessRuntime {
   private meta: Record<string, unknown> = {};
   private configOptions: unknown = null;
   private modes: { current: string; available: string[] } = { current: 'default', available: [] };
-  private models: Array<Record<string, unknown>> = [];
+  private models: Array<Record<string, unknown>> | null = null;
   private authMethods: string[] = [];
   private turn: TurnState | null = null;
   private tools = new Map<string, GrokToolState>();
@@ -89,8 +89,8 @@ export class GrokAgentRuntime implements HarnessRuntime {
       const meta = asObject(init._meta);
       runtime.authMethods = items(meta.authMethods).map((method) => text(method.id)).filter(Boolean)
         .concat(typeof meta.defaultAuthMethodId === 'string' ? [meta.defaultAuthMethodId] : []);
-      runtime.models = items(asObject(meta.modelState).availableModels);
-      if (!runtime.models.length) throw new Error('Grok 没有返回可用模型');
+      const available = asObject(meta.modelState).availableModels;
+      runtime.models = Array.isArray(available) ? items(available) : null;
       return runtime;
     } catch (error) {
       await runtime.close();
@@ -183,7 +183,7 @@ export class GrokAgentRuntime implements HarnessRuntime {
 
   private selection() {
     return {
-      model: configValue(this.configOptions, 'model') || text(asObject(this.models[0]).modelId),
+      model: configValue(this.configOptions, 'model'),
       reasoningEffort: configValue(this.configOptions, 'reasoning_effort') || null,
       collaborationMode: { mode: this.modes.current === 'plan' ? 'plan' : 'default' },
       sandbox: { type: 'workspace-write' },
@@ -417,6 +417,22 @@ export class GrokAgentRuntime implements HarnessRuntime {
     return { turn: { id: turnId, status: 'inProgress' } };
   }
 
+  private async listModels(refresh: boolean) {
+    if (refresh) {
+      const probe = await GrokAgentRuntime.open(this.cwd, () => undefined, () => undefined);
+      try { this.models = probe.models; }
+      finally { await probe.close(); }
+    }
+    if (!this.models) throw new Error('Invalid Grok model catalog');
+    return { data: this.models.map((model) => {
+      const meta = asObject(model._meta);
+      const efforts = items(meta.reasoningEfforts);
+      return { model: text(model.modelId), displayName: text(model.name),
+        supportedReasoningEfforts: efforts.map((effort) => ({ reasoningEffort: text(effort.id) })).filter((effort) => effort.reasoningEffort),
+        defaultReasoningEffort: text(efforts.find((effort) => effort.default === true)?.id) };
+    }) };
+  }
+
   request(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
     switch (method) {
       case 'thread/start': return this.newSession(text(params.cwd) || this.cwd);
@@ -439,13 +455,7 @@ export class GrokAgentRuntime implements HarnessRuntime {
         if (!this.active || !this.sessionId) throw new CodexRejected(`${GROK} 连接已断开，操作结果待核实`);
         return this.write('session/cancel', { sessionId: this.sessionId }).then(() => ({}));
       case 'model/list':
-        return Promise.resolve({ data: this.models.map((model) => {
-          const meta = asObject(model._meta);
-          const efforts = items(meta.reasoningEfforts);
-          return { model: text(model.modelId), displayName: text(model.name),
-            supportedReasoningEfforts: efforts.map((effort) => ({ reasoningEffort: text(effort.id) })).filter((effort) => effort.reasoningEffort),
-            defaultReasoningEffort: text(efforts.find((effort) => effort.default === true)?.id) };
-        }) });
+        return this.listModels(params.refresh === true);
       case 'collaborationMode/list':
         return Promise.resolve({ data: this.modes.available.includes('plan')
           ? [{ mode: 'default' }, { mode: 'plan' }] : [{ mode: 'default' }] });

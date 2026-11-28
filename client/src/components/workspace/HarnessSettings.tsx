@@ -31,9 +31,9 @@ export function HarnessSettings({ settings, harness, disabled, saving, error, on
   const [fullAccess, setFullAccess] = useState<{ changes: HarnessSettingsChange; revision: number } | null>(null);
   const zcode = harness === 'zcode';
   const selected = settings.models.find((model) => model.id === settings.model);
-  const modelName = selected?.label ?? (zcode ? zcodeModelName(settings.model) : settings.model);
-  const unavailable = zcode && !selected;
-  const models = selected || zcode ? settings.models : [{ id: settings.model, label: modelName }, ...settings.models];
+  const modelName = selected?.label ?? (settings.model ? (zcode ? zcodeModelName(settings.model) : settings.model) : t('harness.settings.followDefault'));
+  const unavailable = Boolean(settings.model && settings.catalogAvailable && !selected);
+  const models = settings.models;
   const search = query.trim().toLocaleLowerCase();
   const filtered = models.filter((model) => (model.label + ' ' + model.id).toLocaleLowerCase().includes(search));
   const effortName = (id: string) => t('harness.settings.efforts.' + id, { defaultValue: id });
@@ -47,6 +47,7 @@ export function HarnessSettings({ settings, harness, disabled, saving, error, on
   const codexFullAccess = settings.permission === 'fullAccess' && !readOnly;
   const fixedApprovalPolicy = readOnly || codexFullAccess;
   const mode = claude && readOnly ? 'plan' : settings.mode;
+  const needsModelForMode = (harness === 'codex' || !harness) && !settings.model;
   const showWorkMode = (!claude || !permissionModes) && (settings.planAvailable || mode === 'plan');
   const modeLabel = (id: string) => t('harness.settings.nativeModes.' + id + '.label');
   const chooseFullAccess = (changes: HarnessSettingsChange) => setFullAccess({ changes, revision: settings.revision });
@@ -79,21 +80,24 @@ export function HarnessSettings({ settings, harness, disabled, saving, error, on
           : opencode ? 'harness.settings.openCodePermissions' : 'harness.settings.nextTurn')}</DialogDescription>
       </DialogHeader>
       <div className="glass-scrollbar min-h-0 space-y-4 overflow-y-auto">
+        {!settings.model && <p role="status" className="text-sm text-muted-foreground">{t('harness.settings.followDefault')}</p>}
         {unavailable && <p role="status" className="text-sm text-muted-foreground">
           {t('harness.settings.currentModelUnavailable', { model: modelName })}
         </p>}
         {models.length > 10 && <Input value={query} onChange={(event) => setQuery(event.target.value)}
           aria-label={t('harness.settings.search')} placeholder={t('harness.settings.search')} />}
         {filtered.length ? <div className="glass-scrollbar max-h-52 overflow-y-auto">
-          <ChoiceList label={t('harness.settings.model')} options={filtered} value={settings.model} disabled={disabled}
-            onChange={(model) => onChange({ model })} />
+          <ChoiceList label={t('harness.settings.model')} options={filtered} value={settings.model ?? ''} disabled={disabled}
+            onChange={(model) => { if (model !== settings.model) onChange({ model }); }} />
         </div> : models.length > 0 && <p role="status" className="text-sm text-muted-foreground">{t('harness.settings.noMatch')}</p>}
-        {(zcode || !settings.catalogAvailable) && <div className="flex flex-wrap items-center gap-2">
-          {!settings.catalogAvailable && <p className="text-sm text-muted-foreground">{t('harness.settings.catalogUnavailable')}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          {!settings.catalogAvailable && <p role="status" className="text-sm text-muted-foreground">{t('harness.settings.catalogUnavailable')}</p>}
+          {settings.catalogAvailable && !models.length && <p role="status" className="text-sm text-muted-foreground">{t('harness.settings.catalogEmpty')}</p>}
           <Button type="button" size="sm" variant="outline" disabled={disabled || saving} onClick={() => onChange({})}>
-            {t(zcode ? 'harness.settings.refreshModels' : 'harness.retry')}
+            {t('harness.settings.refreshModels')}
           </Button>
-        </div>}
+        </div>
+        {settings.model && <p className="text-xs text-muted-foreground">{t('harness.settings.noResetModel')}</p>}
         {selected?.efforts.length ? <ChoiceList label={t('harness.settings.effort')} value={settings.effort ?? ''}
           options={selected.efforts.map((id) => ({ id, label: effortName(id) }))}
           onChange={(effort) => onChange({ effort })} disabled={disabled} /> : null}
@@ -104,7 +108,8 @@ export function HarnessSettings({ settings, harness, disabled, saving, error, on
               description: t(zcode ? 'harness.settings.zcodePlan' : 'harness.settings.planHint') }] : []),
           ]}
           onChange={(id) => onChange({ mode: id === 'plan' ? 'plan' : 'default',
-            ...(claude && id === 'default' && settings.permission === 'readOnly' ? { permission: 'workspace' } : {}) })} disabled={disabled} />}
+            ...(claude && id === 'default' && settings.permission === 'readOnly' ? { permission: 'workspace' } : {}) })} disabled={disabled || needsModelForMode} />}
+        {showWorkMode && needsModelForMode && <p className="text-xs text-muted-foreground">{t('harness.settings.chooseModelForMode')}</p>}
         {permissionModes?.length ? <div className="space-y-1.5">
           <ChoiceList label={t('harness.settings.permissionMode')} value={settings.permissionMode ?? ''}
             options={permissionModes.map((id) => ({ id, label: modeLabel(id),
