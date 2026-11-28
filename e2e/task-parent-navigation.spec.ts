@@ -487,3 +487,28 @@ test('子任务详情不能再添加子任务', async ({ page, request }) => {
   await expect(page.getByRole('menuitem', { name: '设为子任务', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: '添加子任务', exact: true })).toHaveCount(0);
 });
+
+test('设为子任务：候选父任务标题很长时，子菜单仍在窗口内并显示名称', async ({ page, request }) => {
+  await page.setViewportSize({ width: 578, height: 870 });
+  const longTitle = `很长的父任务标题${'，用来撑宽子菜单'.repeat(16)}`;
+  await createTask(request, longTitle);
+  const target = await createTask(request, '要挂到父任务下的任务');
+  await page.goto('/#/inbox');
+
+  await page.getByTestId(`task-row-${target.id}`)
+    .getByRole('button', { name: '任务操作：要挂到父任务下的任务', exact: true })
+    .click();
+  await page.getByRole('menuitem', { name: '设为子任务', exact: true }).hover();
+  const option = page.getByRole('menuitem', { name: longTitle, exact: true });
+  await expect(option).toBeVisible();
+
+  const viewport = page.viewportSize()!;
+  const panel = await page.locator('[data-slot="dropdown-menu-sub-content"]').boundingBox();
+  const label = await option.boundingBox();
+  expect(panel).not.toBeNull();
+  expect(label).not.toBeNull();
+  expect(panel!.x).toBeGreaterThanOrEqual(0);
+  expect(panel!.x + panel!.width).toBeLessThanOrEqual(viewport.width);
+  expect(label!.x).toBeGreaterThanOrEqual(0);
+  await expect(option.locator('span[title]')).toHaveAttribute('title', longTitle);
+});

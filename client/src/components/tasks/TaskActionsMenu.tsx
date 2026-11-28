@@ -59,19 +59,23 @@ const subTriggerClass = 'rounded-lg focus:bg-[var(--menu-highlight)] data-[state
 function SubPanel({ children }: { children: ReactNode }) {
   return <div className="max-h-80 min-w-44 overflow-y-auto p-1" onClick={containMenuEvent} onPointerDown={containMenuEvent}>{children}</div>;
 }
+// Long task titles must not widen a submenu past the window; the full text stays in the tooltip.
+function TruncatedLabel({ text }: { text: string }) {
+  return <span className="min-w-0 truncate" title={text}>{text}</span>;
+}
 const dropdownParts: Parts = {
   Item: (props) => <DropdownMenuItem variant={props.variant} disabled={props.disabled} aria-label={props['aria-label']} onSelect={(event) => props.onSelect?.(event)}>{props.children}</DropdownMenuItem>,
   Separator: () => <DropdownMenuSeparator />,
   Sub: (props) => <DropdownMenuSub>{props.children}</DropdownMenuSub>,
   SubTrigger: (props) => <DropdownMenuSubTrigger className={subTriggerClass}>{props.children}</DropdownMenuSubTrigger>,
-  SubContent: (props) => <DropdownMenuSubContent className="w-auto p-0"><SubPanel>{props.children}</SubPanel></DropdownMenuSubContent>,
+  SubContent: (props) => <DropdownMenuSubContent className="w-auto max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))] p-0"><SubPanel>{props.children}</SubPanel></DropdownMenuSubContent>,
 };
 const contextParts: Parts = {
   Item: (props) => <ContextMenuItem variant={props.variant} disabled={props.disabled} aria-label={props['aria-label']} onSelect={(event) => props.onSelect?.(event)}>{props.children}</ContextMenuItem>,
   Separator: () => <ContextMenuSeparator />,
   Sub: (props) => <ContextMenuSub>{props.children}</ContextMenuSub>,
   SubTrigger: (props) => <ContextMenuSubTrigger className={subTriggerClass}>{props.children}</ContextMenuSubTrigger>,
-  SubContent: (props) => <ContextMenuSubContent className="w-auto p-0"><SubPanel>{props.children}</SubPanel></ContextMenuSubContent>,
+  SubContent: (props) => <ContextMenuSubContent className="w-auto max-w-[min(20rem,var(--radix-context-menu-content-available-width))] p-0"><SubPanel>{props.children}</SubPanel></ContextMenuSubContent>,
 };
 
 function openDialog(setDialog: (kind: DialogKind) => void, kind: Exclude<DialogKind, null>) {
@@ -88,13 +92,13 @@ function MenuItems({ parts }: { parts: Parts }) {
     {!readonly && canHaveSubtasks(task) && <Item disabled={busy} onSelect={() => show('children')}>{t('taskActions.addSubtask')}</Item>}
     {!readonly && <Sub><SubTrigger>{t('taskActions.makeSubtask')}</SubTrigger><SubContent>
       <Item disabled={busy || hasChildren || !task.parentId} onSelect={() => save({ parentId: null })}>{t('taskActions.noParent')}</Item>
-      {parents.map((parent) => <Item key={parent.id} disabled={busy || hasChildren || task.parentId === parent.id} onSelect={() => save({ parentId: parent.id })}>{parent.title}</Item>)}
+      {parents.map((parent) => <Item key={parent.id} disabled={busy || hasChildren || task.parentId === parent.id} onSelect={() => save({ parentId: parent.id })}><TruncatedLabel text={parent.title} /></Item>)}
       {hasChildren && <Item disabled>{t('taskActions.hasChildren')}</Item>}
       {!hasChildren && !parents.length && <Item disabled>{t('taskActions.noParents')}</Item>}
     </SubContent></Sub>}
     {!readonly && <Sub><SubTrigger><FolderInput />{t('taskActions.moveTo')}</SubTrigger><SubContent>
       <Item disabled={busy || !task.topicId} onSelect={() => { void onMove(task, null); }}>{t('shared.inbox')}</Item>
-      {topics.map((topic) => <Item key={topic.id} disabled={busy || task.topicId === topic.id} onSelect={() => { void onMove(task, topic.id); }}>{topic.name}</Item>)}
+      {topics.map((topic) => <Item key={topic.id} disabled={busy || task.topicId === topic.id} onSelect={() => { void onMove(task, topic.id); }}><TruncatedLabel text={topic.name} /></Item>)}
     </SubContent></Sub>}
     <Item onSelect={() => show('result')}>{t('taskActions.result')}</Item>
     <Item onSelect={() => show('history')}>{t('taskActions.history')}</Item>
