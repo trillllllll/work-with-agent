@@ -23,7 +23,7 @@ import { useTaskCollapse } from './task-collapse.js';
 import { TaskActions, TaskMenuButton, type TaskActionProps } from './TaskActionsMenu.js';
 
 type Props = { tasks: Task[]; topics: Topic[]; tags: Tag[]; onOpen: (id: string) => void; onToggle: (task: Task) => Promise<unknown>; onMove: (task: Task, topicId: string | null) => Promise<unknown>; onDelete: (task: Task) => void; onSave: (task: Task, patch: Partial<TaskDraft>) => Promise<Task | undefined>; onCreate: (input: { title: string; topicId: string | null; parentId: string | null }) => Promise<unknown>; onReorder?: (tasks: Task[], parentId: string | null) => Promise<unknown>; onNest?: (task: Task, parentId: string | null, orderedIds: string[]) => Promise<unknown>; onDragSettled?: () => void; hierarchical?: boolean; foldDone?: boolean; readonly?: boolean; busy?: boolean; selectedTaskId?: string; textDirty?: boolean };
-type Actions = Pick<Props, 'topics' | 'tags' | 'onOpen' | 'onToggle' | 'onMove' | 'onDelete' | 'onSave' | 'onCreate' | 'onReorder' | 'hierarchical' | 'readonly' | 'busy' | 'selectedTaskId' | 'textDirty'> & { reserveDisclosure?: boolean; dropParentId?: string; onToggleChildren?: (parentId: string) => void };
+type Actions = Pick<Props, 'topics' | 'tags' | 'onOpen' | 'onToggle' | 'onMove' | 'onDelete' | 'onSave' | 'onCreate' | 'onReorder' | 'hierarchical' | 'readonly' | 'busy' | 'selectedTaskId' | 'textDirty'> & { reserveDisclosure?: boolean; dropParentId?: string; onToggleChildren?: (parentId: string) => void; draggable?: boolean; hidePriority?: boolean; hideTopic?: boolean };
 type SortScope = 'tree' | 'siblings';
 type TaskDragData = { groupId: string; hierarchical: boolean; hasChildren: boolean; sortScope: SortScope };
 type DragState = { id: string; width: number; overId: string; x: number; sortScope: SortScope };
@@ -175,18 +175,18 @@ function StaticTask({ task, group, index, nested, hasChildren = false, childrenC
 
 const TaskArticle = forwardRef<HTMLElement, { task: Task; group?: Task[]; index?: number; nested?: boolean; hasChildren?: boolean; childrenCollapsed?: boolean; actions: Actions & { skipClick: { current: boolean } }; listeners?: DraggableSyntheticListeners; preview?: boolean }>(function TaskArticle({ task, group = [], index = 0, nested = false, hasChildren = false, childrenCollapsed = false, actions, listeners, preview }, ref) {
   const { t } = useTranslation('tasks');
-  const { topics, tags, onOpen, onToggle, onMove, onDelete, onSave, onCreate, onReorder, hierarchical, readonly, busy, selectedTaskId, textDirty, skipClick } = actions;
+  const { topics, tags, onOpen, onToggle, onMove, onDelete, onSave, onCreate, onReorder, hierarchical, readonly, busy, selectedTaskId, textDirty, skipClick, draggable, hidePriority, hideTopic } = actions;
   const selected = !preview && selectedTaskId === task.id;
-  const showHandle = Boolean(onReorder) || preview;
+  const showHandle = Boolean(onReorder) || Boolean(draggable) || preview;
   const open = () => { if (!skipClick.current) onOpen(task.id); };
   const schedule = inlineSchedule(task, localDate());
   const info = [
-    ...(task.priority !== 'none' ? [{ key: 'priority', text: priorities.find(value => value.value === task.priority)?.label ?? task.priority, className: 'task-meta-pill' }] : []),
+    ...(task.priority !== 'none' && !hidePriority ? [{ key: 'priority', text: priorities.find(value => value.value === task.priority)?.label ?? task.priority, className: 'task-meta-pill' }] : []),
     ...(!['todo', 'done'].includes(task.status) ? [{ key: 'status', text: statuses.find(value => value.value === task.status)?.label ?? task.status, className: 'task-meta-pill' }] : []),
-    ...(!hierarchical ? [{ key: 'topic', text: task.topic?.name ?? t('shared.inbox'), className: 'task-place-chip' }] : []),
+    ...(!hierarchical && !hideTopic ? [{ key: 'topic', text: task.topic?.name ?? t('shared.inbox'), className: 'task-place-chip' }] : []),
     ...(!hierarchical && task.parentId ? [{ key: 'parent', text: t('shared.subtask'), className: 'task-meta-pill' }] : []),
   ];
-  const article = <Surface as="article" tone="card" ref={ref} {...(preview ? {} : listeners)} data-testid={preview ? undefined : `task-row-${task.id}`} data-selected={selected || undefined} data-drop-parent={!preview && actions.dropParentId === task.id || undefined} onClick={(event) => { if (preview || skipClick.current) return; const target = event.target; if (!(target instanceof Element) || target.closest('button, a, select, label, input, [role="menu"], [role="menuitem"], [role="listbox"], [role="option"]')) return; open(); }} className={cn('task-row group', !preview && onReorder && 'cursor-grab', selected ? 'border-[var(--glass-border-soft)] bg-[var(--glass-hover)]' : 'hover:bg-[var(--glass-subtle)]')}>
+  const article = <Surface as="article" tone="card" ref={ref} {...(preview ? {} : listeners)} data-testid={preview ? undefined : `task-row-${task.id}`} data-selected={selected || undefined} data-drop-parent={!preview && actions.dropParentId === task.id || undefined} onClick={(event) => { if (preview || skipClick.current) return; const target = event.target; if (!(target instanceof Element) || target.closest('button, a, select, label, input, [role="menu"], [role="menuitem"], [role="listbox"], [role="option"]')) return; open(); }} className={cn('task-row group', !preview && (onReorder || draggable) && 'cursor-grab', selected ? 'border-[var(--glass-border-soft)] bg-[var(--glass-hover)]' : 'hover:bg-[var(--glass-subtle)]')}>
     {showHandle && <span className="task-drag-handle cursor-grab text-muted-foreground/60" title={t('taskList.drag')}><GripVertical className="size-4" /></span>}
     {hierarchical && actions.reserveDisclosure && !nested && (hasChildren && !preview
       ? <Button variant="plain" size="bare" type="button" className="task-expand" aria-label={t(childrenCollapsed ? 'taskList.expandSubtasks' : 'taskList.collapseSubtasks', { title: task.title })} aria-expanded={!childrenCollapsed} onClick={(event) => { event.stopPropagation(); actions.onToggleChildren?.(task.id); }} onMouseDown={stopDrag} onTouchStart={stopDrag} onPointerDown={stopDrag}><span className="disclosure-chevron" data-open={!childrenCollapsed || undefined} aria-hidden="true" /></Button>
@@ -200,4 +200,21 @@ const TaskArticle = forwardRef<HTMLElement, { task: Task; group?: Task[]; index?
   if (preview) return article;
   const menu: TaskActionProps = { topics, tags, readonly, busy, textDirty, onOpen, onToggle, onMove, onDelete, onSave, onCreate, onReorder };
   return <TaskActions task={task} group={group} index={index} {...menu}>{article}</TaskActions>;
+});
+
+export type TaskRowProps = Pick<Props, 'topics' | 'tags' | 'onOpen' | 'onToggle' | 'onMove' | 'onDelete' | 'onSave' | 'onCreate' | 'readonly' | 'busy' | 'selectedTaskId' | 'textDirty'> & {
+  task: Task;
+  /** Show the drag handle and grab cursor when a parent wraps the row in its own drag source. */
+  draggable?: boolean;
+  hidePriority?: boolean;
+  hideTopic?: boolean;
+  listeners?: DraggableSyntheticListeners;
+  /** Set while a drag is in progress so the release does not open the task. */
+  skipClick?: { current: boolean };
+};
+
+/** One single-line task row shared by list pages and other task views (e.g. the quadrant board). */
+export const TaskRow = forwardRef<HTMLElement, TaskRowProps>(function TaskRow({ task, listeners, skipClick, ...actions }, ref) {
+  const idle = useRef(false);
+  return <TaskArticle ref={ref} task={task} actions={{ ...actions, skipClick: skipClick ?? idle }} listeners={listeners} />;
 });
