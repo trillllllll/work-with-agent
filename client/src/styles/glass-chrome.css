@@ -3,8 +3,8 @@
 :root {
   --glass-chrome-blur: 11px;
   --glass-chrome-tint: 51%;
-  --glass-drawer-blur: 15px;
-  --glass-drawer-tint: 50%;
+  --glass-drawer-blur: 26px;
+  --glass-drawer-tint: 70%;
   --glass-scrim-blur: 4px;
   --glass-scrim-dim: 0.22;
   --nav-drawer-ease: cubic-bezier(0.32, 0.72, 0, 1);

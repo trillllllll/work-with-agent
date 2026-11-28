@@ -352,6 +352,15 @@
     "batchMissing": "找不到这条回顾记录。"
   },
   "harness": {
+    "summary": {
+      "commands": "运行 {{count}} 条命令",
+      "files": "修改 {{count}} 个文件",
+      "tools": "{{count}} 次工具调用",
+      "lines": "+{{added}} −{{removed}}"
+    },
+    "changes": {
+      "title": "改动文件（{{count}}）"
+    },
     "listView": "会话视图",
     "view": { "project": "按项目", "group": "分组", "tag": "标签", "recent": "最近更新", "archive": "归档" },
     "ungrouped": "未分组",
@@ -404,6 +413,7 @@
     "tab": "会话",
     "entryDescription": "选择或继续不同 Harness 的已有会话",
     "recent": {
+      "menu": "最近的 Harness 会话",
       "continue": "继续最近会话",
       "view": "查看最近会话",
       "loading": "正在读取最近会话…",

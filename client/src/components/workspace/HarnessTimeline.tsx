@@ -185,7 +185,64 @@ const ToolRow = memo(function ToolRow({ tool, sessionId }: { tool: HarnessTool; 
   </li>;
 });
 
-function Process({ rows, active, liveMessageId, sessionId }: { rows: Row[]; active: boolean; liveMessageId?: string; sessionId: string }) {
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+/** 合并一轮里所有文件变更：同一路径的增删行数相加。 */
+function changedFiles(tools: HarnessTool[]) {
+  const files = new Map<string, { path: string; added: number; removed: number; patch?: string; truncated?: boolean }>();
+  for (const tool of tools) {
+    if (tool.kind !== 'fileChange') continue;
+    for (const path of tool.files ?? []) if (!files.has(path)) files.set(path, { path, added: 0, removed: 0 });
+    for (const diff of tool.diffs ?? []) {
+      const file = files.get(diff.path) ?? { path: diff.path, added: 0, removed: 0 };
+      files.set(diff.path, { ...file, added: file.added + diff.added, removed: file.removed + diff.removed,
+        patch: file.patch ? file.patch + '\n' + diff.patch : diff.patch, truncated: file.truncated || diff.truncated });
+    }
+  }
+  return [...files.values()];
+}
+
+/** 一行摘要：运行 3 条命令 · 修改 2 个文件 +12 −3 · 1 次工具调用。 */
+function processSummary(rows: Row[], t: Translate) {
+  const tools = rows.flatMap((row) => row.kind === 'tool' ? [row.item] : []);
+  const commands = tools.filter((tool) => tool.kind === 'command').length;
+  const others = tools.filter((tool) => tool.kind !== 'command' && tool.kind !== 'fileChange').length;
+  const files = changedFiles(tools);
+  const added = files.reduce((sum, file) => sum + file.added, 0), removed = files.reduce((sum, file) => sum + file.removed, 0);
+  const parts = [
+    commands && t('harness.summary.commands', { count: commands }),
+    files.length && t('harness.summary.files', { count: files.length }) + (added || removed ? ' ' + t('harness.summary.lines', { added, removed }) : ''),
+    others && t('harness.summary.tools', { count: others }),
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : t('harness.activity');
+}
+
+function ChangedFiles({ tools }: { tools: HarnessTool[] }) {
+  const { t } = useTranslation('workspace');
+  const files = changedFiles(tools);
+  if (!files.length) return null;
+  const added = files.reduce((sum, file) => sum + file.added, 0), removed = files.reduce((sum, file) => sum + file.removed, 0);
+  return <Disclosure tone="subtle" className="harness-changes" data-harness-changes>
+    <DisclosureTrigger className="harness-tool-trigger">
+      <FileText className="size-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 text-foreground">{t('harness.changes.title', { count: files.length })}</span>
+      {(added || removed) > 0 && <span className="shrink-0 text-xs tabular-nums">{t('harness.summary.lines', { added, removed })}</span>}
+      <ChevronRight className="harness-changes-chevron size-3.5" aria-hidden="true" />
+    </DisclosureTrigger>
+    <ul className="harness-changes-list">{files.map((file) => <li key={file.path}>
+      {file.patch ? <Disclosure>
+        <DisclosureTrigger className="harness-changes-file">
+          <code className="min-w-0 flex-1 [overflow-wrap:anywhere]">{file.path}</code>
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{t('harness.summary.lines', { added: file.added, removed: file.removed })}</span>
+        </DisclosureTrigger>
+        <ToolOutput result={file.patch} label={t('harness.files.diff')} />
+        {file.truncated && <p className="text-xs text-muted-foreground">{t('harness.files.diffTruncated')}</p>}
+      </Disclosure> : <div className="harness-changes-file"><code className="[overflow-wrap:anywhere]">{file.path}</code></div>}
+    </li>)}</ul>
+  </Disclosure>;
+}
+
+function Process({ rows, active, liveMessageId, sessionId, compact }: { rows: Row[]; active: boolean; liveMessageId?: string; sessionId: string; compact?: boolean }) {
   const { t } = useTranslation('workspace');
   const first = rows[0].item;
   const [choice, setChoice] = useDisclosureChoice(sessionId + ':process:' + first.turnId + ':' + first.id);
@@ -197,8 +254,8 @@ function Process({ rows, active, liveMessageId, sessionId }: { rows: Row[]; acti
     <DisclosureTrigger className="assistant-process-trigger">
       {active ? <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
         : <ListChecks className="size-4 shrink-0" aria-hidden="true" />}
-      <span className="assistant-process-title">{t('harness.activity')}</span>
-      {!!tools && <span className="text-xs text-muted-foreground">{t('harness.tool.count', { count: tools })}</span>}
+      <span className="assistant-process-title">{compact ? processSummary(rows, t) : t('harness.activity')}</span>
+      {!compact && !!tools && <span className="text-xs text-muted-foreground">{t('harness.tool.count', { count: tools })}</span>}
       <ChevronRight className={'assistant-process-chevron ' + (open ? 'rotate-90' : '')} aria-hidden="true" />
     </DisclosureTrigger>
     <ol className="harness-process-items assistant-process-body">
@@ -235,8 +292,12 @@ export function HarnessUserMessage({ message, children }: {
   </div>;
 }
 
-export function HarnessTimeline({ view, history, name, liveMessageId, approvalControls, turnControls, outgoing, sessionId }: {
-  view: HarnessView; history?: HarnessView[]; name: string; liveMessageId?: string; approvalControls?: ReactNode;
+/**
+ * compact：已完成的轮次不再显示「本轮完成」，执行过程折成一行摘要，回复后汇总改动文件，
+ * 轮次操作只在悬停或聚焦时出现。不传时保持原来的完整显示。
+ */
+export function HarnessTimeline({ view, history, name, liveMessageId, approvalControls, turnControls, outgoing, sessionId, compact }: {
+  view: HarnessView; history?: HarnessView[]; name: string; liveMessageId?: string; approvalControls?: ReactNode; compact?: boolean;
   sessionId: string;
   turnControls?: (turn: HarnessTurn, firstMessage?: HarnessMessage) => ReactNode;
   outgoing?: ReactNode;
@@ -244,11 +305,13 @@ export function HarnessTimeline({ view, history, name, liveMessageId, approvalCo
   const { t } = useTranslation('workspace');
   const past = useMemo(() => (history ?? []).reduce<Turn[]>((turns, page) => mergeTurns(turns, groupTurns(page, true)), []), [history]);
   const turns = mergeTurns(past, groupTurns(view));
-  return <ol aria-label={t('harness.conversation')} className="harness-conversation flex min-w-0 flex-col gap-5">
+  return <ol aria-label={t('harness.conversation')} className="harness-conversation flex min-w-0 flex-col gap-5" data-compact={compact || undefined}>
     {turns.map((turn) => {
       const active = turn.status?.status === 'inProgress';
       const content = parts(turn.rows);
       const firstAssistant = content.findIndex((part) => part.kind !== 'user');
+      const showByline = !compact || turn.status?.status !== 'completed';
+      const actions = turn.status && turnControls?.(turn.status, content.find((part) => part.kind === 'user')?.message);
       const byline = <div className="harness-turn-byline" data-role="assistant">
         <Terminal className="size-3.5" aria-hidden="true" /><span>{name}</span>
         {turn.status && <span role={active || turn.id === view.turn?.id ? 'status' : undefined}>
@@ -261,16 +324,17 @@ export function HarnessTimeline({ view, history, name, liveMessageId, approvalCo
           if (part.kind === 'user') return <HarnessUserMessage key={part.message.id} message={part.message} />;
           const key = part.kind === 'reply' ? part.message.id : part.rows[0].item.id;
           return <div className="assistant-message min-w-0" key={key} data-role="assistant">
-            {index === firstAssistant && byline}
-            {part.kind === 'process' ? <Process rows={part.rows} active={active} liveMessageId={liveMessageId} sessionId={sessionId} />
+            {index === firstAssistant && showByline && byline}
+            {part.kind === 'process' ? <Process rows={part.rows} active={active} liveMessageId={liveMessageId} sessionId={sessionId} compact={compact} />
               : <HarnessMarkdown message={part.message} active={active} reveal={liveMessageId === part.message.id} />}
           </div>;
         })}
-        {firstAssistant < 0 && turn.status && <div className="assistant-message">{byline}</div>}
+        {firstAssistant < 0 && turn.status && showByline && <div className="assistant-message">{byline}</div>}
+        {compact && <ChangedFiles tools={turn.rows.flatMap((row) => row.kind === 'tool' ? [row.item] : [])} />}
         {turn.status?.error && <p role="status" className="flex items-center gap-2 text-xs text-destructive"><CircleAlert className="size-4" aria-hidden="true" />{turn.status.error}</p>}
         {turn.artifacts.map((artifact) => <ArtifactCard key={artifact.id} artifact={artifact} />)}
         {turn.id === view.turn?.id && approvalControls}
-        {turn.status && turnControls?.(turn.status, content.find((part) => part.kind === 'user')?.message)}
+        {actions && (compact ? <div className="harness-turn-actions">{actions}</div> : actions)}
       </li>;
     })}
     {outgoing}

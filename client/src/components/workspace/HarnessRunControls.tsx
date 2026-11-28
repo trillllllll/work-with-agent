@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, CircleGauge, Ellipsis, GitBranch, ListOrdered, Pencil, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleGauge, Ellipsis, GitBranch, ListOrdered, Pencil, Play, RotateCcw, ShieldQuestion, X } from 'lucide-react';
 import { MarkdownView } from '@/components/shared/MarkdownView.js';
 import { Button } from '@/components/ui/button.js';
 import { ChoiceList } from '@/components/ui/choice-list.js';
@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Textarea } from '@/components/ui/textarea.js';
-import { HARNESS_TEXT_LIMIT, type HarnessApproval, type HarnessCommand, type HarnessQueue, type HarnessTurn, type HarnessView } from '../../../../server/src/node-agent/harness-protocol.js';
+import { HARNESS_TEXT_LIMIT, type HarnessApproval, type HarnessKind, type HarnessCommand, type HarnessQueue, type HarnessTurn, type HarnessView } from '../../../../server/src/node-agent/harness-protocol.js';
 
 type Intent<C = HarnessCommand> = C extends HarnessCommand ? Omit<C, 'commandId' | 'expectedEpoch'> : never;
 export type HarnessAction = Intent;
@@ -53,6 +53,40 @@ export function HarnessTurnControls({ turn, prompt, disabled, canRerun, settings
   </div>;
 }
 
+const approvalLabels = {
+  once: 'harness.allow', session: 'harness.allowInSession', project: 'harness.allowInProject',
+  projectComputerUse: 'harness.allowComputerUseInProject', approvePlan: 'harness.plan.approve', deny: 'harness.decline',
+} as const;
+
+/** 一条原生审批或提问请求。按 Harness 实际给出的选项渲染按钮，不假设所有引擎都支持同样的决定。 */
+export function HarnessApprovalRequest({ request, harnessName, provider, disabled, act }: {
+  request: HarnessApproval; harnessName: string; provider?: HarnessKind; disabled: boolean; act: (action: HarnessAction) => void;
+}) {
+  const { t } = useTranslation('workspace');
+  if (request.kind === 'question') return <HarnessQuestion request={request} disabled={disabled} answer={act} />;
+  const title = t('harness.approval.' + request.kind, { harness: harnessName });
+  return <Surface as="section" tone="subtle" className="space-y-2.5 rounded-xl p-3" aria-label={title} data-harness-approval="">
+    <h3 className="flex items-center gap-2 text-sm font-medium text-warning">
+      <ShieldQuestion className="size-4" aria-hidden="true" />{title}
+    </h3>
+    {request.details && (request.kind === 'plan' ? <MarkdownView content={request.details} responsiveTables />
+      : <p className="font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{request.details}</p>)}
+    <div className="flex flex-wrap justify-end gap-2">
+      {request.options ? request.options.map(({ id, scope }) => <Button key={id} type="button" className="min-h-11"
+        variant={scope === 'once' || scope === 'approvePlan' ? 'default' : 'outline'} disabled={disabled}
+        onClick={() => act({ operation: 'choosePermission', requestId: request.id, optionId: id })}>
+        {t(approvalLabels[scope])}
+      </Button>) : (request.decisions ?? (request.canAccept ? ['decline', 'accept'] as const : ['decline'] as const))
+        .filter((decision) => provider !== 'opencode' || decision !== 'acceptForSession').map((decision) => <Button
+        key={decision} type="button" className="min-h-11" variant={decision === 'accept' ? 'default' : 'outline'} disabled={disabled}
+        onClick={() => act({ operation: 'resolveApproval', requestId: request.id, decision })}>
+        {t(decision === 'accept' ? 'harness.allow' : decision === 'decline' ? 'harness.decline'
+          : decision === 'cancel' ? 'harness.cancelApproval' : 'harness.allowInSession')}
+      </Button>)}
+    </div>
+  </Surface>;
+}
+
 export function HarnessQuestion({ request, disabled, answer }: {
   request: HarnessApproval; disabled: boolean; answer: (action: HarnessAction) => void;
 }) {
@@ -60,7 +94,7 @@ export function HarnessQuestion({ request, disabled, answer }: {
   const [values, setValues] = useState<Record<string, string>>({});
   const questions = request.questions ?? [];
   const set = (id: string, value: string) => setValues((previous) => ({ ...previous, [id]: value }));
-  return <Surface tone="subtle" className="grid gap-3 rounded-xl p-3">
+  return <Surface tone="subtle" className="grid gap-3 rounded-xl p-3" data-harness-approval="">
     <form className="grid gap-3" onSubmit={(event) => {
       event.preventDefault();
       answer({ operation: 'answerQuestion', requestId: request.id, answers: questions.map(({ id }) => ({ id, value: values[id].trim() })) });

@@ -83,17 +83,34 @@ test.beforeEach(async ({ page }, testInfo) => {
 });
 test.afterAll(async () => { await e2eDatabase.$disconnect(); });
 
-test('desktop finds Harness sessions under AI collaboration and reuses the real start dialog', async ({ page }, testInfo) => {
+test('desktop sidebar footer resumes the last Harness session and reuses the real start dialog', async ({ page }, testInfo) => {
   await mockHarness(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/#/today');
-  await page.getByText('AI 协作', { exact: true }).click();
-  const entry = page.getByTestId('sidebar-harness-sessions');
+  // 固定在侧栏底部，与 AI 助手并排；不需要先展开「AI 协作」。
+  const entry = page.locator('.sidebar-footer').getByTestId('sidebar-harness-sessions');
   await expect(entry).toBeVisible();
+  await expect(page.getByTestId('sidebar-harness-sessions')).toHaveCount(1);
+  // 没有打开记录时，一次点击直接进入最近更新且未归档的会话。
   await entry.click();
-  await expect(page).toHaveURL(/#\/runs\?tab=sessions$/);
+  await expect(page).toHaveURL(/#\/runs\?tab=sessions&sessionId=session-claude&harness=claude&project=location-dovun$/);
   await expect(entry).toHaveAttribute('aria-current', 'page');
+  const chat = page.getByRole('region', { name: '会话详情' });
+  await expect(chat.getByText('历史锚点：最近的 Claude 会话', { exact: true })).toBeVisible();
+  // 只有应用侧栏一层：对话打开时不再并排显示会话列表。
+  await expect(page.locator('.harness-list-pane')).toBeHidden();
+  // 回到别的页面后，⌘⇧H 回到上次打开的会话。
+  await page.goto('/#/today');
+  await page.keyboard.press('ControlOrMeta+Shift+H');
+  await expect(page).toHaveURL(/sessionId=session-claude/);
+  // 标题菜单可以换会话，也可以整页打开列表。
+  await chat.getByTestId('harness-title-switcher').click();
+  await expect(page.getByRole('menuitem').filter({ hasText: '最近的 Claude 会话' })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('menuitem').filter({ hasText: '不应打开的归档会话' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: '前往会话列表' }).click();
+  await expect(page).toHaveURL(/#\/runs\?tab=sessions(?:&harness=claude&project=location-dovun)?$/);
   await expect(page.getByRole('button', { name: 'AI 执行', exact: true })).not.toHaveAttribute('aria-current', 'page');
+  await page.goto('/#/runs?tab=sessions');
   await page.getByRole('radio', { name: 'Claude Code', exact: true }).click();
   const row = page.getByRole('button', { name: /最近的 Claude 会话/ });
   await expect(row).toContainText('Claude Code · Dovun · 验收 Mac');
@@ -134,7 +151,7 @@ test('390px More page opens the list and continues the latest permitted unarchiv
   await expect(page).toHaveURL(/#\/runs\?tab=sessions&sessionId=session-claude&harness=claude&project=location-dovun$/);
   const chat = page.getByRole('region', { name: '会话详情' });
   await expect(chat.getByText('历史锚点：最近的 Claude 会话', { exact: true })).toBeVisible();
-  await expect(chat.locator('header')).toContainText('Claude Code · 验收 Mac');
+  await expect(chat.locator('header')).toContainText('Claude Code · Dovun · 验收 Mac');
   await expect(chat.locator('header')).not.toContainText('不应打开的归档会话');
   await page.reload();
   await expect(chat.getByText('历史锚点：最近的 Claude 会话', { exact: true })).toBeVisible();

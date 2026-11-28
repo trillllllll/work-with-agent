@@ -353,6 +353,19 @@
     "batchMissing": "This review record could not be found."
   },
   "harness": {
+    "summary": {
+      "commands_one": "Ran {{count}} command",
+      "commands_other": "Ran {{count}} commands",
+      "files_one": "Changed {{count}} file",
+      "files_other": "Changed {{count}} files",
+      "tools_one": "{{count}} tool call",
+      "tools_other": "{{count}} tool calls",
+      "lines": "+{{added}} −{{removed}}"
+    },
+    "changes": {
+      "title_one": "Changed file ({{count}})",
+      "title_other": "Changed files ({{count}})"
+    },
     "listView": "Conversation view",
     "view": { "project": "By project", "group": "Groups", "tag": "Tags", "recent": "Recently updated", "archive": "Archived" },
     "ungrouped": "Ungrouped",
@@ -405,6 +418,7 @@
     "tab": "Sessions",
     "entryDescription": "Choose or continue an existing session across Harnesses",
     "recent": {
+      "menu": "Recent Harness sessions",
       "continue": "Continue recent session",
       "view": "View recent session",
       "loading": "Loading the recent session…",

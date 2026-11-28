@@ -1,0 +1,49 @@
+/* Harness 对话头部的状态胶囊与「权限 · 模型」胶囊。 */
+.harness-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.harness-status-pill[data-tone='running'] { color: var(--link); }
+.harness-status-pill[data-tone='attention'] {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+.harness-status-pill[data-tone='attention']:hover { background: color-mix(in srgb, var(--warning) 20%, transparent); }
+.harness-status-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--success); }
+.harness-status-pill[data-tone='muted'] .harness-status-dot { background: var(--muted-foreground); }
+
+.harness-settings-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: min(40cqi, 240px);
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  background: var(--glass-hover);
+}
+
+/* 手机宽度：把位置让给标题。设置胶囊只留图标（aria-label 仍是「会话设置」）；
+   状态胶囊只有「待确认」保留文字，其余状态文字仅对读屏可见。 */
+@media (max-width: 640px) {
+  .harness-settings-pill { padding-inline: 8px; }
+  .harness-settings-pill > span, .harness-settings-pill > svg:last-child { display: none; }
+  .harness-status-pill:not([data-tone='attention']) { padding-inline: 8px; }
+  .harness-status-pill:not([data-tone='attention']) > .truncate {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+}
+
+/* 从头部「待确认」跳到会话流里的确认卡片时，短暂描边。 */
+[data-harness-approval] { transition: box-shadow 200ms ease; }
+[data-harness-approval][data-highlight] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 55%, transparent); }

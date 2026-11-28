@@ -25,14 +25,26 @@
 }
 .harness-thread .assistant-thread .assistant-message { margin-top: 0; }
 
-@container harness-workspace (min-width: 740px) {
-  .harness-workspace-panes { grid-template-columns: minmax(300px, 355px) minmax(0, 1fr); }
-  .harness-workspace-panes[data-session-open='true'] .harness-list-pane,
-  .harness-workspace-panes[data-session-open='false'] .harness-detail-pane { display: block; }
-  .harness-list-pane { border-inline-end: 1px solid var(--workspace-divider); }
-}
+/* 只有应用侧栏一层：打开会话时对话占满主区，没有会话时列表整页居中显示，任何宽度都不并排。 */
+.harness-list-pane > .harness-session-page { max-width: 760px; margin-inline: auto; }
+
+/* 头部：标题是最近会话切换器，右侧放状态、权限·模型胶囊和更多操作。 */
+.harness-thread-title { max-width: 100%; margin-inline: -6px; padding: 1px 6px; border-radius: 8px; justify-content: flex-start; }
+.harness-thread-title:hover { background: var(--glass-hover); }
+.harness-thread-title h2 { margin: 0; }
+.harness-thread-pills { display: flex; flex: none; align-items: center; gap: 6px; }
+/* 桌面上侧栏入口和标题菜单都能回到列表，返回键只在窄屏保留。 */
+@media (min-width: 1024px) { .harness-thread .harness-thread-back { display: none; } }
+@media (max-width: 640px) { .harness-thread-pills { gap: 2px; } }
 
 @media (max-width: 1023px) {
   .harness-thread.dovun-assistant .assistant-input-box textarea { font-size: 16px; }
   .harness-thread .assistant-composer button[data-size='icon'] { min-width: 44px; min-height: 44px; }
+}
+
+/* 浮在消息上的排队列表：和 AI 助手学习工具栏一样上玻璃底色，避免下面的文字透出来。 */
+.harness-thread.assistant-glass .assistant-composer-area > [data-surface='subtle'] {
+  background: color-mix(in srgb, color-mix(in srgb, var(--primary) 4%, var(--assistant-glass-base)) 88%, transparent);
+  backdrop-filter: blur(var(--assistant-glass-blur)) saturate(1.4);
+  -webkit-backdrop-filter: blur(var(--assistant-glass-blur)) saturate(1.4);
 }

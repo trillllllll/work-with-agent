@@ -7,13 +7,14 @@ import { ChoiceList } from '@/components/ui/choice-list.js';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { harnessNames, type HarnessKind, type HarnessSettingsChange, type HarnessSettingsView } from '../../../../server/src/node-agent/harness-protocol.js';
+import './harness-thread-chrome.css';
 
 function zcodeModelName(id: string) {
   const model = id.slice(id.indexOf('/') + 1);
   try { return decodeURIComponent(model); } catch { return model; }
 }
 
-export function HarnessSettings({ settings, harness, disabled, saving, error, onChange, onForkProvider }: {
+export function HarnessSettings({ settings, harness, disabled, saving, error, onChange, onForkProvider, trigger = 'toolbar' }: {
   settings: HarnessSettingsView;
   harness?: HarnessKind;
   disabled: boolean;
@@ -21,6 +22,8 @@ export function HarnessSettings({ settings, harness, disabled, saving, error, on
   error: string | null;
   onChange: (changes: HarnessSettingsChange) => void;
   onForkProvider?: (provider: string) => void;
+  /** toolbar：输入框工具栏里的模型按钮；pill：对话头部的「权限 · 模型」胶囊。两者打开同一个设置面板。 */
+  trigger?: 'toolbar' | 'pill';
 }) {
   const { t } = useTranslation('workspace');
   const [query, setQuery] = useState('');
@@ -56,13 +59,18 @@ export function HarnessSettings({ settings, harness, disabled, saving, error, on
 
   return <><Dialog onOpenChange={(open) => { if (!open) { setQuery(''); setProvider(''); setFullAccess(null); } }}>
     <DialogTrigger asChild>
-      <Button type="button" variant="ghost" size="sm"
+      {trigger === 'pill' ? <Button type="button" variant="ghost" size="sm" className="harness-settings-pill"
+        aria-label={t('harness.settings.title')} title={modelName} disabled={disabled}>
+        {mode === 'plan' ? <ListChecks aria-hidden="true" className="size-3.5" /> : <SlidersHorizontal aria-hidden="true" className="size-3.5" />}
+        <span className="min-w-0 truncate">{(mode === 'plan' ? t('harness.settings.planMode') : sandboxOptions[settings.permission].label) + ' · ' + modelName}</span>
+        <ChevronDown aria-hidden="true" className="size-3" />
+      </Button> : <Button type="button" variant="ghost" size="sm"
         className="min-h-11 max-w-[40vw] shrink-0 justify-start gap-1.5 px-2 sm:max-w-56"
         aria-label={t('harness.settings.title')} title={modelName} disabled={disabled}>
         {mode === 'plan' ? <ListChecks aria-hidden="true" className="size-3.5" /> : <SlidersHorizontal aria-hidden="true" className="size-3.5" />}
         <span className="min-w-0 truncate">{modelName}</span>
         <ChevronDown aria-hidden="true" className="size-3" />
-      </Button>
+      </Button>}
     </DialogTrigger>
     <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
       <DialogHeader>

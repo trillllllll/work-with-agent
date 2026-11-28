@@ -1,0 +1,6 @@
+/* 侧栏底部的 Harness 入口：入口按钮 + 最近会话按钮。 */
+.sidebar-harness-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.sidebar-harness-more { flex: none; color: var(--muted-foreground); }
+.assistant-compact-nav .sidebar-harness-row { justify-content: center; }
+/* 有会话待确认：入口名称后一个小圆点，数量放在读屏文字里，名称不被挤断。 */
+.sidebar-harness-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }

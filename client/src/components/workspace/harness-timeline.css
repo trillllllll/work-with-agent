@@ -33,3 +33,15 @@
 .harness-tool-output { max-height: 9rem; overflow: auto; overscroll-behavior: contain; font-size: 12px; }
 .harness-artifact { min-width: 0; border-radius: var(--radius-lg); }
 .harness-artifact .harness-tool-trigger { color: var(--foreground); padding-inline: 10px; }
+
+/* compact：改动文件汇总与悬停才出现的轮次操作。 */
+.harness-changes { min-width: 0; border-radius: var(--radius-lg); }
+.harness-changes > .harness-tool-trigger { padding-inline: 10px; }
+.harness-changes[open] .harness-changes-chevron { transform: rotate(90deg); }
+.harness-changes-list { display: grid; gap: 2px; padding: 0 10px 8px; }
+.harness-changes-file { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 2px; font-size: 12px; list-style: none; }
+.harness-changes-file::-webkit-details-marker { display: none; }
+.harness-conversation[data-compact] .harness-turn-actions { opacity: 0; transition: opacity 120ms ease; }
+.harness-conversation[data-compact] > li:hover .harness-turn-actions,
+.harness-conversation[data-compact] .harness-turn-actions:focus-within { opacity: 1; }
+@media (hover: none) { .harness-conversation[data-compact] .harness-turn-actions { opacity: 1; } }

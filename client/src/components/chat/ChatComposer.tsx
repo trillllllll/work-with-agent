@@ -33,11 +33,13 @@ type ChatComposerProps = {
   allowSendWhileBusy?: boolean;
   listenForAssistantFocus?: boolean;
   labels?: { input?: string; send?: string; stop?: string };
+  /** separate：运行中停止与发送各一个按钮；merged：同一个位置，有内容时发送，没有内容时停止。 */
+  submitMode?: 'separate' | 'merged';
 };
 
 export function ChatComposer({
   input, busy, reference, onChange, onSend, onCancelReference, toolbar, compactTools, contextUsage, contextPill, model, onStop, stopping,
-  placeholder, maxLength, actionsDisabled, sendDisabled, allowSendWhileBusy, labels, listenForAssistantFocus = true,
+  placeholder, maxLength, actionsDisabled, sendDisabled, allowSendWhileBusy, labels, submitMode = 'separate', listenForAssistantFocus = true,
 }: ChatComposerProps) {
   const { t } = useTranslation('chat');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -112,7 +114,10 @@ export function ChatComposer({
     if (canSend) setJustSent(true);
     onSend(event);
   };
-  const submitControls = <>
+  const merged = submitMode === 'merged' && busy && !!onStop;
+  const submitControls = merged ? (input.trim()
+    ? <Button type="submit" size="icon" className="size-8 rounded-full" disabled={!canSend} aria-label={labels?.send ?? t('composer.send')} title={labels?.send}><ArrowUp /></Button>
+    : <Button type="button" size="icon" className="size-8 rounded-full" onClick={onStop} disabled={stopping || actionsDisabled} aria-label={labels?.stop ?? t('composer.stop')} title={labels?.stop}><Square className="size-3 fill-current" /></Button>) : <>
             {busy && <Button type="button" size="icon" className="size-8 rounded-full" onClick={onStop} disabled={stopping || actionsDisabled} aria-label={labels?.stop ?? t('composer.stop')} title={labels?.stop}><Square className="size-3 fill-current" /></Button>}
             {showSend && <Button type="submit" size="icon" className="size-8 rounded-full" disabled={!canSend} aria-label={labels?.send ?? t('composer.send')} title={labels?.send}><ArrowUp /></Button>}
   </>;

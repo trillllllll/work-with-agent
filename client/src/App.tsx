@@ -25,7 +25,7 @@ import { NavigationDrawerMotion } from './lib/navigation-drawer-motion.js';
 import { useLocalDate, useTasks, useTodoActions } from './hooks/useTodo.js';
 import { useWorkspaceEvents } from './hooks/useWorkspaceEvents.js';
 import { navigationItems } from './lib/navigation-items.js';
-import type { HarnessSessionTarget } from './lib/harness-navigation.js';
+import { lastHarnessSession, type HarnessSessionTarget } from './lib/harness-navigation.js';
 import { ConnectionsPage } from './components/workspace/ConnectionsPage.js';
 import { ProposalsPage } from './components/workspace/ProposalsPage.js';
 import { KnowledgePage } from './components/workspace/KnowledgePage.js';
@@ -362,6 +362,8 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   };
   const contextAssistantRef = useRef(openContextAssistant);
   contextAssistantRef.current = openContextAssistant;
+  const openHarnessRef = useRef(openHarnessSafely);
+  openHarnessRef.current = openHarnessSafely;
   const expandAssistant = () => {
     rememberAssistantTransition(assistantHost);
     setAssistantOrigin({ route, hash: window.location.hash, context: structuredClone(pageContext), knowledgeSection, knowledgeTopicId, knowledgeTopicExplicit, settingsCategory });
@@ -404,6 +406,7 @@ function ScopedApp({scope}:{scope:string|undefined}) {
     const focus = () => openFocus();
     const shortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'l') { event.preventDefault(); contextAssistantRef.current(); }
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'h') { event.preventDefault(); openHarnessRef.current(lastHarnessSession() ?? undefined); }
     };
     window.addEventListener('dovun-adjust-approval', openApproval);
     window.addEventListener('dovun-open-assistant', open);
@@ -651,7 +654,7 @@ function ScopedApp({scope}:{scope:string|undefined}) {
       </div>
     </div>
     {createPortal(chatPanel, assistantHost)}
-    {assistantNavigationOpen && !isDesktop && <Modal motion="none" title={t('shell.mainNav')} onClose={closeNavigation} onInteractOutside={event => event.preventDefault()} ref={navigationMotion.setSheet} className="assistant-navigation-sheet" overlayClassName="assistant-navigation-backdrop" overlayChildren={<div ref={navigationMotion.setVeil} className="assistant-navigation-veil" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>}><Button variant="ghost" size="icon-sm" className="assistant-navigation-close" aria-label={t('shell.backToPage')} onClick={closeNavigation}><X /></Button><Sidebar route={route} page={page} topics={topics} topicsLoading={topicsQuery.isLoading} selectedTopicId={selectedTopicId} onNavigate={view => { closeNavigation(); navigateSafely(view); }} onOpenHarness={() => { closeNavigation(); openHarnessSafely(); }} harnessActive={route === 'runs' && routeQuery.tab === 'sessions'} onOpenAssistant={() => { closeNavigation(); openContextAssistant(); }} assistantOpen onSelectTopic={id => { closeNavigation(); selectTopic(id); }} onEditTopic={topic => { closeNavigation(); setTopicForm(topic); }} onNewTopic={() => { closeNavigation(); newTopic(); }} /></Modal>}
+    {assistantNavigationOpen && !isDesktop && <Modal motion="none" title={t('shell.mainNav')} onClose={closeNavigation} onInteractOutside={event => event.preventDefault()} ref={navigationMotion.setSheet} className="assistant-navigation-sheet" overlayClassName="assistant-navigation-backdrop" overlayChildren={<div ref={navigationMotion.setVeil} className="assistant-navigation-veil" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>}><Button variant="ghost" size="icon-sm" className="assistant-navigation-close" aria-label={t('shell.backToPage')} onClick={closeNavigation}><X /></Button><Sidebar route={route} page={page} topics={topics} topicsLoading={topicsQuery.isLoading} selectedTopicId={selectedTopicId} onNavigate={view => { closeNavigation(); navigateSafely(view); }} onOpenHarness={target => { closeNavigation(); openHarnessSafely(target); }} harnessActive={route === 'runs' && routeQuery.tab === 'sessions'} onOpenAssistant={() => { closeNavigation(); openContextAssistant(); }} assistantOpen onSelectTopic={id => { closeNavigation(); selectTopic(id); }} onEditTopic={topic => { closeNavigation(); setTopicForm(topic); }} onNewTopic={() => { closeNavigation(); newTopic(); }} /></Modal>}
     <UploadQueue />
     <SkillEditorHost />
     {!(focusAccessory || focusPageVisible) && <FocusChip />}

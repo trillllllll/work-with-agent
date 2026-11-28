@@ -119,7 +119,7 @@ test('opens a project ZCode history on a phone and continues its original sessio
     const chat = phone.getByRole('region', { name: '会话详情' });
     await expect(chat.locator('header [role=status]')).toHaveText('已连接', { timeout: 15_000 });
     await expect(chat.getByText('ZCode 当前轮执行失败', { exact: true })).toBeVisible();
-    await expect(chat.getByRole('button', { name: '会话设置' })).toHaveText('GLM-5.4');
+    await expect(chat.getByRole('button', { name: '会话设置' })).toContainText('GLM-5.4');
     await chat.getByRole('button', { name: '会话设置' }).tap();
     const settings = phone.getByRole('dialog', { name: '会话设置' });
     await expect(settings.getByText('当前模型 GLM-5.4 在 Mac 上暂不可用。')).toBeVisible();
@@ -185,7 +185,7 @@ test('opens a project ZCode history on a phone and continues its original sessio
     await expect.poll(async () => (await detail()).snapshot?.view.turn?.id).toMatch(/^stored-/);
     await phone.reload();
     await expect(chat.getByText('ZCode remembers ZCode 历史消息 0 · 从手机接着聊', { exact: true })).toHaveCount(1);
-    await expect(chat.getByRole('button', { name: '会话设置' })).toHaveText('Fixture ZCode B');
+    await expect(chat.getByRole('button', { name: '会话设置' })).toContainText('Fixture ZCode B');
     const completedProcess = liveTurn.locator('[data-harness-process]');
     await completedProcess.locator(':scope > summary').tap();
     await expect(completedProcess.locator('[data-harness-tool]')).toHaveCount(1);
@@ -267,7 +267,8 @@ test('opens a project OpenCode history on a phone and continues its original ses
     await expect(original).toBeVisible({ timeout: 18_000 });
     await original.tap();
     const chat = phone.getByRole('region', { name: '会话详情' });
-    await expect(chat.locator('header [role=status]')).toHaveText('已连接', { timeout: 15_000 });
+    // Mac 上那一轮正等着审批：头部状态显示可点的「待确认」，而不是「已连接」。
+    await expect(chat.locator('header').getByRole('button', { name: '待确认', exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(chat.getByText('原 OpenCode 历史回复', { exact: true })).toBeVisible();
     await expect(chat.getByText('Mac 已经发出的问题', { exact: true })).toBeVisible();
     const projectAllow = chat.getByRole('button', { name: '本项目内允许匹配操作', exact: true });
@@ -475,7 +476,7 @@ test('opens Kimi Code history, approves a native tool, and continues on a phone'
     await phone.reload();
     await expect(chat.locator('header [role=status]')).toHaveText('已连接', { timeout: 15_000 });
     await expect(chat.getByText('Kimi stub 记得 从手机接着聊', { exact: true })).toHaveCount(1);
-    await expect(chat.getByRole('button', { name: '会话设置' })).toHaveText('K2.8 Preview');
+    await expect(chat.getByRole('button', { name: '会话设置' })).toContainText('K2.8 Preview');
     await phone.goto(listUrl + '&harness=kimi');
     await phone.getByRole('button', { name: '新建会话', exact: true }).tap();
     const newSession = phone.getByRole('dialog', { name: '新建会话' });
@@ -622,7 +623,8 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     expect((await readFile(join(folder, 'calls'), 'utf8')).split('\n')).toContain('cwd ' + customPath);
     const desktopChat = page.getByRole('region', { name: '会话详情' });
     await expect(desktopChat).toBeVisible();
-    await expect(page.getByRole('heading', { name: '会话', exact: true })).toBeVisible();
+    // 只有应用侧栏一层：桌面打开会话时，会话列表不再并排显示。
+    await expect(page.getByRole('heading', { name: '会话', exact: true })).toBeHidden();
     await desktopChat.getByRole('textbox', { name: '输入消息' }).fill('电脑发出的第一条消息');
     await desktopChat.getByRole('button', { name: '发送', exact: true }).click();
     await poll(async () => (await detail()).snapshot?.view.turn?.status, 'inProgress');
@@ -642,18 +644,22 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await expect(phone.locator('.mobile-global-assistant')).toHaveCount(0);
     await expect(phoneChat.getByText('streamed', { exact: true })).toBeVisible();
     const input = phoneChat.getByRole('textbox', { name: '输入消息' });
-    const steerText = 'stream another chunk';
-    await input.fill(steerText);
-    await phoneChat.getByRole('button', { name: '追加到当前轮' }).click();
-    await poll(async () => (await detail()).snapshot?.view.messages.some((message) => message.text === steerText), true);
-    await expect(desktopChat.getByText(steerText, { exact: true })).toBeVisible();
-    const reply = phoneChat.locator('[data-role=assistant] .markdown-body').last();
-    await expect(reply).toHaveText('streamed 新增正文');
-    await expect(reply.locator('.markdown-arrival')).toHaveText(['新', '增', '正', '文']);
-    await phone.reload();
+    // 运行中默认排到下一轮：输入框为空时同一个位置是「打断当前轮」，有内容时变成「排到下一轮」。
     await expect(phoneChat.getByRole('button', { name: '打断当前轮' })).toBeEnabled();
-    await expect(reply).toHaveText('streamed 新增正文');
-    await expect(reply.locator('.markdown-arrival')).toHaveCount(0);
+    await expect(phoneChat.getByRole('button', { name: '追加到当前轮' })).toHaveCount(0);
+    const queuedText = 'queued for the next turn';
+    await input.fill(queuedText);
+    await expect(phoneChat.getByRole('button', { name: '打断当前轮' })).toHaveCount(0);
+    await phoneChat.getByRole('button', { name: '排到下一轮' }).click();
+    await expect(desktopChat.getByText(queuedText, { exact: true })).toBeVisible();
+    await expect(input).toHaveValue('');
+    await phone.reload();
+    await expect(phoneChat.getByText(queuedText, { exact: true })).toBeVisible();
+    // 移除排队项，避免打断后它自动成为下一轮。
+    await phoneChat.getByRole('button', { name: '操作', exact: true }).click();
+    await phone.getByRole('menuitem', { name: '移除' }).click();
+    await expect(phoneChat.getByText(queuedText, { exact: true })).toHaveCount(0);
+    await expect(desktopChat.getByText(queuedText, { exact: true })).toHaveCount(0);
     await phoneChat.getByRole('button', { name: '打断当前轮' }).click();
     await poll(async () => (await detail()).snapshot?.view.turn?.status, 'interrupted');
 
@@ -734,7 +740,8 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await expect(artifact.locator('[data-svg-block] img')).toBeVisible();
     await phone.screenshot({ path: testInfo.outputPath('phone-svg-artifact.png'), scale: 'css' });
     await phone.reload();
-    await expect(diagram.locator('.harness-turn-byline')).toHaveCount(1);
+    // 已完成的轮次不再显示「Codex · 本轮完成」状态行；运行中（上面）仍显示。
+    await expect(diagram.locator('.harness-turn-byline')).toHaveCount(0);
     await expect(inline.locator('img')).toBeVisible();
     await expect(diagram).not.toContainText('visualize');
     await expect(artifact).toHaveCount(1);

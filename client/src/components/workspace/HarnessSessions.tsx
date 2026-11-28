@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Archive, ArrowDown, ChevronRight, CircleAlert, Ellipsis, FolderOpen, ListOrdered, LoaderCircle, MessageSquare, Pin, ShieldQuestion, Terminal } from 'lucide-react';
+import { Archive, ArrowDown, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitBranch, List as ListIcon, FolderOpen, LoaderCircle, MessageSquare, Pin, Terminal } from 'lucide-react';
 import { ApiError, api } from '@/lib/api.js';
 import { json } from '@/lib/platform.js';
 import { readHarnessDraft, writeHarnessDraft } from '@/lib/harness-image-drafts.js';
 import { intlLocale } from '@/i18n/index.js';
 import { ChatComposer } from '@/components/chat/ChatComposer.js';
 import { createBottomPin } from '@/components/chat/bottom-pin.js';
-import { MarkdownView } from '@/components/shared/MarkdownView.js';
-import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { ChoiceList } from '@/components/ui/choice-list.js';
 import { BackButton } from '@/components/ui/nav-buttons.js';
@@ -19,9 +17,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@/components/ui/input.js';
 import { HarnessStartDialog } from './HarnessStartDialog.js';
 import { HarnessSettings } from './HarnessSettings.js';
-import { HarnessContext, HarnessPlan, HarnessQuestion, HarnessQueueControls, HarnessTurnControls, type HarnessAction } from './HarnessRunControls.js';
+import { HarnessApprovalRequest, HarnessContext, HarnessPlan, HarnessQueueControls, HarnessTurnControls, type HarnessAction } from './HarnessRunControls.js';
 import { HarnessWorkspaceTools, type HarnessAttachmentNotice } from './HarnessWorkspaceTools.js';
 import { HarnessTimeline, HarnessUserMessage } from './HarnessTimeline.js';
+import { HarnessSessionMenu, useRecentHarnessSessions } from './HarnessSessionMenu.js';
+import { HarnessStatusPill, type HarnessStatusTone } from './HarnessThreadChrome.js';
+import { rememberHarnessSession } from '@/lib/harness-navigation.js';
+import { useHashRoute } from '@/hooks/useHashRoute.js';
 import { ChatProjectButton, HarnessProjectPicker, type HarnessProject, type ProjectComputer } from './HarnessProjectPicker.js';
 import type { DirectoryPage } from '../../../../server/src/node-agent/directory-protocol.js';
 import { applyHarnessEvent, HARNESS_ATTACHMENT_LIMIT, HARNESS_LEGACY_IMAGE_LIMIT, HARNESS_TEXT_LIMIT, imageAttachmentBytes, harnessKind, harnessNames, type HarnessKind, type HarnessCatalogPage, type HarnessHistoryPage, type HarnessOrganization,
@@ -33,10 +35,6 @@ const base = '/api/v1/harness-sessions';
 const codex = { id: 'codex', name: 'Codex' };
 const createKey = 'dovun-harness-create';
 const emptyTimeline: HarnessView = { messages: [], turn: null, approvals: [], error: null };
-const approvalLabels = {
-  once: 'harness.allow', session: 'harness.allowInSession', project: 'harness.allowInProject',
-  projectComputerUse: 'harness.allowComputerUseInProject', approvePlan: 'harness.plan.approve', deny: 'harness.decline',
-} as const;
 type Harness = typeof codex;
 type Session = {
   id: string; nodeId: string; nodeName: string | null; online: boolean; projectName: string;
@@ -483,6 +481,9 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
     } finally { startGate.current = false; setStarting(false); }
   }
 
+  useEffect(() => {
+    if (id) rememberHarnessSession({ id, harness: current?.harness ?? harness, project: current?.locationId ?? project });
+  }, [id, current?.harness, current?.locationId, harness, project]);
   const locationError = error ?? projects.error?.message ?? list.error?.message;
   const chatHarness = harnesses.find((item) => item.id === current?.harness) ?? selected;
   return <section className="harness-workspace h-full min-h-0">
@@ -600,6 +601,22 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
   const readingPages = useRef(0);
   const [pin] = useState(createBottomPin);
   const [showLatest, setShowLatest] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const rootRef = useRef<HTMLElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const recent = useRecentHarnessSessions();
+  const { openHarnessSessions } = useHashRoute();
+  // 头部和输入区浮在消息上（与 AI 助手同一套玻璃样式），消息列表按输入区的实时高度留白。
+  useLayoutEffect(() => {
+    const root = rootRef.current, dock = dockRef.current;
+    if (!root || !dock) return;
+    const sync = () => root.style.setProperty('--assistant-dock-height', `${dock.offsetHeight}px`);
+    sync();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, []);
   const detail = useQuery({ queryKey: ['harness-session', id], queryFn: () => api<Detail>(path + '?timeline=1&settings=1&workspace=1&permissions=1&advancedPermissions=1'), refetchInterval: 4_000 });
   const stream = useHarnessStream(id);
   const snapshot = stream.snapshot ?? detail.data?.snapshot;
@@ -851,38 +868,17 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
   const name = provider ? harnessNames[provider] : harness.name;
   const zcode = provider === 'zcode';
   const queued = provider !== undefined && provider !== 'codex' && !zcode;
-  const sendLabel = inProgress && !zcode ? queued ? 'harness.queue.enqueue' : 'harness.steer' : 'harness.send';
+  const workspaceQueue = (detail.data ?? summary)?.workspaceAvailable === true && name === harnessNames.codex;
+  // 运行中默认排到下一轮；只有不支持排队的 Harness 才追加到当前轮。
+  const queueWhileRunning = queued || workspaceQueue;
+  const sendLabel = inProgress && !zcode ? queueWhileRunning ? 'harness.queue.enqueue' : 'harness.steer' : 'harness.send';
   const projectName = session?.projectName;
   const nodeName = session?.nodeName ?? t('harness.unknownComputer');
   const status = !session ? 'reconnecting' : !session.online ? 'offline' : enabled ? 'ready'
     : stream.unavailable ? 'unavailable' : session.status === 'ready' ? 'reconnecting' : session.status;
   const detailError = detail.error?.message ?? stream.unavailable ?? detail.data?.error;
-  const approvalControls = view?.approvals.map((request) => {
-    if (request.kind === 'question') {
-      return <HarnessQuestion key={request.id} request={request} disabled={actionsDisabled} answer={act} />;
-    }
-    const title = t('harness.approval.' + request.kind, { harness: name });
-    return <Surface as="section" tone="subtle" className="space-y-2.5 rounded-xl p-3" key={request.id} aria-label={title}>
-      <h3 className="flex items-center gap-2 text-sm font-medium text-warning">
-        <ShieldQuestion className="size-4" aria-hidden="true" />{title}
-      </h3>
-      {request.details && (request.kind === 'plan' ? <MarkdownView content={request.details} responsiveTables />
-        : <p className="font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{request.details}</p>)}
-      <div className="flex flex-wrap justify-end gap-2">
-        {request.options ? request.options.map(({ id, scope }) => <Button key={id} type="button" className="min-h-11"
-          variant={scope === 'once' || scope === 'approvePlan' ? 'default' : 'outline'} disabled={actionsDisabled}
-          onClick={() => act({ operation: 'choosePermission', requestId: request.id, optionId: id })}>
-          {t(approvalLabels[scope])}
-        </Button>) : (request.decisions ?? (request.canAccept ? ['decline', 'accept'] as const : ['decline'] as const))
-          .filter((decision) => provider !== 'opencode' || decision !== 'acceptForSession').map((decision) => <Button
-          key={decision} type="button" className="min-h-11" variant={decision === 'accept' ? 'default' : 'outline'} disabled={actionsDisabled}
-          onClick={() => act({ operation: 'resolveApproval', requestId: request.id, decision })}>
-          {t(decision === 'accept' ? 'harness.allow' : decision === 'decline' ? 'harness.decline'
-            : decision === 'cancel' ? 'harness.cancelApproval' : 'harness.allowInSession')}
-        </Button>)}
-      </div>
-    </Surface>;
-  });
+  const approvalControls = view?.approvals.map((request) => <HarnessApprovalRequest key={request.id} request={request}
+    harnessName={name} provider={provider} disabled={actionsDisabled} act={act} />);
   const visibleReceipt = receipt && (waitingForStart || receipt.commandId !== startCommandId)
     && !visibleOutgoing.some(({ command }) => command.commandId === receipt.commandId) ? receipt : null;
   const workspace = session?.workspaceAvailable === true;
@@ -897,22 +893,52 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
       if (settings) act({ operation: 'approvePlan', turnId: currentPlan.turnId, expectedSettingsRevision: settings.revision });
     }} />;
 
-  return <section className="dovun-assistant harness-thread flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
-    data-presentation="direct" aria-label={t('harness.detail')}>
+  const statusPill: { tone: HarnessStatusTone; label: string } = status === 'offline' ? { tone: 'offline', label: t('harness.status.offline') }
+    : status !== 'ready' ? { tone: 'muted', label: t('harness.status.' + status) }
+      : awaitingApproval ? { tone: 'attention', label: t('harness.waitingApproval') }
+        : inProgress ? { tone: 'running', label: t('harness.turn.inProgress') } : { tone: 'ready', label: t('harness.status.ready') };
+  // 确认卡片留在会话流里；头部「待确认」滚到第一张卡片、聚焦它的第一个按钮并短暂描边。
+  function jumpToApproval() {
+    const card = scrollRef.current?.querySelector<HTMLElement>('[data-harness-approval]');
+    if (!card) return;
+    card.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    card.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus({ preventScroll: true });
+    card.dataset.highlight = '';
+    window.setTimeout(() => { delete card.dataset.highlight; }, 1200);
+  }
+  const title = session?.title || projectName || t('harness.tab');
+
+  return <section ref={rootRef} className="dovun-assistant assistant-glass harness-thread flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
+    data-presentation="direct" data-scrolled={scrolled || undefined} aria-label={t('harness.detail')}>
     <header className="assistant-header flex items-center gap-2.5">
-      <BackButton className="min-h-11 min-w-11" onClick={back}><span className="sr-only">{t('harness.back')}</span></BackButton>
-      <Badge variant="secondary" className="size-8 p-0 text-muted-foreground"><Terminal className="size-4" aria-hidden="true" /></Badge>
+      <BackButton className="harness-thread-back min-h-11 min-w-11" onClick={back}><span className="sr-only">{t('harness.back')}</span></BackButton>
       <div className="assistant-identity min-w-0 flex-1">
-        <h2 title={session?.title ?? projectName}>{session?.title || projectName || t('harness.tab')}</h2>
-        <p className="truncate text-xs text-muted-foreground" title={nodeName}>{name}{session && ' · ' + nodeName}</p>
+        <HarnessSessionMenu sessions={recent.sessions} currentId={id} onOpenList={back}
+          onOpen={(sessionId) => openHarnessSessions(recent.sessions.find((item) => item.id === sessionId)?.target ?? { id: sessionId })}>
+          <Button type="button" variant="ghost" size="bare" className="harness-thread-title" data-testid="harness-title-switcher" title={title}>
+            <h2 className="flex min-w-0 items-center gap-1"><span className="truncate">{title}</span><ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /></h2>
+          </Button>
+        </HarnessSessionMenu>
+        <p className="truncate text-xs text-muted-foreground" title={nodeName}>{name}{session && (session.title ? ' · ' + projectName : '') + ' · ' + nodeName}</p>
       </div>
-      {session?.sourceSessionId && <Button type="button" variant="ghost" size="sm" onClick={() => openSession(session.sourceSessionId!)}>{t('harness.sourceSession')}</Button>}
-      <span className="max-w-[34%] text-right text-xs leading-tight text-muted-foreground" role="status">{t('harness.status.' + status)}</span>
+      <div className="harness-thread-pills">
+        <HarnessStatusPill tone={statusPill.tone} label={statusPill.label} onClick={statusPill.tone === 'attention' ? jumpToApproval : undefined} />
+        {settings && <HarnessSettings trigger="pill" settings={settings} harness={provider} disabled={actionsDisabled} saving={pending?.command.operation === 'configure'}
+          error={settingsError} onChange={(changes) => act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes })}
+          onForkProvider={codexControls && !inProgress ? (modelProvider) => act({ operation: 'fork', modelProvider }) : undefined} />}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon-sm" aria-label={t('harness.sessionActions')}><Ellipsis /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={back}><ListIcon />{t('harness.recent.listFallback')}</DropdownMenuItem>
+            {session?.sourceSessionId && <DropdownMenuItem onSelect={() => openSession(session.sourceSessionId!)}><GitBranch />{t('harness.sourceSession')}</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </header>
-    {detailError && <p role="alert" className="shrink-0 px-4 pt-2 text-sm text-destructive [overflow-wrap:anywhere]">{detailError}</p>}
     <div className="assistant-messages relative min-h-0 flex-1">
       <div data-chat-scroll ref={scrollRef} onScroll={(event) => {
         const scroll = event.currentTarget;
+        setScrolled(scroll.scrollTop > 2);
         if (restoringPosition.current) return;
         pin.onScroll(scroll);
         setShowLatest(!pin.isPinned());
@@ -921,6 +947,7 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
       }}
         className="glass-scrollbar h-full min-w-0 overflow-y-auto overscroll-contain">
         <div ref={threadRef} className="assistant-thread flex min-w-0 flex-col gap-4">
+          {detailError && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{detailError}</p>}
           {detail.data?.historyAvailable && history.hasNextPage && <Button type="button" variant="ghost" size="sm"
             className="mx-auto min-h-11" disabled={history.isFetching} onClick={loadOlder}>
             {t(history.isFetchingNextPage ? 'harness.loadingHistory' : 'harness.moreHistory')}
@@ -930,7 +957,7 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
             {!history.hasNextPage && <Button type="button" size="sm" variant="outline" onClick={() => void history.refetch()}>{t('harness.retry')}</Button>}
           </div>}
           {historyLoading && !hasMessages && <p role="status" className="text-center text-sm text-muted-foreground">{t('harness.loadingHistory')}</p>}
-          {hasMessages ? <HarnessTimeline sessionId={id} view={view ?? emptyTimeline} history={historicalViews} name={name} liveMessageId={stream.liveMessageId}
+          {hasMessages ? <HarnessTimeline compact sessionId={id} view={view ?? emptyTimeline} history={historicalViews} name={name} liveMessageId={stream.liveMessageId}
             outgoing={visibleOutgoing.map(({ command, status, error: sendError }) => <li key={command.commandId} data-harness-outgoing={command.commandId}>
               <HarnessUserMessage message={{ text: command.text, attachmentNames: command.attachments?.map((file) => file.name) }}>
                 <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
@@ -952,10 +979,11 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
         </div>
       </div>
       {showLatest && <Button type="button" variant="secondary" size="sm"
-        className="absolute right-3 bottom-3 min-h-11 rounded-full shadow-card" onClick={jumpToLatest}>
+        className="assistant-jump absolute right-3 bottom-3 min-h-11 rounded-full shadow-card" onClick={jumpToLatest}>
         <ArrowDown aria-hidden="true" />{t('chat:messageList.jumpToBottom')}
       </Button>}
     </div>
+    <div ref={dockRef} className="assistant-dock">
     <div className="assistant-composer-area shrink-0">
       {workspace && view?.queue && <HarnessQueueControls queue={view.queue} running={inProgress} disabled={actionsDisabled} act={act} />}
       {workspace && attachments.length > 0 && <div className="mx-4 flex flex-wrap gap-1">
@@ -977,7 +1005,7 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
       )}
       {attachmentNotice && <p role={attachmentNotice.error ? 'alert' : 'status'}
         className={`mx-4 mb-2 text-xs ${attachmentNotice.error ? 'text-destructive' : 'text-muted-foreground'}`}>{attachmentNotice.text}</p>}
-      <ChatComposer input={draft} onChange={updateDraft} maxLength={HARNESS_TEXT_LIMIT} busy={inProgress}
+      <ChatComposer input={draft} onChange={updateDraft} maxLength={HARNESS_TEXT_LIMIT} busy={inProgress} submitMode="merged"
         actionsDisabled={actionsDisabled} sendDisabled={attachmentBusy} allowSendWhileBusy={!zcode || Boolean(settings)} listenForAssistantFocus={false}
         labels={{ input: t('harness.draft'), send: t(sendLabel), stop: t('harness.interrupt') }}
         placeholder={sendLabel === 'harness.send' ? t('harness.placeholder', { harness: name }) : t(sendLabel)}
@@ -990,12 +1018,6 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
           }} attach={(file) => editAttachments((files) => files.length >= HARNESS_ATTACHMENT_LIMIT ? files : [...files, file])}
           running={inProgress || Boolean(view?.queue?.items.length)} compact={codexControls ? () => act({ operation: 'compact' }) : undefined}
           configurePlan={settings?.planAvailable ? () => act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes: { mode: 'plan' } }) : undefined} />}
-          {settings && <HarnessSettings settings={settings} harness={provider} disabled={actionsDisabled} saving={pending?.command.operation === 'configure'}
-          error={settingsError} onChange={(changes) => act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes })}
-          onForkProvider={codexControls && !inProgress ? (modelProvider) => act({ operation: 'fork', modelProvider }) : undefined} />}
-          {codexControls && inProgress && <Button type="button" variant="ghost" size="icon" aria-label={t('harness.queue.enqueue')} title={t('harness.queue.enqueue')}
-            disabled={actionsDisabled || attachmentBusy || !draft.trim()} onClick={() => act({ operation: 'enqueue', text: draft.trim(), ...attachmentInput,
-              ...(settings ? { expectedSettingsRevision: settings.revision } : {}) })}><ListOrdered /></Button>}
         </>}
         contextUsage={showContextUsage && <HarnessContext usage={view?.usage} disabled={actionsDisabled || inProgress || Boolean(view?.queue?.items.length)}
           compact={codexControls ? () => act({ operation: 'compact' }) : undefined} />}
@@ -1006,11 +1028,12 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
           if (attachmentBusy || !text || zcode && inProgress && !settings) return;
           if (attachments.length && !workspace) { setError(t('harness.files.update')); return; }
           if (zcode) act({ operation: 'send', text, ...(settings ? { expectedSettingsRevision: settings.revision } : {}) });
-          else if (inProgress && !queued) act({ operation: 'steer', turnId: currentTurn.id, text, ...attachmentInput });
+          else if (inProgress && !queueWhileRunning) act({ operation: 'steer', turnId: currentTurn.id, text, ...attachmentInput });
           else if (inProgress) act({ operation: 'enqueue', text, ...attachmentInput, ...(settings ? { expectedSettingsRevision: settings.revision } : {}) });
           else act({ operation: 'send', text, ...attachmentInput, ...(settings ? { expectedSettingsRevision: settings.revision } : {}) });
         }}
         onStop={inProgress ? () => act({ operation: 'interrupt', turnId: currentTurn.id }) : undefined} />
+    </div>
     </div>
   </section>;
 }
