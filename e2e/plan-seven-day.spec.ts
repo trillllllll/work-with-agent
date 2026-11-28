@@ -139,38 +139,88 @@ test('相邻时间点与午夜任务不遮挡后续任务或超出当天', async
   await expect(page.getByRole('button', { name: '安排时间', exact: true })).toContainText('10:30');
 });
 
-test('离开规划页后仍停在上次的日月周和日期', async ({ page }) => {
-  const dates = () => page.getByTestId('time-band-day').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-date')));
+test('每次进入规划都定位到今天，只保留日周月偏好', async ({ page }) => {
+  const currentWeek = ['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15', '2026-10-16', '2026-10-17', '2026-10-18'];
+  const lastWeek = ['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10', '2026-10-11'];
+  const expectDates = (expected: string[]) => expect.poll(() => page.getByTestId('time-band-day').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-date')))).toEqual(expected);
+  // 同一次文档内切换页面，验证离开再进入不会保留上次浏览的日期。
+  const go = (hash: string) => page.evaluate((value) => { location.hash = value; }, hash);
   await page.goto('/#/plan');
   await expect(page.locator('[data-plan-mode="week"]')).toHaveAttribute('aria-pressed', 'true');
+  await expectDates(currentWeek);
+
+  // 停留在规划页时翻日期照常。
+  await page.getByRole('button', { name: '上一段', exact: true }).click();
+  await expectDates(lastWeek);
+  await page.getByRole('button', { name: '下一段', exact: true }).click();
+  await expectDates(currentWeek);
+  await page.getByRole('button', { name: '上一段', exact: true }).click();
+
+  // 翻到上周后切到其他页面再回来：周视图回到今天这一周。
+  await go('#/inbox');
+  await expect(page.locator('main[data-page="inbox"]')).toBeVisible();
+  await go('#/plan');
+  await expect(page.locator('[data-plan-mode="week"]')).toHaveAttribute('aria-pressed', 'true');
+  await expectDates(currentWeek);
+
+  // 设置等覆盖页关闭后同样回到今天，而不是翻开前的日期。
+  await page.getByRole('button', { name: '上一段', exact: true }).click();
+  await expectDates(lastWeek);
+  await go('#/settings');
+  await expect(page.getByRole('dialog', { name: '设置', exact: true })).toBeVisible();
+  await go('#/plan');
+  await expectDates(currentWeek);
+
+  // 日视图同样不恢复上次浏览的日期。
+  await page.getByRole('button', { name: '日', exact: true }).click();
+  await expect(page.getByTestId('time-band-day')).toHaveAttribute('data-date', '2026-10-16');
+  await page.getByRole('button', { name: '上一段', exact: true }).click();
+  await expect(page.getByTestId('time-band-day')).toHaveAttribute('data-date', '2026-10-15');
+  await go('#/inbox');
+  await go('#/plan');
+  await expect(page.locator('[data-plan-mode="day"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('time-band-day')).toHaveAttribute('data-date', '2026-10-16');
+
+  // 月视图同样回到今天所在月份。
   await page.getByRole('button', { name: '月', exact: true }).click();
-  await page.goto('/#/inbox');
-  await page.goto('/#/plan');
+  await expect(page.locator('.plan-date-title')).toHaveText('2026年10月');
+  await page.getByRole('button', { name: '上一段', exact: true }).click();
+  await expect(page.locator('.plan-date-title')).toHaveText('2026年9月');
+  await go('#/inbox');
+  await go('#/plan');
   await expect(page.locator('[data-plan-mode="month"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.plan-date-title')).toHaveText('2026年10月');
+
+  // 刷新后仍保留月视图偏好，日期仍是今天所在月份。
   await page.reload();
   await expect(page.locator('[data-plan-mode="month"]')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: '查看2026-10-18', exact: true }).click();
-  await expect(page.locator('[data-plan-mode="day"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('time-band-day')).toHaveAttribute('data-date', '2026-10-18');
-  await page.goto('/#/inbox');
-  await page.goto('/#/plan');
-  await expect(page.locator('[data-plan-mode="day"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('time-band-day')).toHaveAttribute('data-date', '2026-10-18');
-  await page.getByTestId('plan-page').getByRole('button', { name: '今天', exact: true }).click();
-  await expect(page.locator('[data-plan-mode="day"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('time-band-day')).toHaveAttribute('data-date', '2026-10-16');
-  await page.goto('/#/inbox');
-  await page.goto('/#/plan');
-  await expect(page.locator('[data-plan-mode="day"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('time-band-day')).toHaveAttribute('data-date', '2026-10-16');
-  await page.getByRole('button', { name: '周', exact: true }).click();
-  await page.getByRole('button', { name: '下一段', exact: true }).click();
-  await page.goto('/#/inbox');
-  await page.goto('/#/plan');
-  await expect(page.locator('[data-plan-mode="week"]')).toHaveAttribute('aria-pressed', 'true');
-  expect(await dates()).toEqual(['2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24', '2026-10-25']);
+  await expect(page.locator('.plan-date-title')).toHaveText('2026年10月');
+
+  // 旧版本留下的日期和非法视图不再影响进入位置。
   await page.evaluate(() => { localStorage.setItem('dovun.plan.mode', 'year'); localStorage.setItem('dovun.plan.anchor', '2026-02-31'); });
   await page.reload();
   await expect(page.locator('[data-plan-mode="week"]')).toHaveAttribute('aria-pressed', 'true');
-  expect(await dates()).toEqual(['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15', '2026-10-16', '2026-10-17', '2026-10-18']);
+  await expectDates(currentWeek);
+});
+
+test('停在规划页跨午夜不跳日期，下次进入才定位到新的一天', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-10-16T23:59:59+08:00'));
+  await page.goto('/#/plan');
+  await page.getByRole('button', { name: '日', exact: true }).click();
+  await page.getByRole('button', { name: '上一段', exact: true }).click();
+  const day = page.getByTestId('time-band-day');
+  await expect(day).toHaveAttribute('data-date', '2026-10-15');
+
+  await page.clock.setFixedTime(new Date('2026-10-17T00:00:01+08:00'));
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    window.dispatchEvent(new Event('focus'));
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  }));
+  await expect(day).toHaveAttribute('data-date', '2026-10-15');
+
+  await page.goto('/#/inbox');
+  await expect(page.locator('main[data-page="inbox"]')).toBeVisible();
+  await page.goto('/#/plan');
+  await expect(page.locator('[data-plan-mode="day"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(day).toHaveAttribute('data-date', '2026-10-17');
 });

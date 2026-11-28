@@ -76,7 +76,6 @@ test('planning date title and controls do not overlap when opening the AI assist
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.addInitScript(() => {
     localStorage.setItem('dovun.plan.mode', 'day');
-    localStorage.setItem('dovun.plan.anchor', '2026-11-27');
   });
 
   for (const colorScheme of ['dark', 'light'] as const) {

@@ -174,6 +174,15 @@ async function openPlan(page: Page, mode: 'month' | 'week') {
   await expect(page.getByTestId(mode === 'month' ? 'month-horizontal-scroll' : 'calendar-horizontal-scroll')).toBeVisible();
 }
 
+/** 日期不跨次记忆：进入规划总是今天，要看别的月份就用日期跳转。 */
+async function jumpToDate(page: Page, date: string) {
+  await page.getByRole('button', { name: /^选择日期/ }).click();
+  const dialog = page.getByRole('dialog', { name: '跳转日期' });
+  await dialog.getByLabel('跳转日期').fill(date);
+  await dialog.getByRole('button', { name: '查看', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 function monthTask(page: Page, day: string) {
   return page.locator(`[data-drop-id="cell:${day}"] .plan-month-task`);
 }
@@ -345,11 +354,11 @@ test('短按月视图任务打开详情且安排时间在视口内', async ({ pa
 
 test('月视图在长按前上滑不拖动任务', async ({ page, request }, testInfo) => {
   mobileOnly(testInfo);
-  await page.addInitScript(() => localStorage.setItem('dovun.plan.anchor', '2026-03-15'));
   const days = ['2026-03-03', '2026-03-10', '2026-03-18', '2026-03-26'];
   const created: { day: string; id: string }[] = [];
   for (const [index, day] of days.entries()) created.push({ day, id: (await createScheduled(request, `三月任务${index + 1}`, day)).id });
   await openPlan(page, 'month');
+  await jumpToDate(page, '2026-03-15');
   // Pixel 7 上 2026-03 的 6 周和 4 条单日任务放得下（scrollHeight === clientHeight），页脚下仍有空白。
   // 打开待安排托盘把这一屏垫高，滚动才量得到。
   await page.getByRole('button', { name: /待安排/ }).click();

@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.js';
 import { ScheduleFields, scheduleError, type ScheduleValue } from '@/components/tasks/ScheduleFields.js';
 import { keepSchedulePickerOpen } from '@/components/tasks/SchedulePickers.js';
-import { isCompositionKey } from '@/lib/todo.js';
+import { isCompositionKey, localDate } from '@/lib/todo.js';
 import type { PlanTimeBand } from '@/lib/api.js';
 import { isoWeekday, planTimeline, planTimelineMinWidth, resolveTimeBandSegments, PLAN_HOUR_HEIGHT } from '@/lib/plan-time-bands.js';
 import { TimeBandLayer } from './TimeBandLayer.js';
@@ -38,13 +38,6 @@ function readPlanMode(): Mode {
   const stored = localStorage.getItem('dovun.plan.mode');
   return stored === 'day' || stored === 'week' || stored === 'month' ? stored : 'week';
 }
-function readPlanAnchor(today: string) {
-  const stored = localStorage.getItem('dovun.plan.anchor');
-  if (!stored || !/^\d{4}-\d{2}-\d{2}$/.test(stored)) return today;
-  const [year, month, day] = stored.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? stored : today;
-}
 type Props = {
   topics: Topic[]; tags: Tag[];
   onOpen: (id: string) => void;
@@ -52,6 +45,8 @@ type Props = {
   onSave: (task: Task, patch: SchedulePatch) => Promise<Task | undefined> | void;
   onCreate: (input: { title: string; topicId: string | null; parentId: null } & ScheduleValue) => Promise<unknown>;
   onDelete: (task: Task) => void; busy: boolean;
+  /** 规划页是否作为可见页面显示；助手独立页或设置、回收站等页面覆盖时为 false。 */
+  visible: boolean;
 };
 const hourHeight = PLAN_HOUR_HEIGHT;
 const timelineHeight = hourHeight * 24;
@@ -231,14 +226,22 @@ function CreateScheduledTask({ initial, topics, onClose, onCreate }: { initial: 
   </DialogContent></Dialog>;
 }
 
-export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy }: Props) {
+export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, visible }: Props) {
   const { t } = useTranslation('plan');
   const today = useLocalDate();
   const timeBands = usePlanTimeBands();
   const [mode, setMode] = useState<Mode>(readPlanMode);
   const chooseMode = (next: Mode) => { setMode(next); localStorage.setItem('dovun.plan.mode', next); };
-  const [anchor, setAnchor] = useState(() => readPlanAnchor(today));
-  const chooseAnchor = (next: string) => { setAnchor(next); localStorage.setItem('dovun.plan.anchor', next); };
+  // 日期只属于本次浏览：每次进入规划都从本地当天开始，只保留日、周、月偏好。
+  // 停留本页（含打开任务详情、助手侧栏）时翻日期照常，不会跳回今天。
+  const [anchor, setAnchor] = useState(today);
+  const chooseAnchor = (next: string) => setAnchor(next);
+  const wasVisible = useRef(visible);
+  useLayoutEffect(() => {
+    if (visible && !wasVisible.current) setAnchor(localDate());
+    wasVisible.current = visible;
+  }, [visible]);
+  useEffect(() => { localStorage.removeItem('dovun.plan.anchor'); }, []);
   const [showCompleted, setShowCompleted] = useState(() => localStorage.getItem('dovun.plan.showCompleted') === 'true');
   const [showBands, setShowBands] = useState(() => localStorage.getItem('dovun.plan.showBands') !== 'false');
   const [trayOpen, setTrayOpen] = useState(false);
