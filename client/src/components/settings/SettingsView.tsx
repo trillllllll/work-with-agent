@@ -83,7 +83,6 @@ function CategoryContent({ category, mobile = false, onNavigate }: { category: S
     >
       <div className={cn('max-w-2xl', mobile ? 'px-4 pb-28 pt-4 sm:px-6' : 'p-6 pb-10 sm:p-8')}>
         <h2 id={titleId} className={cn(mobile ? 'sr-only' : 'text-2xl font-semibold tracking-tight')}>{t(`layout.categories.${category}.title`)}</h2>
-        <p className={cn('text-[13px] leading-relaxed text-muted-foreground', !mobile && 'mt-1.5')}>{t(`layout.categories.${category}.lead`)}</p>
         <Surface tone="sheet" className="workspace-settings-content">{settingsCategoryDef(category).sections.map((id) => {
           const Section = SETTINGS_SECTION_COMPONENTS[id];
           return <div key={id} className="settings-block" data-settings-section={id}><Section onNavigate={onNavigate} /></div>;

@@ -1,6 +1,5 @@
 {
   "title": "Learning maps",
-  "subtitle": "Organize knowledge and keep notes you can revise.",
   "askAssistant": "Study assistant",
   "newMap": "New topic",
   "editMap": "Edit topic",
@@ -46,8 +45,6 @@
     "label": "{{title}} interactive knowledge map",
     "empty": "No knowledge points yet. Create one or ask the study assistant to propose a structure with initial notes."
   },
-  "chartHint": "Click points for notes · Click groups to collapse · Drag to pan, scroll to zoom",
-  "outlineHint": "Open notes from knowledge points; expand, collapse or edit groups.",
   "addMapContext": "Add topic to chat context",
   "addContext": "Add to chat context",
   "empty": {

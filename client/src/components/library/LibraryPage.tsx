@@ -8,6 +8,7 @@ import './library.css';
 import { askAssistant, usePageContext } from '@/lib/assistant-context.js';
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Ellipsis } from 'lucide-react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, ApiError, type Topic } from '@/lib/api.js';
@@ -65,6 +66,7 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
   const [foldersOpen, setFoldersOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [dialog, setDialog] = useState<'move' | 'tags' | 'tasks' | 'ask' | null>(null);
   const [composer, setComposer] = useState<'link' | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -210,6 +212,7 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
       if (node instanceof Element && node.closest('[role="dialog"]')) return;
       if (rowMenu) { setRowMenu(null); return; }
       if (addOpen) { setAddOpen(false); return; }
+      if (moreOpen) { setMoreOpen(false); return; }
       if (foldersOpen) { setFoldersOpen(false); return; }
       if (dialog || composer || editor) return;
       if (!documentOpen) return;
@@ -268,8 +271,6 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
         <div className="library-title-links">
           <LocalDocumentDrafts scopeKey={documentScope} />
           {documents.tabs.length > 0 && !documentOpen && <Button size="sm" variant="outline" onClick={() => documentTabs.activate(documentScope, documents.tabs[documents.tabs.length - 1].key)}>{t('document.opened')} ({documents.tabs.length})</Button>}
-          <Button variant="outline" size="bare" type="button" className="library-btn" onClick={() => { window.location.hash = knowledgeHash('memories', selectedTopicId); }}>{t('libraryPage.memory')}</Button>
-          <Button variant="outline" size="bare" type="button" className="library-btn" onClick={() => { window.location.hash = knowledgeHash('brief', selectedTopicId); }}>{t('libraryPage.currentProgress')}</Button>
         </div>
       </header>
       <div className="library-toolbar">
@@ -289,15 +290,19 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
           <Button variant="outline" size="bare" type="button" className="library-btn library-folder-button" onClick={() => setFoldersOpen(true)}>{t('shared.folders')}</Button>
         </div>
         <div className="library-toolbar-group library-toolbar-actions">
-          <Button variant="outline" size="bare" type="button" className="library-btn" onClick={() => setDialog('ask')}>{t('libraryPage.askMaterials')}</Button>
           <Button variant="default" size="bare" type="button" className="library-btn library-btn-primary" onClick={() => openNewDocument('richdoc-v1', { folderId: snapshot.folderId || null })}>{t('document.new')}</Button>
-          <ActionMenu open={addOpen} onOpenChange={setAddOpen} trigger={<Button variant="default" size="bare" type="button" className="library-btn library-btn-primary">{t('libraryPage.add')}</Button>}>
+          <ActionMenu open={addOpen} onOpenChange={setAddOpen} trigger={<Button variant="outline" size="bare" type="button" className="library-btn">{t('libraryPage.add')}</Button>}>
               <ActionMenuItem disabled={importingBundle || !documentScope} onSelect={() => { setAddOpen(false); bundleRef.current?.click(); }}>{t('document.bundleImport')}</ActionMenuItem>
               <ActionMenuItem onSelect={() => { setAddOpen(false); fileRef.current?.click(); }}>{t('libraryPage.addFile')}</ActionMenuItem>
               <ActionMenuItem onSelect={() => { setAddOpen(false); directoryRef.current?.click(); }}>{t('libraryPage.importFolder')}</ActionMenuItem>
               <ActionMenuItem onSelect={() => { setAddOpen(false); openNewDocument('markdown', { folderId: snapshot.folderId || null }); }}>{t('document.newMarkdown')}</ActionMenuItem>
               <ActionMenuItem onSelect={() => { setAddOpen(false); openNewDocument('text', { folderId: snapshot.folderId || null }); }}>{t('document.newText')}</ActionMenuItem>
               <ActionMenuItem onSelect={() => { setAddOpen(false); setComposer('link'); }}>{t('kind.link')}</ActionMenuItem>
+          </ActionMenu>
+          <ActionMenu open={moreOpen} onOpenChange={setMoreOpen} trigger={<Button variant="outline" size="bare" type="button" className="library-btn library-more" aria-label={t('shared.more')}><Ellipsis aria-hidden="true" className="size-4" /></Button>}>
+            <ActionMenuItem onSelect={() => { setMoreOpen(false); setDialog('ask'); }}>{t('libraryPage.askMaterials')}</ActionMenuItem>
+            <ActionMenuItem onSelect={() => { setMoreOpen(false); window.location.hash = knowledgeHash('memories', selectedTopicId); }}>{t('libraryPage.memory')}</ActionMenuItem>
+            <ActionMenuItem onSelect={() => { setMoreOpen(false); window.location.hash = knowledgeHash('brief', selectedTopicId); }}>{t('libraryPage.currentProgress')}</ActionMenuItem>
           </ActionMenu>
           <Input variant="inline" ref={bundleRef} className="sr-only" type="file" accept=".zip" aria-label={t('document.bundleImport')} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importBundle(file); }} />
           <Input variant="inline" ref={fileRef} className="sr-only" type="file" multiple aria-label={t('libraryPage.chooseFiles')} onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; if (files.length) void filesFromList(files).then(takeFiles); }} />

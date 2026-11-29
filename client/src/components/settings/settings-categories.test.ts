@@ -36,12 +36,11 @@ describe('settings categories', () => {
     expect(SETTINGS_SECTIONS).not.toContain('orchestration');
   });
 
-  it('has a title and lead in both languages for every category', () => {
+  it('has a title in both languages for every category', () => {
     for (const language of ['zh-CN', 'en']) {
       const messages = locale(language);
       for (const category of SETTINGS_CATEGORIES) {
         expect(messages.layout.categories[category].title, `${language} ${category}`).toBeTruthy();
-        expect(messages.layout.categories[category].lead, `${language} ${category}`).toBeTruthy();
       }
     }
   });

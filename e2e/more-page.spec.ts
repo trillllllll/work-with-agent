@@ -7,9 +7,9 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterAll(async () => { await e2eDatabase.$disconnect(); });
 
-const labels = ['收集箱', '今天', '规划', '专注', '四象限', '清单', '搜索', '标签', '已归档', '回收站', '变更历史', '设置', 'AI 连接', '待确认', '工作上下文', '资料库', '技能', 'Harness 会话', 'AI 执行', 'Worktree 管理', '定期回顾'];
+const labels = ['收集箱', '今天', '规划', '专注', '四象限', '清单', '搜索', '标签', '已归档', '回收站', '变更历史', '设置', 'AI 连接', '待确认', '工作上下文', '资料库', '技能', 'AI 助手', 'AI 执行', 'Worktree 管理', '定期回顾'];
 
-test('更多页展示统一导航分组与聊天卡片', async ({ page }) => {
+test('更多页展示统一导航分组，聊天和 Harness 各只有一个入口', async ({ page }) => {
   await page.goto('/#/more');
   const nav = page.getByRole('navigation', { name: '工作区导航' });
   await expect(nav).toBeVisible();
@@ -20,7 +20,9 @@ test('更多页展示统一导航分组与聊天卡片', async ({ page }) => {
   for (const label of labels) {
     await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole('button', { name: '打开聊天' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '打开聊天' })).toHaveCount(0);
+  await expect(nav.getByRole('button', { name: 'Harness 会话', exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('more-harness-sessions')).toBeVisible();
 });
 
 test('入口行触控目标高度不低于 48px', async ({ page }) => {

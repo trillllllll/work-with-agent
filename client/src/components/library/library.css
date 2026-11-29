@@ -112,6 +112,8 @@ label.library-btn {
 
 .library-btn-danger { color: var(--lib-danger); }
 
+.library-btn.library-more { width: 36px; padding: 0; }
+
 .library-folder-button { display: none; }
 
 .library-body {
@@ -372,6 +374,7 @@ label.library-btn {
 .library-surface[data-narrow="true"] .library-search { width: 100%; height: 44px; flex: none; }
 .library-surface[data-narrow="true"] .library-toolbar .library-btn,
 .library-surface[data-narrow="true"] .library-toolbar .library-select { height: 44px; }
+.library-surface[data-narrow="true"] .library-toolbar .library-more { width: 44px; }
 .library-surface[data-narrow="true"] .library-body { margin-top: 16px; }
 
 .library-preview-host {

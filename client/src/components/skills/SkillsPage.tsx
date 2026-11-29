@@ -5,7 +5,8 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { FileUp, Plus } from 'lucide-react';
+import { Ellipsis, FileUp, Plus } from 'lucide-react';
+import { ActionMenu, ActionMenuItem } from '@/components/ui/action-menu.js';
 import { api, ApiError } from '@/lib/api.js';
 import { usePageContext } from '@/lib/assistant-context.js';
 import { intlLocale } from '@/i18n/index.js';
@@ -72,6 +73,7 @@ function SkillDetailView({ id, onBack }: { id: string; onBack: () => void }) {
   const detail = useQuery({ queryKey: ['skill', id], queryFn: () => api<SkillDetail>(`/api/skills/${id}`) });
   const [tab, setTab] = useState<DetailTab>('body');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const skill = detail.data;
   const refresh = async () => { await client.invalidateQueries({ queryKey: ['skills'] }); await client.invalidateQueries({ queryKey: ['skill', id] }); };
@@ -100,7 +102,9 @@ function SkillDetailView({ id, onBack }: { id: string; onBack: () => void }) {
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground"><Switch aria-label={t('page.enableNamed', { name: skill.name })} checked={skill.enabled} disabled={busy} onCheckedChange={() => void toggleEnabled()} />{skill.enabled ? t('state.enabled') : t('state.disabled')}</label>
               <Button size="sm" variant="outline" onClick={() => openSkillEditor({ skillId: skill.id })}>{t('action.edit')}</Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmDelete(true)}>{t('action.delete')}</Button>
+              <ActionMenu open={menuOpen} onOpenChange={setMenuOpen} trigger={<Button size="icon-sm" variant="ghost" aria-label={t('action.more')}><Ellipsis /></Button>}>
+                <ActionMenuItem variant="destructive" disabled={busy} onSelect={() => { setMenuOpen(false); setConfirmDelete(true); }}>{t('action.delete')}…</ActionMenuItem>
+              </ActionMenu>
             </div>
           )}
       </header>
@@ -126,6 +130,7 @@ export function SkillsPage() {
   const [selectedId, setSelectedId] = useState('');
   const [conflict, setConflict] = useState<ImportConflict | null>(null);
   const [toggling, setToggling] = useState('');
+  const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   usePageContext('skills', { pageState: { status, kind: origin, query: q, selectedId } });
   const list = useQuery({ queryKey: ['skills', q, status, origin], queryFn: () => api<SkillListItem[]>(listPath(q, status, origin)) });
@@ -175,8 +180,10 @@ export function SkillsPage() {
           <h1 className="text-2xl font-semibold">{t('page.title')}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{t('page.subtitle')}</p>
         </div>
-        <Button variant="outline" onClick={() => fileRef.current?.click()}><FileUp />{t('import.button')}</Button>
         <Button onClick={() => openSkillEditor({})}><Plus />{t('action.create')}</Button>
+        <ActionMenu open={pageMenuOpen} onOpenChange={setPageMenuOpen} trigger={<Button variant="ghost" size="icon" aria-label={t('action.more')}><Ellipsis /></Button>}>
+          <ActionMenuItem onSelect={() => { setPageMenuOpen(false); fileRef.current?.click(); }}><FileUp />{t('import.button')}</ActionMenuItem>
+        </ActionMenu>
         <Input variant="inline" ref={fileRef} type="file" accept=".md,text/markdown,text/plain" className="hidden" data-testid="skill-import-input" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file); }} />
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-5 @3xl:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">

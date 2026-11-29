@@ -186,8 +186,6 @@
   },
   "morePage": {
     "title": "工作区",
-    "subtitle": "浏览全部视图与工具",
-    "openChat": "打开聊天",
     "nav": "工作区导航",
     "groups": {
       "views": "视图",
@@ -444,32 +442,25 @@
   "layout": {
     "categories": {
       "model": {
-        "title": "模型与 AI",
-        "lead": "助手使用的模型服务、图片搜索和交互页面。"
+        "title": "模型与 AI"
       },
       "local": {
-        "title": "主控与电脑",
-        "lead": "主控、已连接的电脑、Worktree 和这台设备上的通知。"
+        "title": "主控与电脑"
       },
       "skills": {
-        "title": "技能",
-        "lead": "助手可以使用的技能。"
+        "title": "技能"
       },
       "ui": {
-        "title": "界面",
-        "lead": "界面语言和提醒设置。"
+        "title": "界面"
       },
       "data": {
-        "title": "数据",
-        "lead": "下载快照，或从快照恢复工作区。"
+        "title": "数据"
       },
       "about": {
-        "title": "关于",
-        "lead": "当前工作区的模式和服务版本。"
+        "title": "关于"
       },
       "projects": {
-        "title": "项目",
-        "lead": "仓库、项目位置和编排的默认做法。"
+        "title": "项目"
       }
     },
     "groups": {

@@ -187,8 +187,6 @@
   },
   "morePage": {
     "title": "Workspace",
-    "subtitle": "Browse every view and tool",
-    "openChat": "Open chat",
     "nav": "Workspace navigation",
     "groups": {
       "views": "Views",
@@ -445,32 +443,25 @@
   "layout": {
     "categories": {
       "model": {
-        "title": "Models & AI",
-        "lead": "The model service, image search, and interactive pages the assistant uses."
+        "title": "Models & AI"
       },
       "local": {
-        "title": "Controller & computers",
-        "lead": "The controller, connected computers, worktrees, and notifications on this device."
+        "title": "Controller & computers"
       },
       "skills": {
-        "title": "Skills",
-        "lead": "Skills the assistant can use."
+        "title": "Skills"
       },
       "ui": {
-        "title": "Interface",
-        "lead": "Interface language and reminder settings."
+        "title": "Interface"
       },
       "data": {
-        "title": "Data",
-        "lead": "Download a snapshot, or restore the workspace from one."
+        "title": "Data"
       },
       "about": {
-        "title": "About",
-        "lead": "Workspace mode and service version."
+        "title": "About"
       },
       "projects": {
-        "title": "Projects",
-        "lead": "Repositories, project locations, and orchestration defaults."
+        "title": "Projects"
       }
     },
     "groups": {

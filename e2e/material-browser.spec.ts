@@ -30,12 +30,14 @@ test('工作上下文和资料库分别打开，记忆和当前进展仍可从�
   await expect(page.getByRole('heading', { name: '资料库', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: '材料', exact: true })).toHaveCount(0);
 
-  await page.getByRole('button', { name: '记忆', exact: true }).click();
+  await page.getByTestId('library-surface').getByRole('button', { name: '更多', exact: true }).click();
+  await page.getByRole('menuitem', { name: '记忆', exact: true }).click();
   await expect(page).toHaveURL(/#\/knowledge\/memories\?topicId=/);
   await expect(page.getByRole('button', { name: '手动记录', exact: true })).toBeVisible();
 
   await page.goto('/#/library');
-  await page.getByRole('button', { name: '当前进展', exact: true }).click();
+  await page.getByTestId('library-surface').getByRole('button', { name: '更多', exact: true }).click();
+  await page.getByRole('menuitem', { name: '当前进展', exact: true }).click();
   await expect(page).toHaveURL(/#\/knowledge\/brief\?topicId=/);
   await expect(page.getByLabel('简报固定说明', { exact: true })).toBeVisible();
 });
