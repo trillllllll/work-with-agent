@@ -37,6 +37,7 @@ import { SubtasksSection } from './TaskSubtasks.js';
 import { saveStatusLabel, SaveStatusRow } from './task-save-status.js';
 import { decideQueuedLeave, editingAfterSuccessfulSave, isMetaDirty, metaFields, type MetaDraft, type MetaEditing } from './task-leave.js';
 import { cn } from '@/lib/utils.js';
+import { PanelNav } from '@/components/ui/panel-header.js';
 
 // 非文字字段仍走本地草稿；title/description 由应用级协调器负责。
 type Editing = MetaEditing;
@@ -620,7 +621,7 @@ function TagPicker() {
 function CloseDetailButton() {
   const { t } = useTranslation('tasks');
   const edit = useEdit();
-  return <Button type="button" variant="ghost" size="icon" aria-label={t('taskExpand.close')} onClick={edit.requestClose} className="shrink-0 rounded-full text-foreground/70 hover:text-foreground"><X /></Button>;
+  return <PanelNav close={{ onClick: edit.requestClose, label: t('taskExpand.close') }} />;
 }
 
 function ActivityButton({ onOpen }: { onOpen: () => void }) {

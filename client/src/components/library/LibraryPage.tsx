@@ -32,6 +32,7 @@ import { clearLibraryFilters, libraryFilters, libraryPageSize, librarySearchPara
 import { extractionLabel, formatUpdated, kindLabel, materialKinds, normalizeRow, type AnswerResult, type LibraryFolder, type LibraryPreviewTarget, type LibraryRow, type LibraryTag, type MaterialDetail, type Page } from './types.js';
 import { enqueueUploads, filesFromList, filesFromTransfer, onLibraryChanged } from './upload.js';
 import { knowledgeHash } from '@/hooks/useHashRoute.js';
+import { PanelHeader } from '@/components/ui/panel-header.js';
 
 type Editor =
   | { kind: 'folder-create'; parentId: string | null }
@@ -548,7 +549,7 @@ function BatchDialog({ mode, ids, topics, folders, tags, onClose, applyBatch }: 
   };
   return <Modal workspace className="library-surface" title={mode === 'ask' ? t('libraryPage.askMaterials') : t('libraryPage.bulkOrganize')} onClose={onClose}>
     <section>
-      <div className="flex items-center gap-2"><CloseIconButton label={t('shared.close')} onClick={onClose} /><h2 className="library-name">{mode === 'move' ? t('shared.move') : mode === 'tags' ? t('shared.tags') : mode === 'tasks' ? t('libraryPage.linkTasks') : t('libraryPage.askMaterials')}</h2></div>
+      <PanelHeader as="div" className="gap-2" nav={{ close: { onClick: onClose, label: t('shared.close') } }}><h2 className="library-name">{mode === 'move' ? t('shared.move') : mode === 'tags' ? t('shared.tags') : mode === 'tasks' ? t('libraryPage.linkTasks') : t('libraryPage.askMaterials')}</h2></PanelHeader>
       {mode === 'move' && <NativeSelect className="library-select mt-3 w-full" aria-label={t('libraryPage.moveToFolder')} value={folderId} onChange={(event) => setFolderId(event.target.value)}><option value="">{t('shared.unfiled')}</option>{folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</NativeSelect>}
       {mode === 'tags' && <div className="mt-3 space-y-2">
         <label className="flex items-center gap-2"><Radio  name="library-tag-mode" checked={tagMode === 'add'} onChange={() => setTagMode('add')} />{t('libraryPage.addSelectedTags')}</label>

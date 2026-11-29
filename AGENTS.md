@@ -4,6 +4,9 @@
 
 - 每次设计或实现前端页面、Demo 前，先查找并优先复用现有公共组件。
 - 现有公共组件无法满足需求时，再新做组件；尽量将可复用的部分抽象为公共组件，供后续页面和 Demo 复用。
+- Demo 用真实公共组件搭建，不另写一份样式相近的仿制品。
+- 头部的返回、关闭、放大、缩小统一放在左上，不放进「…」菜单；面板头部用 `PanelHeader`。
+- 完整规范和验收清单见 `dovun-frontend-design`，改界面或做 Demo 前先读。
 
 ## 部署与执行规范
 
@@ -41,6 +44,7 @@
 
 | Skill | 什么时候用 |
 | --- | --- |
+| `dovun-frontend-design` | 设计或实现页面、面板、弹窗、页头和 Demo，复核界面规范 |
 | `dovun-app-knowledge` | 用户可见功能有变化、功能验收、打包或部署前核对手册 |
 | `dovun-local-install` | 本机打包、构建 DMG、覆盖安装 `/Applications/Dovun.app` |
 | `dovun-server-release` | 经授权的线上发布（`https://wwa.cby.red`） |

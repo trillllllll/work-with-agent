@@ -106,8 +106,7 @@ test('planning date title and controls do not overlap when opening the AI assist
     await visibleDate();
     await page.getByRole('button', { name: '周', exact: true }).click();
     await visibleDate();
-    await rail.getByTestId('assistant-more-actions').click();
-    await page.getByRole('menuitem', { name: '关闭聊天', exact: true }).click();
+    await rail.getByRole('button', { name: '关闭聊天', exact: true }).click();
     await expect(rail).toHaveCount(0);
     await visibleDate();
   }

@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, FileUp, Plus } from 'lucide-react';
+import { FileUp, Plus } from 'lucide-react';
 import { api, ApiError } from '@/lib/api.js';
 import { usePageContext } from '@/lib/assistant-context.js';
 import { intlLocale } from '@/i18n/index.js';
@@ -17,6 +17,7 @@ import { BodyText } from '@/components/shared/BodyText.js';
 import { cn } from '@/lib/utils.js';
 import { SkillHistory } from './SkillHistory.js';
 import { openSkillEditor, skillImportErrorText, skillOriginLabel, type SkillDetail, type SkillListItem } from './skill-format.js';
+import { BackButton } from '@/components/ui/nav-buttons.js';
 
 type StatusFilter = 'all' | 'enabled' | 'disabled' | 'deleted';
 type ImportConflict = { markdown: string; draft: { name: string; description: string }; skillId: string; revision: number };
@@ -87,7 +88,7 @@ function SkillDetailView({ id, onBack }: { id: string; onBack: () => void }) {
   const tabClass = (_selected: boolean) => 'shrink-0 px-3 py-1 text-sm';
   return (
     <article className="flex min-h-0 flex-1 flex-col gap-3" aria-label={t('page.detailLabel', { name: skill.name })} data-testid="skill-detail">
-      <Button variant="ghost" className="h-9 shrink-0 self-start gap-1.5 rounded-full px-2.5 text-sm font-medium text-foreground/70 hover:text-foreground @3xl:hidden" onClick={onBack}><ArrowLeft className="size-4 shrink-0" />{t('page.backToList')}</Button>
+      <BackButton className="shrink-0 self-start @3xl:hidden" label={t('page.backToList')} onClick={onBack} />
       <header className="flex shrink-0 flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-xl font-semibold break-words">{skill.name}</h2>

@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ThemeProvider, useTheme } from 'next-themes';
-import { ArrowLeft, X } from 'lucide-react';
+import { History, SquarePen, Ellipsis, X } from 'lucide-react';
 import { Button } from '../components/ui/button';
+import { BackButton, CloseIconButton } from '../components/ui/nav-buttons';
+import { PanelHeader } from '../components/ui/panel-header';
 import { Surface } from '../components/ui/surface';
 import { Input } from '../components/ui/input';
 import { Textarea } from '../components/ui/textarea';
@@ -15,29 +17,18 @@ import './close-back-demo.css';
 
 // Isolated visual fixture: no app bootstrap, API calls, migrations or preference writes.
 // i18n-ignore-file: Chinese design demo, not application UI.
-// 关闭与返回 · 操作逻辑统一 Demo。规则：返回左上（ArrowLeft）；返回+关闭同屏时保持
-// 返回左上、关闭右上；仅关闭时移到左上；确认框保持无 X。
-
-function CloseIconButton({ label = '关闭' }: { label?: string }) {
-  return <Button type="button" variant="ghost" size="icon" aria-label={label} className="shrink-0 rounded-full text-foreground/70 hover:text-foreground"><X /></Button>;
-}
-
-/** 统一规范：返回与关闭同几何同材质，仅图形与文字不同。 */
-function BackButton({ label, className = '' }: { label?: string; className?: string }) {
-  return <Button type="button" variant="ghost" className={`h-9 min-w-0 gap-1.5 rounded-full px-2.5 text-sm font-medium text-foreground/70 hover:text-foreground ${className}`}>
-    <ArrowLeft className="size-4 shrink-0" />
-    {label && <span className="truncate">{label}</span>}
-  </Button>;
-}
+// 关闭与返回 · 操作逻辑统一 Demo。规则：布局与导航操作（返回、关闭、放大、缩小）统一在头部左上，
+// 不进「更多」菜单；返回+关闭同屏时返回左上、关闭右上；确认框保持无 X。
+// 按钮直接复用应用里的 nav-buttons，头部规范实现见 components/ui/panel-header.tsx。
 
 function BackIconButton() {
-  return <Button type="button" variant="ghost" size="icon" aria-label="返回" className="shrink-0 rounded-full text-foreground/70 hover:text-foreground"><ArrowLeft /></Button>;
+  return <BackButton aria-label="返回" title="返回" />;
 }
 
 /** 统一后的头部行：关闭在最左，标题与描述让位其后。 */
 function LeadingHeader({ title, description }: { title: ReactNode; description?: ReactNode }) {
   return <div className="cbd-leading-header">
-    <DialogClose asChild><CloseIconButton /></DialogClose>
+    <DialogClose asChild><CloseIconButton label="关闭" /></DialogClose>
     <div className="cbd-leading-header-text">
       <DialogTitle className="cbd-title">{title}</DialogTitle>
       {description && <DialogDescription className="cbd-desc">{description}</DialogDescription>}
@@ -181,7 +172,7 @@ function KeepSamples() {
         <div className="cbd-mock-bar">
           <BackButton label="返回设置" />
           <span className="cbd-mock-spacer" />
-          <CloseIconButton />
+          <CloseIconButton label="关闭" />
         </div>
         <p className="cbd-mock-muted m-0 text-xs">返回左上、关闭右上；两枚按钮样式统一（同高同材质），仅图形与位置不同。子页面之间导航返回，X 离开整个设置。</p>
       </div>
@@ -206,9 +197,10 @@ function KeepSamples() {
 function Rules() {
   const rules = [
     { title: '仅返回 → 左上', sample: '← 返回列表（ArrowLeft）', note: '现状已满足；图标统一为 ArrowLeft' },
-    { title: '返回+关闭同屏 → 返回左上、关闭右上', sample: '← 返回设置 ··· ×', note: '设置弹窗手机端、聊天面板：维持现状' },
+    { title: '返回+关闭同屏 → 返回左上、关闭右上', sample: '← 返回设置 ··· ×', note: '设置弹窗手机端；PanelHeader 自动处理' },
     { title: '仅关闭 → 关闭移到左上', sample: '× 标题', note: '本次主体改动：共享弹窗、面板头部、底部抽屉' },
     { title: '确认框 → 保持无 X', sample: '取消 / 确认（底部）', note: '危险操作强制走按钮，Esc 可退出' },
+    { title: '放大/缩小 → 紧跟关闭或返回，在左上', sample: '× ⤢ 标题 ··· 历史 新建 …', note: '助手面板、专注面板；不放进「…」菜单' },
   ];
   return <div className="cbd-rules">
     {rules.map((rule, index) => <Surface key={rule.title} tone="card" className="cbd-rule">
@@ -274,6 +266,17 @@ function ButtonSpec() {
           </div>
         </div>
         <p className="cbd-pair-note">几何与关闭完全一致，仅图形不同；必须带 aria-label。</p>
+      </Surface>
+      <Surface tone="subtle" className="cbd-pair">
+        <span className="cbd-pair-title">面板头部 PanelHeader（助手侧栏）</span>
+        <div className="cbd-mock">
+          <PanelHeader as="div" nav={{ close: { onClick: () => {}, label: '关闭聊天' }, expand: { onClick: () => {}, label: '放大到独立页' } }} actions={<>
+            <Button variant="ghost" size="icon-sm" aria-label="历史"><History /></Button>
+            <Button variant="ghost" size="icon-sm" aria-label="新对话"><SquarePen /></Button>
+            <Button variant="ghost" size="icon-sm" aria-label="更多会话操作"><Ellipsis /></Button>
+          </>}><span className="cbd-mock-label">工作助手</span></PanelHeader>
+        </div>
+        <p className="cbd-pair-note">关闭、放大在最左，标题其后；右侧只放历史、新建和「…」，「…」里不放布局与导航。</p>
       </Surface>
     </div>
   </Surface>;

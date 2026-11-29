@@ -1,3 +1,4 @@
+import { assistantHeaderAction } from './assistant-toolbar.js';
 import { test, expect, type Page } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 const api = process.env.E2E_API_URL ?? 'http://127.0.0.1:3015';
@@ -26,8 +27,7 @@ test('study assistant keeps its own session and writes learning maps through app
 
   // 手机上助手全屏；先收起再看学习地图空态。
   if (isMobile) {
-    await panel(page).getByTestId('assistant-more-actions').click();
-    await page.getByRole('menuitem', { name: /^(返回当前页面|返回学习)$/ }).click();
+    await (await assistantHeaderAction(page, /^(返回当前页面|返回学习)$/)).click();
   }
   await page.evaluate(() => { location.hash = '/learning'; });
   await expect(page.getByRole('heading', { name: '还没有学习主题' })).toBeVisible();
@@ -48,8 +48,7 @@ test('study assistant keeps its own session and writes learning maps through app
 
   // 地图落地后学习地图页展示目标、统计与图谱。手机上面板全屏，先收起再看页面。
   if (isMobile) {
-    await panel(page).getByTestId('assistant-more-actions').click();
-    await page.getByRole('menuitem', { name: /^(返回当前页面|返回学习)$/ }).click();
+    await (await assistantHeaderAction(page, /^(返回当前页面|返回学习)$/)).click();
   }
   await expect(page.getByRole('heading', { name: '学习地图', exact: true })).toBeVisible();
   await expect(page.getByText('掌握 Rust 基础')).toBeVisible();

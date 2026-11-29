@@ -1,3 +1,4 @@
+import { assistantHeaderAction } from './assistant-toolbar.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { test, expect } from './fixtures.js';
@@ -47,7 +48,9 @@ test('same-content conversation stays readable across container widths and theme
     expect(await panel.locator('.assistant-user-bubble').evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThan(150);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(panel.locator('[data-chat-tools-region]')).toHaveCount(2);
-    await expect(panel.locator('[data-chat-tools-region=header] button:visible')).toHaveCount(3);
+    // Phones add the main-nav button at the top-left of the header; desktop keeps history, new and more.
+    await expect(panel.locator('[data-chat-tools-region=header] button:visible')).toHaveCount(width < 1024 ? 4 : 3);
+    if (width < 1024) await expect(panel.locator('[data-chat-tools-region=header] button:visible').first()).toHaveAccessibleName('主导航');
     await expect(panel.locator('[data-chat-tools-region=composer] button:visible')).toHaveCount(3);
     await panel.locator('[data-chat-scroll]').evaluate(element => { element.scrollTop = 0; });
     // The glass header and dock float over the list; the reserved padding keeps both ends readable.
@@ -80,8 +83,7 @@ test('mobile navigation returns to chat without losing its draft', async ({ page
   await page.goto('/#/chat');
   const panel = page.getByTestId('ai-assistant');
   await panel.getByLabel('向 AI 提问').fill('暂时不发送的草稿');
-  await panel.getByTestId('assistant-more-actions').click();
-  await page.getByRole('menuitem', { name: '主导航', exact: true }).click();
+  await (await assistantHeaderAction(page, '主导航')).click();
   const navigation = page.getByRole('dialog');
   await expect(navigation.locator('.app-sidebar')).toBeVisible();
   await navigation.getByRole('button', { name: '收集箱', exact: true }).click();

@@ -2,7 +2,7 @@ import { Modal } from './components/ui/modal.js';
 import { WorkRailTabs } from './components/layout/WorkRailTabs.js';
 import { Surface } from '@/components/ui/surface.js';
 import { createPortal, flushSync } from 'react-dom';
-import { ArrowLeft, PanelLeft, Sparkles, X } from 'lucide-react';
+import { PanelLeft, Sparkles, X } from 'lucide-react';
 import { buildChatContext } from './lib/chat-context.js';
 import { pageNames, usePageContexts, type ChatContextV3 } from './lib/assistant-context.js';
 import { useLibrarySnapshot, patchLibrary } from './components/library/store.js';
@@ -72,6 +72,7 @@ import { Button } from './components/ui/button.js';
 import { cn } from './lib/utils.js';
 import { toast } from 'sonner';
 import { t as translate } from './i18n/index.js';
+import { BackButton } from '@/components/ui/nav-buttons.js';
 
 const emptyFilters: TaskFilters = { q: '', status: 'all', topic: 'all', dueFrom: '', dueTo: '', tag: '' };
 
@@ -666,7 +667,7 @@ function ScopedApp({scope}:{scope:string|undefined}) {
         {!isDesktop && !isAssistantPage && !workspaceView && !(showChat && !isAssistantPage) && !taskRail && !mobileHarnessDetail && !(page === 'learning' && routeQuery.session) && <Button variant="ghost" size="icon" className="mobile-global-nav" onClick={openNavigation} aria-label={t('shell.mainNav')}><PanelLeft className="size-4" /></Button>}
         {!isDesktop && !isAssistantPage && !showChat && !taskRail && !workspaceView && !mobileHarnessDetail && !(page === 'learning' && routeQuery.session) && <Button variant="ghost" size="icon" className="mobile-global-assistant" onClick={openContextAssistant} aria-label={t('shell.openAssistant')}><Sparkles className="size-4" /></Button>}
         <main ref={mainRef} key="main" data-page={page} inert={(mobileSheet && sheetSnap === 'full') || undefined} data-under-sheet={mobileSheet || undefined} className={cn('app-main dovun-main glass-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto bg-[var(--glass-bg-strong)]', ((!isDesktop && showChat && !taskRail) || sourceView || isAssistantPage) && 'hidden')} style={isDesktop ? { gridColumn: 2, gridRow: 1 } : undefined}>{content}</main>
-        {sourceView && <section className={cn('min-h-0 overflow-auto p-5', (isAssistantPage || (!isDesktop && showChat)) && 'hidden')} style={isDesktop ? { gridColumn: 2, gridRow: 1 } : undefined} aria-label={t('shell.sourceText')}><Button variant="ghost" className="h-9 gap-1.5 rounded-full px-2.5 text-sm font-medium text-foreground/70 hover:text-foreground" onClick={() => setSourceView(null)}><ArrowLeft className="size-4 shrink-0" />{t('shell.backToPage')}</Button><h2 className="my-3 text-lg font-semibold">{sourceView.title}</h2><BodyText text={sourceView.content} /></section>}
+        {sourceView && <section className={cn('min-h-0 overflow-auto p-5', (isAssistantPage || (!isDesktop && showChat)) && 'hidden')} style={isDesktop ? { gridColumn: 2, gridRow: 1 } : undefined} aria-label={t('shell.sourceText')}><BackButton label={t('shell.backToPage')} onClick={() => setSourceView(null)} /><h2 className="my-3 text-lg font-semibold">{sourceView.title}</h2><BodyText text={sourceView.content} /></section>}
         <aside ref={railRef} className={cn('dovun-work-rail', !isDesktop && (taskRail ? 'dovun-mobile-task-rail' : 'contents'), isDesktop && !hasAccessory && 'hidden')} data-sheet-snap={mobileSheet ? sheetSnap : undefined} data-tabbed={taskRail || undefined} data-chat={chatAccessory || undefined} data-task={Boolean(taskId) || undefined} aria-label={t('shell.workspace')} style={isDesktop ? { gridColumn: 3, gridRow: 1 } : undefined}>
           {taskRail && <WorkRailTabs active={chatAccessory ? 'assistant' : 'task'} hasDraft={Boolean(chat.input.trim())} onSelect={tab => { setFocusOpen(false); setChatOpen(tab === 'assistant'); }} onClose={closeTaskRail} sheet={mobileSheet ? { snap: sheetSnap, onToggle: () => sheetMotion.moveTo(sheetSnap === 'full' ? 'half' : 'full') } : undefined} />}
           <div ref={setDetailSlot} id="work-rail-panel-task" role={taskRail ? 'tabpanel' : undefined} aria-labelledby={taskRail ? 'work-rail-tab-task' : undefined} className={cn('dovun-task-slot min-h-0 min-w-0 overflow-hidden', (isDesktop || taskRail) && taskId && !sourceView && !isAssistantPage && !focusAccessory && !chatAccessory ? '' : 'hidden')} />

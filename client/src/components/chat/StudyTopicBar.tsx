@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronDown, Ellipsis, Map as MapIcon, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, Ellipsis, Map as MapIcon, Plus } from 'lucide-react';
 import { api } from '@/lib/api.js';
 import { askAssistant, contextLabel } from '@/lib/assistant-context.js';
 import { learningHash } from '@/lib/learning-navigation.js';
@@ -15,6 +15,7 @@ import { MasteryBadge } from '@/components/learning/MasteryDisplay.js';
 import { flattenTree, type LearningMapAggregate, type LearningMapSummary } from '@/components/learning/learning-model.js';
 import { isFigureShortcut } from './study-shortcuts.js';
 import { LEARNING_FIGURE_EVENT, navigateLearning } from './learning-events.js';
+import { PanelHeader } from '@/components/ui/panel-header.js';
 
 /** Topic switcher and the 学习主图 sheet for the study assistant. The figure is one keystroke (M) away while learning. */
 export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, onNewTopic, onBriefing, moreTrigger, onOpenNode, onAsk }: {
@@ -82,7 +83,7 @@ export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, o
       </DropdownMenu>
     </div></PopoverAnchor>
     <PopoverContent data-assistant-floating side="top" align="start" onCloseAutoFocus={event => { event.preventDefault(); if (document.activeElement === document.body || !document.activeElement?.isConnected) figureButton.current?.focus(); }} className="w-[min(640px,calc(100vw-1.5rem))] max-h-[min(70dvh,560px)] overflow-y-auto p-3" aria-label={t('studyTopic.figureOf', { title: current?.title ?? '' })} data-testid="study-figure-sheet">
-      <div className="mb-2 flex items-center gap-2"><h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{t('studyTopic.figureOf', { title: current?.title ?? '' })}</h3><Button variant="ghost" size="icon-sm" aria-label={t('learningCard.collapse')} onClick={() => setOpen(false)}><X /></Button></div>
+      <PanelHeader as="div" className="mb-2 gap-2" nav={{ close: { onClick: () => setOpen(false), label: t('learningCard.collapse') } }}><h3 className="truncate text-sm font-semibold">{t('studyTopic.figureOf', { title: current?.title ?? '' })}</h3></PanelHeader>
       {aggregate.isLoading ? <p role="status" className="py-6 text-center text-xs text-muted-foreground">{t('studyTopic.loading')}</p>
         : aggregate.isError ? <div role="alert"><p className="text-xs">{aggregate.error.message}</p><Button variant="outline" onClick={() => void aggregate.refetch()}>{t('retry')}</Button></div>
         : !figure ? <div className="space-y-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground"><p>{t('studyTopic.noFigure')}</p><Button size="sm" variant="outline" onClick={() => askFigure('figure.askDraw')}>{t('studyTopic.drawFigure')}</Button></div>

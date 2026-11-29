@@ -1,4 +1,4 @@
-import { assistantMenuItem } from './assistant-toolbar.js';
+import { assistantMenuItem, assistantHeaderAction } from './assistant-toolbar.js';
 import { randomUUID } from 'node:crypto';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 
@@ -104,7 +104,7 @@ test('topic conversation, live node card, figure keyboard navigation and archive
   await expect(page.getByTestId('learning-card-node')).toBeVisible();
   await page.getByTestId('learning-card-node').getByRole('button', { name: '看笔记', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`map=${topic.mapId}.*node=${topic.nodeId}`));
-  if (!isMobile) await (await assistantMenuItem(page, /^(关闭聊天|返回学习)$/)).click();
+  if (!isMobile) await (await assistantHeaderAction(page, /^(关闭聊天|返回学习)$/)).click();
   await expect(page.getByTestId('learning-workspace')).toBeVisible();
   await page.getByTestId('learning-archive-figure').getByRole('button', { name: '学习主图', exact: true }).click();
   await expect(page.getByTestId('learning-archive-figure').getByTestId('learning-figure')).toBeVisible();

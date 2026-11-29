@@ -24,10 +24,11 @@ import { isoWeekday, planTimeline, planTimelineMinWidth, resolveTimeBandSegments
 import { TimeBandLayer } from './TimeBandLayer.js';
 import { TimeBandControls } from './TimeBandDialog.js';
 import { usePlanTimeBands } from './usePlanTimeBands.js';
-import { ChevronDown, ChevronLeft, ChevronRight, PanelRight, Plus, Settings2, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, PanelRight, Plus, Settings2 } from 'lucide-react';
 import { laneCap, layoutLanes, type LaneMore } from '@/lib/plan-layout.js';
 import { clampPlanDragOverlay, createPlanCollisionDetection, formatPlanDay, horizontalPlanDrag, planAutoScroll, planLaneDrop, weekdayIdOf, type PlanLaneDrop } from '@/lib/plan-drag.js';
 import { loadPlanLaneOrders, movePlanLaneOrder, planLaneOrderLimit, savePlanLaneOrder, type PlanLaneOrders } from '@/lib/plan-lane-order.js';
+import { PanelHeader } from '@/components/ui/panel-header.js';
 
 const narrowOverlayModifiers = [clampPlanDragOverlay];
 // dnd-kit sizes the overlay to the dragged node; a 54px phone month bar would stack the date preview one glyph per line.
@@ -416,7 +417,7 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
           </div></div>}
         </div>
         <aside id="plan-task-tray" aria-label={t('plan.trayLabel')} hidden={!trayOpen} className="plan-task-tray min-w-0 rounded-xl border border-[var(--glass-divider)] p-4">
-          <div className="mb-3 flex items-center justify-between text-sm font-medium"><span>{t('plan.trayTitle', { total: tray.length })}</span><Button variant="ghost" size="icon-sm" aria-label={t('plan.hideTray')} onClick={() => setTrayOpen(false)}><X /></Button></div>
+          <PanelHeader as="div" className="mb-3 gap-2 text-sm font-medium" nav={{ close: { onClick: () => setTrayOpen(false), label: t('plan.hideTray') } }}><span className="truncate">{t('plan.trayTitle', { total: tray.length })}</span></PanelHeader>
           {mode === 'day' && (() => {
             const dayTasks = tasks.filter((task) => occursOn(task, anchor));
             const openCount = dayTasks.filter((task) => task.status !== 'done').length;

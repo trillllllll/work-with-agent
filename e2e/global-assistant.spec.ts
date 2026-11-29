@@ -1,4 +1,4 @@
-import { assistantMenuItem, assistantInputTools } from './assistant-toolbar.js';
+import { assistantHeaderAction, assistantInputTools } from './assistant-toolbar.js';
 import { test, expect, type Page } from './fixtures.js';
 import { randomUUID } from 'node:crypto';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
@@ -89,7 +89,7 @@ test('all pages share one assistant; workspace modal, shortcuts, sources and his
   await expect(page.getByTestId('context-summary')).toContainText('收集箱');
   await page.keyboard.press('Escape');
   if (!isMobile) {
-    await (await assistantMenuItem(page, '关闭聊天')).click();
+    await (await assistantHeaderAction(page, '关闭聊天')).click();
     await page.keyboard.press('Control+Shift+L');
     await expect(panel(page).getByRole('textbox', { name: '向 AI 提问' })).toBeFocused();
   }
@@ -330,8 +330,7 @@ for (const route of ['inbox', 'chat']) test(`mobile full-page swipes open naviga
     // CDP delivers browser touch input; Android's OS back gesture still needs a real-device check.
     await page.goto(`/#/${route}`);
     if (route === 'chat') {
-      await expect(await assistantMenuItem(page, '主导航')).toBeVisible();
-      await page.keyboard.press('Escape');
+      await expect(await assistantHeaderAction(page, '主导航')).toBeVisible();
     } else await expect(page.getByRole('button', { name: '主导航', exact: true })).toBeVisible();
     if (route === 'inbox') {
       await test.step('the populated task list still scrolls vertically', async () => {

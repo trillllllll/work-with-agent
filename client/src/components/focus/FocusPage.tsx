@@ -3,7 +3,8 @@ import { Input } from '@/components/ui/input.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import { useTranslation } from 'react-i18next';
 import { usePageContext } from '@/lib/assistant-context.js';
-import { Maximize2, Minimize2, Pause, Play, SkipForward, Square, Timer, X } from 'lucide-react';
+import { Pause, Play, SkipForward, Square, Timer } from 'lucide-react';
+import { PanelHeader } from '@/components/ui/panel-header.js';
 import { useLocalDate, useFocusSessions, useTasks } from '@/hooks/useTodo.js';
 import { addDays, formatTime, mondayOf } from '@/lib/schedule.js';
 import { elapsedRatio, phaseLabel, type FocusPhase } from '@/lib/focus.js';
@@ -53,14 +54,12 @@ export function FocusPage({ presentation = 'direct', onExpand, onShrink, onClose
 
   return <div data-testid="focus-page" data-presentation={presentation} className={compact ? 'flex h-full min-h-0 flex-col' : 'flex min-h-full flex-col'}>
     {presentation !== 'side' && <FocusPageContext taskId={state.taskId ?? ''} phase={state.phase} dateFrom={days[0] ?? today} dateTo={days[6] ?? today} />}
-    {compact && <header className="assistant-header flex shrink-0 items-center gap-2 border-b px-4 py-3">
-      <Button type="button" variant="ghost" size="icon" className="shrink-0 rounded-full text-foreground/70 hover:text-foreground" title={t('focus.collapse')} aria-label={t('focus.collapse')} onClick={onClose}><X /></Button>
+    {compact && <PanelHeader className="assistant-header shrink-0 gap-2 border-b px-4 py-3" mainClassName="flex items-center gap-2" nav={{ close: onClose ? { onClick: onClose, label: t('focus.collapse') } : undefined, expand: onExpand ? { onClick: onExpand, label: t('focus.expand') } : undefined }}>
       <Timer className="size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">{t('focus.title')}</h2><span className="text-[10px] text-muted-foreground" role="status">{phaseLabel(state.phase)}</span></div>
-      <Button type="button" variant="ghost" size="icon-sm" onClick={onExpand} aria-label={t('focus.expand')} title={t('focus.expand')}><Maximize2 /></Button>
-    </header>}
+    </PanelHeader>}
     <div className={compact ? 'glass-scrollbar min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-3' : 'mx-auto w-full max-w-5xl space-y-6 p-5 sm:p-7'}>
-    {!compact && <div className="flex items-center gap-2"><h1 className="min-w-0 flex-1 text-2xl font-semibold">{t('focus.title')}</h1>{presentation === 'expanded' && <Button type="button" variant="ghost" size="icon-sm" onClick={onShrink} aria-label={t('focus.shrink')} title={t('focus.shrink')}><Minimize2 /></Button>}</div>}
+    {!compact && <PanelHeader as="div" className="gap-2" nav={presentation === 'expanded' && onShrink ? { shrink: { onClick: onShrink, label: t('focus.shrink') } } : undefined}><h1 className="truncate text-2xl font-semibold">{t('focus.title')}</h1></PanelHeader>}
     <Surface as="section" tone="sheet" className={compact ? 'glass-subtle flex flex-col items-center gap-4 rounded-2xl p-4' : 'glass-subtle flex flex-col items-center gap-6 rounded-2xl p-8'}>
       <div className={compact ? 'relative grid size-[180px] place-items-center' : 'relative grid size-[240px] place-items-center'}>
         <svg width={ring} height={ring} viewBox={`0 0 ${ring} ${ring}`} aria-hidden="true">

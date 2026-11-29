@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { ArrowLeft, MoreHorizontal, Save } from 'lucide-react';
+import { MoreHorizontal, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 import { ActionMenu, ActionMenuItem } from '@/components/ui/action-menu.js';
 import { Input } from '@/components/ui/input.js';
@@ -33,6 +33,7 @@ import { DocumentExtractedText } from './DocumentExtractedText.js';
 import { DocumentChanges } from './DocumentChanges.js';
 import { ResourceReferencePicker, insertResourceReference } from './ResourceReferencePicker.js';
 import './documents.css';
+import { BackButton } from '@/components/ui/nav-buttons.js';
 
 const idleSubscribe = () => () => {};
 const emptySnapshot = () => null;
@@ -91,7 +92,7 @@ export function DocumentWorkspace({ scopeKey, onOpenTask }: { scopeKey: string; 
   };
   return <section className="document-workspace" data-testid="document-workspace" aria-label={t('document.workspace')}>
     <div className="document-workspace-bar">
-      <Button size="sm" variant="ghost" className="h-9 shrink-0 gap-1.5 rounded-full px-2.5 text-sm font-medium text-foreground/70 hover:text-foreground" onClick={() => { void leaveCurrent(() => documentTabs.showList(scopeKey), [active, secondary]); }}><ArrowLeft className="size-4 shrink-0" />{t('document.back')}</Button>
+      <BackButton className="shrink-0" label={t('document.back')} onClick={() => { void leaveCurrent(() => documentTabs.showList(scopeKey), [active, secondary]); }} />
       <div className="document-open-tabs" role="tablist" aria-label={t('document.opened')}>
         {state.tabs.map((tab) => <div className="document-tab-wrap" key={tab.key}>
           <Button size="sm" variant="tab" role="tab" tabIndex={state.active === tab.key ? 0 : -1} aria-selected={state.active === tab.key} data-document-tab={tab.key} onKeyDown={(event) => activateByKey(event, tab.key)} onClick={() => { void leaveCurrent(() => documentTabs.activate(scopeKey, tab.key)); }} title={tab.title || t('document.untitled')}><span className="truncate">{tab.title || t('document.untitled')}</span>{tab.revision != null && <span className="library-meta">v{tab.revision}</span>}</Button>

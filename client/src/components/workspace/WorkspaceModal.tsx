@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, History, Settings, Sparkles, Trash2, X } from 'lucide-react';
+import { History, Settings, Sparkles, Trash2 } from 'lucide-react';
+import { BackButton, CloseIconButton } from '@/components/ui/nav-buttons.js';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog.js';
 import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
@@ -64,9 +65,10 @@ export function WorkspaceModal({ suspended = false, assistantOpen, assistantSlot
     enteredDetail.current = false;
   }, [mobileDetail]);
 
+  // Close leads the header unless a back button already holds the top-left (then close trails).
   const closeButton = !assistantOpen && (
     <DialogClose asChild>
-      <Button type="button" variant="ghost" size="icon" aria-label={t('modal.close')} className="shrink-0 rounded-full text-foreground/70 hover:text-foreground"><X /></Button>
+      <CloseIconButton label={t('modal.close')} />
     </DialogClose>
   );
 
@@ -74,20 +76,23 @@ export function WorkspaceModal({ suspended = false, assistantOpen, assistantSlot
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-black/[0.06] px-3 dark:border-white/[0.08]">
       {mobileDetail ? (
         <>
-          <Button ref={backButton} type="button" variant="ghost" className="-ml-1 h-9 min-w-0 gap-1.5 rounded-full px-2.5 text-sm font-medium text-foreground/70 hover:text-foreground" aria-label={t('settings:layout.nav.back')} onClick={onBack}>
-            <ArrowLeft className="size-4 shrink-0" />
+          <BackButton ref={backButton} className="-ml-1" aria-label={t('settings:layout.nav.back')} onClick={onBack}>
             <span className="workspace-modal-detail-title truncate">{mobileDetail}</span>
-          </Button>
+          </BackButton>
           <DialogTitle className="sr-only">{mobileDetail}</DialogTitle>
+          <span className="flex-1" />
+          {closeButton}
         </>
       ) : (
-        <DialogTitle className="workspace-modal-title px-1 text-lg font-semibold">{t('modal.settings')}</DialogTitle>
+        <>
+          {closeButton}
+          <DialogTitle className="workspace-modal-title min-w-0 flex-1 truncate px-1 text-lg font-semibold">{t('modal.settings')}</DialogTitle>
+        </>
       )}
-      <span className="flex-1" />
-      {closeButton}
     </header>
   ) : (
     <header className="flex shrink-0 items-center gap-3 border-b border-black/[0.06] px-5 py-3 dark:border-white/[0.08] sm:px-6">
+      {closeButton}
       <DialogTitle className="sr-only">{currentLabel}</DialogTitle>
       <nav className="min-w-0 overflow-x-auto [scrollbar-width:none]" aria-label={t('modal.nav')}>
         <div className="flex min-w-max gap-1 rounded-full border border-[var(--glass-border)] bg-muted p-1 shadow-[var(--surface-input-shadow)]">
@@ -113,7 +118,6 @@ export function WorkspaceModal({ suspended = false, assistantOpen, assistantSlot
       </nav>
       <span className="flex-1" />
       <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={onOpenAssistant}><Sparkles className="size-4" />{t('modal.assistant')}</Button>
-      {closeButton}
     </header>
   );
 

@@ -1,3 +1,4 @@
+import { assistantHeaderAction } from './assistant-toolbar.js';
 import { randomUUID } from 'node:crypto';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import type { PracticeJobView, PracticeQuestionType, PracticeReviewView, PracticeSessionView } from '../server/src/domain/learning-practice.js';
@@ -399,8 +400,7 @@ test('A05 A07 A31: asking the study assistant retains the third draft and record
   expect(body.context.attachments[0]).toMatchObject({ learningSessionId: current.id, learningItemId: current.items[2].id, learningAttemptId: current.items[2].draft.activeAttemptId, learningIntent: 'hint', unsaved: true });
   expect(body.context.attachments[0].text).toContain(answer);
   await expect(panel.getByText('可以先回看当前题目的考点，再比较你的思路；这是一条学习辅导验收回复。', { exact: true })).toBeVisible({ timeout: 20_000 });
-  await panel.getByTestId('assistant-more-actions').click();
-  await page.getByRole('menuitem', { name: '返回学习', exact: true }).click();
+  await (await assistantHeaderAction(page, '返回学习')).click();
   await expect(page.getByTestId('practice-question')).toContainText('第 3 题');
   await expect(page.getByTestId('practice-answer')).toHaveValue(answer);
   await expect.poll(async () => (await session(request, current.id)).items[2].assistance).toBe(true);
@@ -428,8 +428,7 @@ test('A04 A27: switching identities restores each draft and references without c
   await page.getByRole('button', { name: materialTitle, exact: true }).click();
   await expect(page.getByTestId('assistant-context-trigger')).toContainText('1');
   await page.keyboard.press('Escape');
-  await panel.getByTestId('assistant-more-actions').click();
-  await page.getByRole('menuitem', { name: isMobile ? '返回当前页面' : '关闭聊天', exact: true }).click();
+  await (await assistantHeaderAction(page, isMobile ? '返回当前页面' : '关闭聊天')).click();
   await page.evaluate(hash => { location.hash = hash; }, `/learning?map=${seeded.mapId}&node=${seeded.nodeId}`);
   await expect(page.getByTestId('learning-workspace')).toBeVisible();
   await page.getByRole('button', { name: '讲解一下', exact: true }).click();

@@ -4,7 +4,9 @@ import mark from '@/assets/dovun-mark.svg';
 import { settingsHash } from '@/components/settings/settings-categories.js';
 import { ContextSummary } from './ContextSummary.js';
 import { suggestions, studySuggestions } from '@/lib/assistant-context.js';
-import { ArrowLeft, Ellipsis, Maximize2, Minimize2, PanelLeft, RotateCcw, SquarePen, X } from 'lucide-react';
+import { Ellipsis, PanelLeft, RotateCcw, SquarePen, X } from 'lucide-react';
+import { PanelHeader } from '@/components/ui/panel-header.js';
+import { CloseIconButton, NavIconButton } from '@/components/ui/nav-buttons.js';
 import { useTranslation } from 'react-i18next';
 import { useChat } from '@/hooks/useChat.js';
 import { api, type Settings } from '@/lib/api.js';
@@ -109,9 +111,6 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
     window.addEventListener(LEARNING_NAVIGATE_EVENT, go);
     return () => window.removeEventListener(LEARNING_NAVIGATE_EVENT, go);
   }, [mobile, onClose]);
-  const showLayoutActions = Boolean(onReturnToLearning || (identityId === 'study' && learningReference)
-    || (presentation === 'side' && (onExpand || showClose)) || (presentation === 'expanded' && onShrink)
-    || (mobile && onOpenNavigation));
   const newTopic = () => { if (chat.switchingBlocked) return; startNew(); setTopicId(''); setInput(t('studyTopic.newPrompt')); };
   const conversationNotice = <>
       {!settings.isLoading && !settings.error && !configured && <p className="shrink-0 px-4 py-2 text-xs text-muted-foreground">{t('chatPanel.configureModel')} <a className="font-medium text-brand-link underline-offset-4 hover:underline" href={`#${settingsHash('model')}`}>{t('chatPanel.configureModelAction')}</a></p>}
@@ -135,11 +134,14 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
   </>;
   return (
     <div ref={rootRef} className="dovun-assistant assistant-glass flex h-full min-h-0 min-w-0 flex-col" data-testid="ai-assistant" data-presentation={presentation} data-scrolled={scrolled || undefined}>
-      <header className="assistant-header flex shrink-0 items-center gap-1 px-3 py-3" data-chat-tools-region="header">
-        <div className="assistant-identity min-w-0 flex-1">
-          <h2 className="truncate">{t(identityId === 'study' ? 'chatPanel.identityStudy' : 'chatPanel.identityWork')}</h2>
-          <span className="sr-only" role="status">{busy ? t('status.working') : interrupted ? t('status.interrupted') : settings.isLoading ? t('status.checking') : settings.error ? t('status.unknown') : configured ? t('status.available') : t('status.noModel')}</span>
-        </div>
+      <PanelHeader className="assistant-header shrink-0 px-3 py-3" data-chat-tools-region="header" mainClassName="assistant-identity" nav={{
+        back: onReturnToLearning ? { onClick: onReturnToLearning, label: t('chatPanel.backToLearning') }
+          : presentation === 'side' && showClose && mobile ? { onClick: onClose, label: t('chatPanel.backToPage') } : undefined,
+        close: presentation === 'side' && showClose && !mobile && !onReturnToLearning ? { onClick: onClose, label: t('chatPanel.closeChat') } : undefined,
+        expand: presentation === 'side' && onExpand ? { onClick: onExpand, label: t('chatPanel.expand') } : undefined,
+        shrink: presentation === 'expanded' && onShrink && !onReturnToLearning ? { onClick: onShrink, label: t('chatPanel.shrink') } : undefined,
+        extra: mobile && onOpenNavigation ? <NavIconButton label={t('app:shell.mainNav')} icon={<PanelLeft />} onClick={onOpenNavigation} /> : undefined,
+      }} actions={<>
         <ChatHistory busy={chat.switchingBlocked || action.busy} currentId={chat.conversationId} identityId={identityId} onSelect={chat.selectConversation} />
         <Button variant="ghost" size="icon-sm" disabled={chat.switchingBlocked} onClick={startNew} aria-label={t('chatPanel.newConversation')} title={t('chatPanel.newConversation')}><SquarePen /></Button>
         <DropdownMenu>
@@ -150,19 +152,8 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
               <DropdownMenuItem disabled={chat.switchingBlocked || identityId === 'work'} onSelect={() => onSwitchIdentity('work')}>{t('chatPanel.identityWork')}</DropdownMenuItem>
               <DropdownMenuItem disabled={chat.switchingBlocked || identityId === 'study'} onSelect={() => onSwitchIdentity('study')}>{t('chatPanel.identityStudy')}</DropdownMenuItem>
             </DropdownMenuGroup>}
-            {showLayoutActions && <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>{t('chatPanel.layoutGroup')}</DropdownMenuLabel>
-              {onReturnToLearning && <DropdownMenuItem onSelect={onReturnToLearning}><ArrowLeft />{t('chatPanel.backToLearning')}</DropdownMenuItem>}
-              {identityId === 'study' && learningReference && <p className="truncate px-2 text-xs text-muted-foreground" title={learningReference.title}>{t('chatPanel.learningReference', { title: learningReference.title })}</p>}
-              {presentation === 'side' && onExpand && <DropdownMenuItem onSelect={onExpand}><Maximize2 />{t('chatPanel.expand')}</DropdownMenuItem>}
-              {presentation === 'expanded' && onShrink && !onReturnToLearning && <DropdownMenuItem onSelect={onShrink}><Minimize2 />{t('chatPanel.shrink')}</DropdownMenuItem>}
-              {presentation === 'side' && showClose && !onReturnToLearning && <DropdownMenuItem onSelect={onClose}><X />{t(mobile ? 'chatPanel.backToPage' : 'chatPanel.closeChat')}</DropdownMenuItem>}
-              {mobile && onOpenNavigation && <DropdownMenuItem onSelect={onOpenNavigation}><PanelLeft />{t('app:shell.mainNav')}</DropdownMenuItem>}
-            </DropdownMenuGroup>
-            </>}
-            {onSwitchIdentity || showLayoutActions ? <DropdownMenuSeparator /> : null}
+            {identityId === 'study' && learningReference && <p className="truncate px-2 py-1 text-xs text-muted-foreground" title={learningReference.title}>{t('chatPanel.learningReference', { title: learningReference.title })}</p>}
+            {onSwitchIdentity || (identityId === 'study' && learningReference) ? <DropdownMenuSeparator /> : null}
             <DropdownMenuGroup>
               <DropdownMenuLabel>{t('chatPanel.saveGroup')}</DropdownMenuLabel>
               <DropdownMenuItem disabled={busy || action.busy || !chat.conversationId || !messages.length} onSelect={() => void action.run(() => api('/api/v1/knowledge/materials/from-conversation', { method: 'POST', body: json({ conversationId: chat.conversationId, topicId: chat.selectedTopicId || null, title: t('chatPanel.sessionMaterialTitle', { time: new Date().toLocaleString(intlLocale()) }) }) }), t('chatPanel.sessionSaved'))}>{t('chatPanel.saveSession')}</DropdownMenuItem>
@@ -170,7 +161,10 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-      </header>
+      </>}>
+        <h2 className="truncate">{t(identityId === 'study' ? 'chatPanel.identityStudy' : 'chatPanel.identityWork')}</h2>
+        <span className="sr-only" role="status">{busy ? t('status.working') : interrupted ? t('status.interrupted') : settings.isLoading ? t('status.checking') : settings.error ? t('status.unknown') : configured ? t('status.available') : t('status.noModel')}</span>
+      </PanelHeader>
 
       <AssistantInputProvider setInput={setInput}><MessageList emptyState={<>
       <div className="dovun-assistant-welcome"><img src={mark} alt="" /><h3>{t(identityId === 'study' ? 'chatPanel.studyWelcomeTitle' : 'chatPanel.title')}</h3><p>{t(identityId === 'study' ? 'chatPanel.studyGreeting' : 'chatPanel.greeting')}</p></div>
@@ -191,11 +185,11 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
         const trigger = studyMoreTrigger.current;
         if (trigger) { event.preventDefault(); trigger.focus(); }
       }} data-assistant-floating className="assistant-tools-sheet">
-        <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">{t('briefing.title')}</h3><Button variant="ghost" size="icon-sm" aria-label={t('chatPanel.closeDetails')} onClick={() => setBriefingOpen(false)}><X /></Button></div>
+        <PanelHeader as="div" className="gap-2" nav={{ close: { onClick: () => setBriefingOpen(false), label: t('chatPanel.closeDetails') } }}><h3 className="text-sm font-semibold">{t('briefing.title')}</h3></PanelHeader>
         <StudyBriefing key={topicId} topicId={topicId} />
       </Modal>}
       {inputToolsOpen && <Modal title={t('chatPanel.inputTools')} onClose={() => setInputToolsOpen(false)} onCloseAutoFocus={event => { event.preventDefault(); toolsTrigger.current?.focus(); }} data-assistant-floating className="assistant-tools-sheet">
-        <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">{t('chatPanel.inputTools')}</h3><Button variant="ghost" size="icon-sm" aria-label={t('chatPanel.closeDetails')} onClick={() => setInputToolsOpen(false)}><X /></Button></div>
+        <PanelHeader as="div" className="gap-2" nav={{ close: { onClick: () => setInputToolsOpen(false), label: t('chatPanel.closeDetails') } }}><h3 className="text-sm font-semibold">{t('chatPanel.inputTools')}</h3></PanelHeader>
         <section className="min-w-0 space-y-2" aria-label={t('chatPanel.referenceGroup')}>
           <h4 className="text-xs font-semibold text-muted-foreground">{t('chatPanel.referenceGroup')}</h4>
           <div className="flex flex-wrap items-center gap-1">
@@ -210,7 +204,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
           <div className="flex min-w-0 flex-wrap items-center gap-2"><ChatModelPicker settings={settings.data} disabled={busy} /><WebSearchToggle enabled={chat.webSearchEnabled} busy={busy} onToggle={chat.setWebSearch} /></div>
         </section>
       </Modal>}
-      {usageOpen && <Modal title={t('usage.title')} onClose={() => setUsageOpen(false)} onCloseAutoFocus={event => { event.preventDefault(); if (usageTrigger.current?.getClientRects().length) usageTrigger.current.focus(); }} data-assistant-floating className="assistant-usage-dialog"><header className="mb-3 flex justify-end"><Button variant="ghost" size="icon-sm" aria-label={t('chatPanel.closeDetails')} onClick={() => setUsageOpen(false)}><X /></Button></header><ContextUsageDetails stats={chat.contextStats} preview={chat.contextPreview} busy={busy} onNavigate={() => setUsageOpen(false)} /></Modal>}
+      {usageOpen && <Modal title={t('usage.title')} onClose={() => setUsageOpen(false)} onCloseAutoFocus={event => { event.preventDefault(); if (usageTrigger.current?.getClientRects().length) usageTrigger.current.focus(); }} data-assistant-floating className="assistant-usage-dialog"><header className="mb-3 flex"><CloseIconButton label={t('chatPanel.closeDetails')} onClick={() => setUsageOpen(false)} /></header><ContextUsageDetails stats={chat.contextStats} preview={chat.contextPreview} busy={busy} onNavigate={() => setUsageOpen(false)} /></Modal>}
 
     </div>
   );

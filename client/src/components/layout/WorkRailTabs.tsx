@@ -1,4 +1,5 @@
-import { FileText, Sparkles, X } from 'lucide-react';
+import { FileText, Sparkles } from 'lucide-react';
+import { CloseIconButton } from '@/components/ui/nav-buttons.js';
 import type { TaskSheetSnap } from '@/lib/task-sheet-motion.js';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button.js';
@@ -12,7 +13,7 @@ export function WorkRailTabs({ active, hasDraft, onSelect, onClose, sheet }: { a
   return <>
   {sheet && <Button variant="plain" size="bare" type="button" data-task-sheet-drag className="dovun-sheet-grip" aria-expanded={sheet.snap === 'full'} aria-label={t(sheet.snap === 'full' ? 'workRail.collapseSheet' : 'workRail.expandSheet')} title={t(sheet.snap === 'full' ? 'workRail.collapseSheet' : 'workRail.expandSheet')} onClick={sheet.onToggle}><span aria-hidden="true" /></Button>}
   <header className="dovun-rail-header" data-task-sheet-drag={sheet ? '' : undefined}>
-    <Button variant="ghost" size="icon" className="dovun-rail-close rounded-full text-foreground/70 hover:text-foreground" aria-label={t('workRail.close')} onClick={onClose}><X /></Button>
+    <CloseIconButton className="dovun-rail-close" label={t('workRail.close')} onClick={onClose} />
     <div className="dovun-rail-tabs" role="tablist" aria-label={t('workRail.title')}>
       {tabs.map(({ key, icon: Icon }, index) => <Button key={key} id={`work-rail-tab-${key}`} variant="tab" size="bare" role="tab" aria-label={t(`workRail.${key}`)} aria-selected={active === key} aria-controls={`work-rail-panel-${key}`} tabIndex={active === key ? 0 : -1} onClick={() => onSelect(key)} onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
