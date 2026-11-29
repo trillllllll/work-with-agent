@@ -22,6 +22,7 @@ import { useMediaQuery } from './hooks/useMediaQuery.js';
 import { useMobileNavigationGesture } from './hooks/useMobileNavigationGesture.js';
 import { useScrollChrome } from './hooks/useScrollChrome.js';
 import { NavigationDrawerMotion } from './lib/navigation-drawer-motion.js';
+import { TaskSheetMotion, type TaskSheetSnap } from './lib/task-sheet-motion.js';
 import { useLocalDate, useTasks, useTodoActions } from './hooks/useTodo.js';
 import { useWorkspaceEvents } from './hooks/useWorkspaceEvents.js';
 import { navigationItems } from './lib/navigation-items.js';
@@ -634,6 +635,27 @@ function ScopedApp({scope}:{scope:string|undefined}) {
     window.addEventListener('dovun-open-task', handler);
     return () => window.removeEventListener('dovun-open-task', handler);
   }, []);
+  // 手机任务详情是底部抽屉：先露出 3/4，背后的列表与滚动位置不动；抽屉跟手拉到全屏或收回。
+  const mobileSheet = !isDesktop && taskRail;
+  const [sheetMotion] = useState(() => new TaskSheetMotion());
+  const [sheetSnap, setSheetSnap] = useState<TaskSheetSnap>('half');
+  const railRef = useRef<HTMLElement>(null);
+  const closeTaskRail = () => transitionFromDetail(() => { closeTask(); setChatOpen(false); });
+  sheetMotion.onSnap = setSheetSnap;
+  sheetMotion.onRequestClose = closeTaskRail;
+  useLayoutEffect(() => {
+    if (!mobileSheet) return;
+    // 关闭后焦点回到打开详情的那一行。
+    const opener = document.activeElement instanceof HTMLElement && !railRef.current?.contains(document.activeElement) ? document.activeElement : null;
+    sheetMotion.attach(railRef.current);
+    setSheetSnap('half');
+    return () => {
+      sheetMotion.attach(null);
+      setSheetSnap('half');
+      const active = document.activeElement;
+      if (opener?.isConnected && (!active || active === document.body)) opener.focus({ preventScroll: true });
+    };
+  }, [mobileSheet, sheetMotion]);
   const detailPane = taskId ? <TaskDetailPane key={taskId} ref={detailRef} id={taskId} fallback={tasks.find((task) => task.id === taskId)} tags={tags} topics={topics} readonly={archived} showClose={!taskRail} presentation={isDesktop || taskRail ? 'panel' : showChat ? 'retained' : 'modal'} panelSlot={detailSlot} onSave={patchTask} onClose={closeTask} onDirtyChange={setDetailDirty} onToggleTask={toggleTask} onCreateTask={createTask} onOpenTask={openTask} menu={detailMenu} /> : null;
   const hasAccessory = !isAssistantPage && (showChat || focusSide || taskRail);
 
@@ -643,10 +665,10 @@ function ScopedApp({scope}:{scope:string|undefined}) {
         {isDesktop ? <Sidebar compact={!wide} key="sidebar" route={route} page={isAssistantPage ? 'chat' : page} topics={topics} topicsLoading={topicsQuery.isLoading} selectedTopicId={selectedTopicId} onNavigate={navigateSafely} onOpenHarness={openHarnessSafely} harnessActive={route === 'runs' && routeQuery.tab === 'sessions'} onOpenAssistant={openContextAssistant} assistantOpen={showChat} onSelectTopic={selectTopic} onEditTopic={setTopicForm} onNewTopic={newTopic} /> : <div key="sidebar" className="hidden" />}
         {!isDesktop && !isAssistantPage && !workspaceView && !(showChat && !isAssistantPage) && !taskRail && !mobileHarnessDetail && !(page === 'learning' && routeQuery.session) && <Button variant="ghost" size="icon" className="mobile-global-nav" onClick={openNavigation} aria-label={t('shell.mainNav')}><PanelLeft className="size-4" /></Button>}
         {!isDesktop && !isAssistantPage && !showChat && !taskRail && !workspaceView && !mobileHarnessDetail && !(page === 'learning' && routeQuery.session) && <Button variant="ghost" size="icon" className="mobile-global-assistant" onClick={openContextAssistant} aria-label={t('shell.openAssistant')}><Sparkles className="size-4" /></Button>}
-        <main ref={mainRef} key="main" data-page={page} className={cn('app-main dovun-main glass-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto bg-[var(--glass-bg-strong)]', ((!isDesktop && (showChat || taskRail)) || sourceView || isAssistantPage) && 'hidden')} style={isDesktop ? { gridColumn: 2, gridRow: 1 } : undefined}>{content}</main>
+        <main ref={mainRef} key="main" data-page={page} inert={(mobileSheet && sheetSnap === 'full') || undefined} data-under-sheet={mobileSheet || undefined} className={cn('app-main dovun-main glass-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto bg-[var(--glass-bg-strong)]', ((!isDesktop && showChat && !taskRail) || sourceView || isAssistantPage) && 'hidden')} style={isDesktop ? { gridColumn: 2, gridRow: 1 } : undefined}>{content}</main>
         {sourceView && <section className={cn('min-h-0 overflow-auto p-5', (isAssistantPage || (!isDesktop && showChat)) && 'hidden')} style={isDesktop ? { gridColumn: 2, gridRow: 1 } : undefined} aria-label={t('shell.sourceText')}><Button variant="ghost" className="h-9 gap-1.5 rounded-full px-2.5 text-sm font-medium text-foreground/70 hover:text-foreground" onClick={() => setSourceView(null)}><ArrowLeft className="size-4 shrink-0" />{t('shell.backToPage')}</Button><h2 className="my-3 text-lg font-semibold">{sourceView.title}</h2><BodyText text={sourceView.content} /></section>}
-        <aside className={cn('dovun-work-rail', !isDesktop && (taskRail ? 'dovun-mobile-task-rail' : 'contents'), isDesktop && !hasAccessory && 'hidden')} data-tabbed={taskRail || undefined} data-chat={chatAccessory || undefined} data-task={Boolean(taskId) || undefined} aria-label={t('shell.workspace')} style={isDesktop ? { gridColumn: 3, gridRow: 1 } : undefined}>
-          {taskRail && <WorkRailTabs active={chatAccessory ? 'assistant' : 'task'} hasDraft={Boolean(chat.input.trim())} onSelect={tab => { setFocusOpen(false); setChatOpen(tab === 'assistant'); }} onClose={() => transitionFromDetail(() => { closeTask(); setChatOpen(false); })} />}
+        <aside ref={railRef} className={cn('dovun-work-rail', !isDesktop && (taskRail ? 'dovun-mobile-task-rail' : 'contents'), isDesktop && !hasAccessory && 'hidden')} data-sheet-snap={mobileSheet ? sheetSnap : undefined} data-tabbed={taskRail || undefined} data-chat={chatAccessory || undefined} data-task={Boolean(taskId) || undefined} aria-label={t('shell.workspace')} style={isDesktop ? { gridColumn: 3, gridRow: 1 } : undefined}>
+          {taskRail && <WorkRailTabs active={chatAccessory ? 'assistant' : 'task'} hasDraft={Boolean(chat.input.trim())} onSelect={tab => { setFocusOpen(false); setChatOpen(tab === 'assistant'); }} onClose={closeTaskRail} sheet={mobileSheet ? { snap: sheetSnap, onToggle: () => sheetMotion.moveTo(sheetSnap === 'full' ? 'half' : 'full') } : undefined} />}
           <div ref={setDetailSlot} id="work-rail-panel-task" role={taskRail ? 'tabpanel' : undefined} aria-labelledby={taskRail ? 'work-rail-tab-task' : undefined} className={cn('dovun-task-slot min-h-0 min-w-0 overflow-hidden', (isDesktop || taskRail) && taskId && !sourceView && !isAssistantPage && !focusAccessory && !chatAccessory ? '' : 'hidden')} />
           <div key="accessory" ref={setAssistantSlot} id="work-rail-panel-assistant" role={taskRail ? 'tabpanel' : undefined} aria-labelledby={taskRail ? 'work-rail-tab-assistant' : undefined} className={cn('accessory-pane dovun-chat-slot min-h-0 min-w-0 flex-1 overflow-hidden', chatAccessory ? '' : 'hidden')} />
           {focusAccessory && <div className="accessory-pane h-full min-h-0 min-w-0 overflow-hidden"><FocusPage presentation="side" onExpand={expandFocus} onShrink={shrinkFocus} onClose={() => setFocusOpen(false)} /></div>}

@@ -338,18 +338,25 @@ test('短按月视图任务打开详情且安排时间在视口内', async ({ pa
   await expectSchedule(request, created.id, sourceDay);
   const dialog = page.getByRole('dialog', { name: '任务详情', exact: true });
   await expect(dialog).toBeVisible();
-  const rect = await dialog.getByRole('button', { name: '安排时间', exact: true }).evaluate((node) => {
-    const box = node.getBoundingClientRect();
-    return { top: box.top, left: box.left, right: box.right, bottom: box.bottom, width: box.width, height: box.height };
-  });
+  const button = dialog.getByRole('button', { name: '安排时间', exact: true });
   const viewport = page.viewportSize();
   if (!viewport) throw new Error('没有视口');
-  expect(rect.width).toBeGreaterThan(0);
-  expect(rect.height).toBeGreaterThan(0);
-  expect(rect.top).toBeGreaterThanOrEqual(0);
-  expect(rect.left).toBeGreaterThanOrEqual(0);
-  expect(rect.bottom).toBeLessThanOrEqual(viewport.height);
-  expect(rect.right).toBeLessThanOrEqual(viewport.width);
+  const readPosition = () => button.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    return { x: box.x, y: box.y, width: box.width, height: box.height, entrance: node.closest('.dovun-mobile-task-rail')?.getAnimations().some(
+      (animation) => 'animationName' in animation && animation.animationName === 'task-sheet-rise' && animation.playState === 'running',
+    ) };
+  });
+  // DOM visibility alone doesn't mean the control is on screen while the sheet is still rising.
+  await expect.poll(async () => {
+    const rect = await readPosition();
+    return !rect.entrance && rect.width > 0 && rect.height > 0 && rect.x >= 0 && rect.y >= 0 &&
+      rect.x + rect.width <= viewport.width && rect.y + rect.height <= viewport.height;
+  }).toBe(true);
+  const rect = await readPosition();
+  // Tap the actual coordinates so locator auto-scrolling cannot mask a viewport regression.
+  await page.touchscreen.tap(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('月视图在长按前上滑不拖动任务', async ({ page, request }, testInfo) => {

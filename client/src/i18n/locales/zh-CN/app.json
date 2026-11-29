@@ -4,6 +4,8 @@
     "task": "任务",
     "assistant": "AI 助手",
     "close": "关闭工作侧栏",
+    "expandSheet": "展开任务详情",
+    "collapseSheet": "收回任务详情",
     "hasDraft": "有未发送草稿",
     "askAssistant": "问 AI"
   },

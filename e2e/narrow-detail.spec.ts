@@ -29,7 +29,9 @@ test('窄窗口任务侧栏可关闭返回列表，日期仍显示', async ({ pa
     await page.goto('/#/inbox');
     const { row, detail } = await openDatedTask(page, task.id);
     if (width < 1024) {
-      await expect(row).toBeHidden();
+      // 窄窗下详情是底部抽屉，先露出 3/4，背后的列表仍在。
+      await expect(page.locator('.dovun-mobile-task-rail')).toHaveAttribute('data-sheet-snap', 'half');
+      await expect(row).toBeInViewport();
       const box = await detail.boundingBox();
       expect(Math.abs((box?.width ?? 0) - width)).toBeLessThanOrEqual(1);
       await page.getByRole('button', { name: '关闭工作侧栏', exact: true }).click();

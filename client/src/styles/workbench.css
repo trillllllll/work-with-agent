@@ -262,8 +262,60 @@
 .dovun-rail-tabs > button[aria-selected='false'] { background: transparent; }
 .dovun-task-assistant-footer { display: flex; flex: none; justify-content: flex-end; padding: 14px 20px; border-top: 1px solid var(--glass-divider); }
 @media (max-width: 1023px) {
-  .dovun-work-rail.dovun-mobile-task-rail { flex: 1; margin: 0; border-radius: 0; border-inline: 0; border-bottom: 0; }
   .dovun-workspace .dovun-work-rail[data-tabbed] .dovun-task-slot:not(.hidden) { display: block; }
+
+  /* 手机任务详情：底部抽屉。静止时盒子就是可见部分（3/4 或全屏），拖动时临时铺满视口并用位移跟手，
+     位置由 task-sheet-motion.ts 写进变量。高度跟随可见视口，软键盘弹出时不压住输入。 */
+  :root .dovun-workspace .dovun-work-rail.dovun-mobile-task-rail {
+    position: absolute;
+    inset-inline: 0;
+    top: var(--task-sheet-top, 25%);
+    z-index: 30;
+    height: calc(var(--assistant-viewport-height, 100dvh) - var(--task-sheet-top, 25%));
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--glass-border-soft);
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -12px 32px -18px rgb(0 0 0 / 30%);
+    overscroll-behavior: contain;
+    transition: border-radius 200ms var(--nav-drawer-ease);
+    animation: task-sheet-rise 300ms var(--nav-drawer-ease);
+  }
+  .dovun-workspace .dovun-work-rail.dovun-mobile-task-rail[data-dragging] {
+    transform: translate3d(0, var(--task-sheet-shift, 0px), 0);
+    transition: var(--task-sheet-transition, none);
+    will-change: transform;
+  }
+  :root .dovun-workspace .dovun-work-rail.dovun-mobile-task-rail[data-sheet-snap='full']:not([data-dragging]) { border-top-color: transparent; border-radius: 0; }
+  /* 全屏时头部让开刘海；3/4 时顶边本来就在安全区以下。 */
+  .dovun-workspace .dovun-mobile-task-rail[data-sheet-snap='full']:not([data-dragging]) .dovun-sheet-grip { padding-top: env(safe-area-inset-top); height: calc(22px + env(safe-area-inset-top)); }
+  .dovun-workspace .dovun-mobile-task-rail :is(.dovun-task-slot, .dovun-chat-slot) { padding-bottom: env(safe-area-inset-bottom); }
+  .dovun-workspace .dovun-mobile-task-rail .dovun-rail-header { padding-top: 2px; touch-action: none; }
+  .dovun-workspace .dovun-mobile-task-rail [role='tabpanel'], .dovun-workspace .dovun-mobile-task-rail [data-chat-scroll] { overscroll-behavior: contain; }
+  /* 3/4 时列表还在上方可见：底部留出抽屉的高度，最后几行也能滚到抽屉上面。 */
+  .dovun-workspace .dovun-main[data-under-sheet] { padding-bottom: calc(var(--assistant-viewport-height, 100dvh) * .75); }
+}
+
+.dovun-sheet-grip { display: none; }
+@media (max-width: 1023px) {
+  .dovun-workspace .dovun-mobile-task-rail .dovun-sheet-grip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 22px;
+    border-radius: 18px 18px 0 0;
+    cursor: grab;
+    touch-action: none;
+  }
+  .dovun-workspace .dovun-mobile-task-rail .dovun-sheet-grip > span { width: 40px; height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--muted-foreground) 45%, transparent); }
+  .dovun-workspace .dovun-mobile-task-rail .dovun-sheet-grip:focus-visible { outline: none; }
+  .dovun-workspace .dovun-mobile-task-rail .dovun-sheet-grip:focus-visible > span { box-shadow: 0 0 0 3px var(--ring); }
+}
+@keyframes task-sheet-rise { from { translate: 0 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  :root .dovun-workspace .dovun-work-rail.dovun-mobile-task-rail { animation: none; transition: none; }
 }
 
 @media (pointer: coarse) {

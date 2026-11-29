@@ -4,6 +4,8 @@
     "task": "Task",
     "assistant": "AI assistant",
     "close": "Close work sidebar",
+    "expandSheet": "Expand task details",
+    "collapseSheet": "Collapse task details",
     "hasDraft": "Unsent draft",
     "askAssistant": "Ask AI"
   },
