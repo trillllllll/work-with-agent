@@ -136,11 +136,71 @@ test('手机 3/4 抽屉下拉关闭；在背后列表点别的任务换成那条
   await expect(sheet(page)).toHaveAttribute('data-sheet-snap', 'half');
 
   const header = page.locator('.dovun-mobile-task-rail .dovun-rail-header');
-  const box = (await header.boundingBox())!;
   const height = await viewportHeight(page);
+  // 入场/切换动画可能还在走：等抽屉落定在 3/4 再量手柄坐标，否则拖拽起点会落在移动中的页签栏外。
+  await expect.poll(async () => Math.abs(await sheetTop(page) - Math.round(height * 0.25))).toBeLessThanOrEqual(1);
+  const box = (await header.boundingBox())!;
   await touchDrag(page, { x: box.x + box.width - 30, y: box.y + box.height / 2 }, height - 20);
   await expect(detail).toBeHidden();
   expect(await mainScroll(page)).toBe(scrolled);
+});
+
+test('抽屉正在收起时点背后的任务，新任务保持打开不被旧关闭关掉', async ({ page, request, isMobile }) => {
+  test.skip(!isMobile, '底部抽屉只在手机视口');
+  const ids = await seed(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { detail } = await openFromList(page, ids);
+  const header = page.locator('.dovun-mobile-task-rail .dovun-rail-header');
+  const height = await viewportHeight(page);
+  const halfTop = Math.round(height * 0.25);
+  // 等入场动画结束、抽屉落定在 3/4，再量坐标；否则抓不到抽屉。
+  await expect.poll(async () => Math.abs(await sheetTop(page) - halfTop)).toBeLessThanOrEqual(1);
+  const box = (await header.boundingBox())!;
+  const candidates = ids.slice(0, 6).map((id, index) => ({ id, title: `抽屉任务 ${String(index + 1).padStart(2, '0')}` }));
+
+  // 下拉 A 松手，收起进行中抽屉顶边下移，背后的行逐一露出：
+  // 用 elementFromPoint 抓住第一颗真正露出的行按钮，立刻用真实触摸点按（模拟用户快速连点）。
+  await touchDrag(page, { x: box.x + box.width - 30, y: box.y + box.height / 2 }, height - 20, { steps: 5 });
+  let tapped: { id: string; title: string; x: number; y: number } | null = null;
+  const deadline = Date.now() + 400;
+  while (Date.now() < deadline) {
+    const hit = await page.evaluate((rows) => {
+      for (const row of rows) {
+        const button = document.querySelector<HTMLElement>(`[data-testid="task-row-${row.id}"] button[aria-label="${row.title}"]`);
+        if (!button) continue;
+        const rect = button.getBoundingClientRect();
+        if (!rect.width) continue;
+        const x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2);
+        const at = document.elementFromPoint(x, y);
+        if (at && button.contains(at)) return { id: row.id, title: row.title, x, y };
+      }
+      return null;
+    }, candidates);
+    if (hit) { tapped = hit; break; }
+    await page.waitForTimeout(15);
+  }
+  if (!tapped) throw new Error('收起过程中没有行按钮露出，无法点按 B');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tapped.x, y: tapped.y }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+
+  // B 打开，并且跨过旧收起动画的结束定时器（≤340ms）和 120ms 回弹定时器后仍然开着。
+  await expect(detail.getByLabel('任务标题', { exact: true })).toHaveValue(tapped.title);
+  await page.waitForTimeout(600);
+  await expect(detail.getByLabel('任务标题', { exact: true })).toHaveValue(tapped.title);
+  await expect(sheet(page)).toHaveAttribute('data-sheet-snap', 'half');
+  await expect.poll(async () => Math.abs(await sheetTop(page) - halfTop)).toBeLessThanOrEqual(1);
+
+  // 对照：正常下拉关闭后抽屉消失，重开仍正常。
+  const headerBox = (await header.boundingBox())!;
+  await touchDrag(page, { x: headerBox.x + headerBox.width - 30, y: headerBox.y + headerBox.height / 2 }, height - 20);
+  await expect(detail).toBeHidden();
+  await expect(sheet(page)).toHaveCount(0);
+  await page.getByTestId(`task-row-${tapped.id}`).getByRole('button', { name: tapped.title, exact: true }).click();
+  await expect(detail.getByLabel('任务标题', { exact: true })).toHaveValue(tapped.title);
+  await page.waitForTimeout(400);
+  await expect(detail.getByLabel('任务标题', { exact: true })).toHaveValue(tapped.title);
 });
 
 test('上拉吸附还在动时，第二根手指立刻往下拉，抽屉跟这根手指走', async ({ page, request, isMobile }) => {
