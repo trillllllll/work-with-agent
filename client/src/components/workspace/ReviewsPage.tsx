@@ -155,7 +155,6 @@ export function ReviewsPage({ topics }: { topics: Topic[] }) {
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold">{t('reviews.title')}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{t('reviews.description')}</p>
         </div>
         <Button type="button" className="shrink-0" aria-label={t('reviews.new')} onClick={() => openCreate()}>
           <Plus aria-hidden="true" />

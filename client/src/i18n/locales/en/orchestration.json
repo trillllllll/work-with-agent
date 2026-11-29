@@ -134,12 +134,14 @@
     "checksPassed": "Comparison passed",
     "decision": "{{decision}}: {{comment}}",
     "providerUnavailable": "No usable {{provider}} on computer \"{{name}}\"",
-    "parallelOver": " (over the concurrency limit of {{max}})"
+    "parallelOver": " (over the concurrency limit of {{max}})",
+    "moreActions": "More actions",
+    "cancelRound": "Cancel this round"
   },
   "worktrees": {
     "aria": "Worktree management",
     "title": "Worktree management",
-    "intro": "This lists the worktrees each computer created for orchestration. That computer lists and deletes them on its own machine; the server only sees what it reports. A confirmation card appears before anything is deleted. Worktrees with uncommitted changes, or ones an orchestration is still using, are not deleted.",
+    "intro": "A confirmation card appears before anything is deleted. Worktrees with uncommitted changes, or ones an orchestration is still using, are not deleted.",
     "loading": "Loading…",
     "empty": "No computer yet. Add one in Settings → Controller & computers.",
     "nodeSection": "Computer {{name}}",

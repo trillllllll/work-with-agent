@@ -136,7 +136,7 @@ export function AiHistoryDialog({ taskId, open, onOpenChange }: { taskId: string
     <DialogContent surface="glass" data-testid="ai-history-dialog" className="max-h-[85dvh] max-w-[min(48rem,calc(100%-2rem))] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{t('history.title')}</DialogTitle>
-        <DialogDescription>{t('history.description')}</DialogDescription>
+        <DialogDescription className="sr-only">{t('history.description')}</DialogDescription>
       </DialogHeader>
       {history.isLoading && <p className="text-sm text-muted-foreground">{t('history.loading')}</p>}
       {history.isError && <p role="alert" className="text-sm text-destructive">{t('history.loadError')}</p>}

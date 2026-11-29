@@ -1,4 +1,4 @@
-import { assistantHeaderAction } from './assistant-toolbar.js';
+import { assistantHeaderAction, assistantMenuItem } from './assistant-toolbar.js';
 import { test, expect, type Page } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 const api = process.env.E2E_API_URL ?? 'http://127.0.0.1:3015';
@@ -59,9 +59,9 @@ test('study assistant keeps its own session and writes learning maps through app
   // 会话历史按身份隔离：列表请求带上 identityId=study，且能看到本会话。
   if (isMobile) await open(page);
   const historyRequest = page.waitForRequest((request) => request.url().includes('/api/conversations?identityId=study'));
-  await panel(page).getByRole('button', { name: '历史对话', exact: true }).click();
+  await (await assistantMenuItem(page, '历史对话')).click();
   expect((await historyRequest).url()).toContain('identityId=study');
-  await expect(panel(page).getByText('学习地图验收', { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '历史对话', exact: true }).getByText('学习地图验收', { exact: false }).first()).toBeVisible();
   await page.keyboard.press('Escape');
 
   // 切回工作助手后标题恢复，且开始新会话。

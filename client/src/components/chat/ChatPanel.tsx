@@ -16,7 +16,7 @@ import { intlLocale } from '../../i18n/index.js';
 import { cn } from '@/lib/utils.js';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
-import { ChatHistory, ChatReferencePicker } from './ChatPickers.js';
+import { ChatHistoryList, ChatReferencePicker } from './ChatPickers.js';
 import { Button } from '@/components/ui/button.js';
 import { MessageList } from './MessageList.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -59,6 +59,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
   const [usageOpen, setUsageOpen] = useState(false);
   const [inputToolsOpen, setInputToolsOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const toolsTrigger = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
@@ -77,8 +78,9 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
   }, []);
   const studyMoreTrigger = useRef<HTMLButtonElement>(null);
   const usageTrigger = useRef<HTMLButtonElement>(null);
+  const moreTrigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const closeDetails = () => { setUsageOpen(false); setInputToolsOpen(false); setBriefingOpen(false); };
+    const closeDetails = () => { setUsageOpen(false); setInputToolsOpen(false); setBriefingOpen(false); setHistoryOpen(false); };
     window.addEventListener('hashchange', closeDetails);
     return () => window.removeEventListener('hashchange', closeDetails);
   }, []);
@@ -142,11 +144,12 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
         shrink: presentation === 'expanded' && onShrink && !onReturnToLearning ? { onClick: onShrink, label: t('chatPanel.shrink') } : undefined,
         extra: mobile && onOpenNavigation ? <NavIconButton label={t('app:shell.mainNav')} icon={<PanelLeft />} onClick={onOpenNavigation} /> : undefined,
       }} actions={<>
-        <ChatHistory busy={chat.switchingBlocked || action.busy} currentId={chat.conversationId} identityId={identityId} onSelect={chat.selectConversation} />
         <Button variant="ghost" size="icon-sm" disabled={chat.switchingBlocked} onClick={startNew} aria-label={t('chatPanel.newConversation')} title={t('chatPanel.newConversation')}><SquarePen /></Button>
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button data-testid="assistant-more-actions" variant="ghost" size="icon-sm" aria-label={t('chatPanel.moreActions')} title={t('chatPanel.moreActions')}><Ellipsis /></Button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Button ref={moreTrigger} data-testid="assistant-more-actions" variant="ghost" size="icon-sm" aria-label={t('chatPanel.moreActions')} title={t('chatPanel.moreActions')}><Ellipsis /></Button></DropdownMenuTrigger>
           <DropdownMenuContent data-assistant-floating align="end" className="w-64 max-w-[calc(100vw-2rem)]">
+            <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>{t('chatPickers.history')}</DropdownMenuItem>
+            <DropdownMenuSeparator />
             {onSwitchIdentity && <DropdownMenuGroup>
               <DropdownMenuLabel>{t('chatPanel.switchIdentity')}</DropdownMenuLabel>
               <DropdownMenuItem disabled={chat.switchingBlocked || identityId === 'work'} onSelect={() => onSwitchIdentity('work')}>{t('chatPanel.identityWork')}</DropdownMenuItem>
@@ -203,6 +206,10 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
           <h4 className="text-xs font-semibold text-muted-foreground">{t('chatPanel.generationGroup')}</h4>
           <div className="flex min-w-0 flex-wrap items-center gap-2"><ChatModelPicker settings={settings.data} disabled={busy} /><WebSearchToggle enabled={chat.webSearchEnabled} busy={busy} onToggle={chat.setWebSearch} /></div>
         </section>
+      </Modal>}
+      {historyOpen && <Modal title={t('chatPickers.history')} onClose={() => setHistoryOpen(false)} onCloseAutoFocus={event => { event.preventDefault(); moreTrigger.current?.focus(); }} data-assistant-floating className="assistant-tools-sheet">
+        <PanelHeader as="div" className="gap-2" nav={{ close: { onClick: () => setHistoryOpen(false), label: t('chatPanel.closeDetails') } }}><h3 className="text-sm font-semibold">{t('chatPickers.history')}</h3></PanelHeader>
+        <ChatHistoryList busy={chat.switchingBlocked || action.busy} currentId={chat.conversationId} identityId={identityId} onSelect={(id) => { chat.selectConversation(id); setHistoryOpen(false); }} />
       </Modal>}
       {usageOpen && <Modal title={t('usage.title')} onClose={() => setUsageOpen(false)} onCloseAutoFocus={event => { event.preventDefault(); if (usageTrigger.current?.getClientRects().length) usageTrigger.current.focus(); }} data-assistant-floating className="assistant-usage-dialog"><header className="mb-3 flex"><CloseIconButton label={t('chatPanel.closeDetails')} onClick={() => setUsageOpen(false)} /></header><ContextUsageDetails stats={chat.contextStats} preview={chat.contextPreview} busy={busy} onNavigate={() => setUsageOpen(false)} /></Modal>}
 
