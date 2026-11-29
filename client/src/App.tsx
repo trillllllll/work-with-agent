@@ -604,7 +604,13 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   const taskRail = Boolean(taskId) && !workspaceView && !isAssistantPage && !sourceView && !focusAccessory;
   const chatPanel = <ChatPanel chat={chat} identityId={assistantIdentity} onSwitchIdentity={switchAssistantIdentity} presentation={isAssistantPage ? assistantOrigin ? 'expanded' : 'direct' : 'side'} onExpand={expandAssistant} onShrink={shrinkAssistant} mobile={!isDesktop} showClose={!taskRail} onReturnToLearning={page === 'learning' ? () => setChatOpen(false) : assistantOrigin?.route === 'learning' ? shrinkAssistant : undefined} onClose={() => setChatOpen(false)} onOpenNavigation={openNavigation} />;
   const focusPageVisible = isFocusPage && (isDesktop || !showChat);
-  const closeTask = () => { setDetailDirty(false); setTaskId(''); };
+  // 关闭动作要过未保存校验（prepareLeave），是异步的；等待期间抽屉可能已经切到别的任务。
+  // 一次关闭只对发起它的那个任务生效，不能把后来打开的任务一起关掉。
+  const closeTaskSession = (initiated: string) => () => {
+    if (taskIdRef.current && taskIdRef.current !== initiated) return;
+    setDetailDirty(false);
+    setTaskId('');
+  };
   const taskIdRef = useRef(taskId);
   taskIdRef.current = taskId;
   useMobileNavigationGesture(!isDesktop, {
@@ -624,7 +630,7 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   });
   useEffect(() => {
     if (!taskIdRef.current) return;
-    detailRef.current?.requestTransition(closeTask);
+    detailRef.current?.requestTransition(closeTaskSession(taskIdRef.current));
   }, [page]);
   // 右下角“未同步”列表打开任务。
   const openUnsynced = useRef((id: string) => {});
@@ -645,23 +651,40 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   const [sheetMotion] = useState(() => new TaskSheetMotion());
   const [sheetSnap, setSheetSnap] = useState<TaskSheetSnap>('half');
   const railRef = useRef<HTMLElement>(null);
-  const closeTaskRail = () => transitionFromDetail(() => { closeTask(); setChatOpen(false); });
+  const mobileSheetRef = useRef(false);
+  mobileSheetRef.current = mobileSheet;
+  // 下拉关闭的归属在手势开始时记录：松手后的收起动画和未保存校验都比点击慢，
+  // 到 onRequestClose 时当前任务可能已经换人。
+  const sheetDragTaskRef = useRef('');
+  const closeTaskRail = () => transitionFromDetail(() => {
+    closeTaskSession(taskIdRef.current)();
+    setChatOpen(false);
+  });
   sheetMotion.onSnap = setSheetSnap;
-  sheetMotion.onRequestClose = closeTaskRail;
+  sheetMotion.onDragStart = () => { sheetDragTaskRef.current = taskIdRef.current; };
+  sheetMotion.onRequestClose = () => transitionFromDetail(() => {
+    closeTaskSession(sheetDragTaskRef.current || taskIdRef.current)();
+    setChatOpen(false);
+  });
   useLayoutEffect(() => {
     if (!mobileSheet) return;
+    // 每次抽屉会话开始（打开或切换任务）都重置手势归属；上一次手势的关闭
+    // 已经带着当时的任务 id，切走后即使异步完成也只会被关守拦下。
+    sheetDragTaskRef.current = '';
     // 关闭后焦点回到打开详情的那一行。
     const opener = document.activeElement instanceof HTMLElement && !railRef.current?.contains(document.activeElement) ? document.activeElement : null;
     sheetMotion.attach(railRef.current);
     setSheetSnap('half');
     return () => {
+      // 切到另一个任务时同样走这里：取消上一个抽屉仍在进行的收起，把抽屉恢复到可视档位。
       sheetMotion.attach(null);
       setSheetSnap('half');
+      if (mobileSheetRef.current) return;
       const active = document.activeElement;
       if (opener?.isConnected && (!active || active === document.body)) opener.focus({ preventScroll: true });
     };
-  }, [mobileSheet, sheetMotion]);
-  const detailPane = taskId ? <TaskDetailPane key={taskId} ref={detailRef} id={taskId} fallback={tasks.find((task) => task.id === taskId)} tags={tags} topics={topics} readonly={archived} showClose={!taskRail} presentation={isDesktop || taskRail ? 'panel' : showChat ? 'retained' : 'modal'} panelSlot={detailSlot} onSave={patchTask} onClose={closeTask} onDirtyChange={setDetailDirty} onToggleTask={toggleTask} onCreateTask={createTask} onOpenTask={openTask} menu={detailMenu} /> : null;
+  }, [mobileSheet, taskId, sheetMotion]);
+  const detailPane = taskId ? <TaskDetailPane key={taskId} ref={detailRef} id={taskId} fallback={tasks.find((task) => task.id === taskId)} tags={tags} topics={topics} readonly={archived} showClose={!taskRail} presentation={isDesktop || taskRail ? 'panel' : showChat ? 'retained' : 'modal'} panelSlot={detailSlot} onSave={patchTask} onClose={closeTaskSession(taskId)} onDirtyChange={setDetailDirty} onToggleTask={toggleTask} onCreateTask={createTask} onOpenTask={openTask} menu={detailMenu} /> : null;
   const hasAccessory = !isAssistantPage && (showChat || focusSide || taskRail);
 
   return <FocusProvider>

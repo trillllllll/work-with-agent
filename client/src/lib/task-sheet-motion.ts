@@ -61,6 +61,9 @@ function viewportHeight() {
 export class TaskSheetMotion {
   /** Snap changes after a release, a grip tap or a reset. */
   onSnap: (snap: TaskSheetSnap) => void = () => {};
+  /** A drag took over the sheet from its resting position. The owner records which
+   *  drawer session the gesture belongs to, so its close never outlives that session. */
+  onDragStart: () => void = () => {};
   /** A drag-down asked to close. The owner runs its normal close path (unsaved-edit guard included). */
   onRequestClose: () => void = () => {};
   private sheet: HTMLElement | null = null;
@@ -205,6 +208,7 @@ export class TaskSheetMotion {
         // Grab the sheet where it is drawn right now, even mid-settle or mid-entrance, and follow this finger from there.
         gesture.from = this.heading;
         gesture.top = this.takeOver();
+        this.onDragStart();
       }
       const top = taskSheetDragTop(gesture.top + event.clientY - gesture.y, gesture.height);
       tracker.push(event.timeStamp, top);
