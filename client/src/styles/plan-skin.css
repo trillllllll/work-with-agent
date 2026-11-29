@@ -558,7 +558,7 @@
   :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) {
     display: grid;
     grid-template-columns: minmax(205px, 218px) minmax(0, 1fr);
-    grid-template-areas: "date controls" "date calendar" "date footer";
+    grid-template-areas: "date controls" "date calendar";
     gap: 13px 24px;
   }
 
@@ -569,10 +569,6 @@
   /* Named areas only exist when the wide page grid is active. */
   :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) .plan-layout {
     grid-area: calendar;
-  }
-
-  :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) .plan-footer {
-    grid-area: footer;
   }
 
   :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) .plan-date-cluster {
@@ -648,9 +644,5 @@
 
   :root:not(.dark) .plan-toolbar-row [data-size='sm'] {
     padding-inline: 7px;
-  }
-
-  :root:not(.dark) .plan-footer {
-    padding-inline: 53px;
   }
 }

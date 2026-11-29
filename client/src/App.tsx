@@ -566,7 +566,7 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   const reorderSiblings = (moved: Task[], parentId: string | null) => reorder(completeReorder(sortTasks(tasks), moved, parentId), parentId);
   const detailMenu: TaskDetailMenu = { ...rowMenu, onReorder: siblings && !archived ? reorderSiblings : undefined, group: siblings?.group ?? [], index: siblings?.index ?? 0 };
   const planVisible = page === 'plan' && !workspaceView && !isAssistantPage && !sourceView;
-  const planProps = { onCreate: createTask, topics, tags, onOpen: openTask, onToggle: toggleTask, onSave: patchTask, onDelete: (task: Task) => run(deleteTask(task)), busy: actions.pending, visible: planVisible };
+  const planProps = { onCreate: createTask, topics, tags, onOpen: openTask, onToggle: toggleTask, onSave: patchTask, onDelete: (task: Task) => run(deleteTask(task)), busy: actions.pending, visible: planVisible, detailOpen: Boolean(taskId) };
 
   const title = page === 'board' ? detail?.name ?? t('shell.selectList') : navigationItems.find((item) => item.view === page)?.label ?? t('shell.workspace');
   const updateFilter = (patch: Partial<TaskFilters>) => setFilters((current) => ({ ...current, ...patch }));

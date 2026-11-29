@@ -51,7 +51,6 @@ export function PlanSection({ data, range, nav, onRetry }: { data: StatsPlanSect
         plannedDuration: durationText(data.plannedMinutesTotal.value, t),
         focusDuration: durationText(data.focusMinutesTotal.value, t),
       })}
-      link={{ label: t('plan.link'), onClick: () => nav.go('#/plan') }}
     >
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="min-w-0 space-y-4">

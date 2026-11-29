@@ -29,7 +29,7 @@ export function AssistantUsageSection({ data, range, onRetry }: { data: StatsAss
   }));
 
   return (
-    <SectionFrame id="assistant" title={t('aiUsage.title')} summary={t('aiUsage.summary', { count: data.totals.runs.value, tokens: formatTokens(data.totals.inputTokens.value + data.totals.outputTokens.value) })}>
+    <SectionFrame id="assistant" title={t('aiUsage.title')}>
       <div className="grid min-w-0 gap-4 lg:grid-cols-3">
         <Panel className="space-y-3">
           <h3 className="text-sm font-medium">{t('aiUsage.requests')}</h3>

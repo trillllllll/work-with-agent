@@ -1,6 +1,5 @@
 {
   "title": "Stats",
-  "description": "Completed tasks, focus, planning, and AI usage, totaled by local day.",
   "computedIn": "Calculated in {{tz}} · updated {{time}}",
   "computedZone": "Calculated in {{tz}}",
   "loading": "Loading stats",
@@ -67,7 +66,6 @@
   "tasks": {
     "title": "Tasks",
     "summary": "{{completed}} completed · {{created}} added · {{overdue}} overdue",
-    "link": "Search",
     "trend": "Completion trend",
     "legendDone": "Completed",
     "legendCreated": "Added",
@@ -89,7 +87,6 @@
   "focus": {
     "title": "Focus",
     "summary": "{{duration}} · {{sessions}} sessions · {{average}} per day",
-    "link": "Focus page",
     "daily": "Time per day",
     "chartLabel": "Focus time per day, {{duration}} in total",
     "sessionsLabel": "Sessions",
@@ -103,7 +100,6 @@
   "plan": {
     "title": "Plan",
     "summary": "{{planned}} planned · {{percent}} on time · {{plannedDuration}} planned / {{focusDuration}} focus",
-    "link": "Plan page",
     "stacked": "On time, late, and missed",
     "onTime": "On time",
     "late": "Late",
@@ -172,7 +168,6 @@
   },
   "aiUsage": {
     "title": "AI assistant usage",
-    "summary": "{{count}} requests · {{tokens}} tokens",
     "requests": "Requests",
     "input": "Input tokens",
     "output": "Output tokens",

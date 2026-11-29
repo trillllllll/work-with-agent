@@ -32,12 +32,11 @@ async function scrollTo(page: Page, hour: number) {
   // PLAN_HOUR_HEIGHT in client/src/lib/plan-time-bands.ts is 96px.
   await page.getByTestId('timeline-scroll').evaluate((node, value) => { node.scrollTop = value * 96; }, hour);
 }
-/** "显示已完成" lives in the display-settings popover; close it again so it does not cover the grid. */
+/** "显示已完成" lives in the「更多」menu; selecting it closes the menu so it does not cover the grid. */
 async function showCompleted(page: Page, on: boolean) {
-  await page.getByRole('button', { name: '显示设置' }).click();
-  const toggle = page.getByLabel('显示已完成', { exact: true });
-  if (on) await toggle.check(); else await toggle.uncheck();
-  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '更多规划操作', exact: true }).click();
+  const toggle = page.getByRole('menuitemcheckbox', { name: '显示已完成', exact: true });
+  if ((await toggle.getAttribute('aria-checked') === 'true') !== on) await toggle.click(); else await page.keyboard.press('Escape');
   await expect(toggle).toHaveCount(0);
 }
 async function openDay(page: Page) {
