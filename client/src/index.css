@@ -2020,6 +2020,54 @@ textarea.task-title.line-through {
 .review-overview strong { color: var(--batch-text); font-weight: 500; }
 [data-state="executed"].task-batch-card { border-color: color-mix(in srgb, var(--batch-success-text) 25%, var(--batch-border)); }
 [data-state="executed"] .review-symbol { color: var(--batch-success-text); background: var(--batch-success-bg); }
+
+/* Review diff: one row per object, changed fields below it, new children nested under their real parent. Status uses a text tag and icon, not a side rail. */
+.review-counts { margin: 8px 0 0; color: var(--batch-muted); font-size: 12px; line-height: 18px; }
+.review-diff-block { margin-top: 12px; min-width: 0; }
+.review-changes, .review-change-children { margin: 0; padding: 0; list-style: none; }
+.review-changes { border-top: 1px solid var(--glass-divider, var(--batch-border)); }
+.review-change { position: relative; min-width: 0; padding: 10px 0; border-bottom: 1px solid var(--glass-divider, var(--batch-border)); }
+.review-change-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.review-change-title { min-width: 0; color: var(--batch-text); font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.review-change[data-op="delete"] > .review-change-head .review-change-title { color: var(--batch-muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--batch-error-text) 70%, transparent); }
+.review-change-meta { margin: 6px 0 0; color: var(--batch-muted); font-size: 12px; line-height: 18px; }
+.review-op { display: inline-flex; flex: none; align-items: center; gap: 3px; padding: 0 7px 0 5px; border: 1px solid; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; transform: translateY(-1px); }
+.review-op[data-op="create"] { color: var(--batch-success-text); background: var(--batch-success-bg); border-color: color-mix(in srgb, var(--batch-success-text) 30%, transparent); }
+.review-op[data-op="update"] { color: var(--batch-primary); background: color-mix(in srgb, var(--batch-primary) 9%, var(--batch-bg)); border-color: color-mix(in srgb, var(--batch-primary) 30%, transparent); }
+.review-op[data-op="delete"], .review-op[data-op="retire"] { color: var(--batch-error-text); background: var(--batch-error-bg); border-color: color-mix(in srgb, var(--batch-error-text) 30%, transparent); }
+.review-op[data-op="restore"], .review-op[data-op="archive"] { color: var(--batch-muted); background: var(--batch-panel); border-color: var(--batch-border); border-style: dashed; }
+[data-tone="not"] .review-op, [data-tone="not"] .review-change-title { opacity: 0.72; }
+.review-change-children { margin: 6px 0 0 4px; padding-left: 14px; }
+.review-change-children > .review-change { border-bottom: 0; }
+.review-change-children > .review-change + .review-change { border-top: 1px dashed var(--glass-divider, var(--batch-border)); }
+.review-fields { display: grid; gap: 4px; margin-top: 6px; min-width: 0; }
+.review-diff-block .review-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 10px; margin: 0; min-width: 0; }
+.review-diff-block .review-field-label { color: var(--batch-muted); font-size: 12px; font-weight: 400; line-height: 18px; }
+.review-field-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; color: var(--batch-text); font-size: 13px; line-height: 20px; }
+.review-arrow { flex: none; color: var(--batch-muted); }
+.review-value { min-width: 0; overflow-wrap: anywhere; }
+.review-value[data-side="before"] { color: var(--batch-muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--batch-error-text) 60%, transparent); }
+.review-value[data-side="after"] { font-weight: 600; background: linear-gradient(transparent 62%, color-mix(in srgb, var(--batch-primary) 15%, transparent) 62%); }
+.review-value[data-kind="unset"], .review-value[data-kind="cleared"] { font-style: italic; font-weight: 450; color: var(--batch-muted); background: none; }
+.review-value[data-kind="cleared"][data-side="after"] { text-decoration: underline dotted; text-underline-offset: 3px; }
+.review-long { display: grid; gap: 4px; width: 100%; min-width: 0; justify-items: start; }
+.review-long-line { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; align-items: baseline; width: 100%; }
+.review-long-tag { padding: 0 4px; border: 1px solid var(--batch-border); border-radius: 4px; color: var(--batch-muted); font-size: 11px; line-height: 16px; }
+.review-long-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.review-long-text[data-side="before"] { color: var(--batch-muted); }
+.review-long-text mark { background: none; color: inherit; }
+.review-long-text[data-side="before"] mark { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--batch-error-text) 75%, transparent); text-decoration-thickness: 1.5px; }
+.review-long-text[data-side="after"] mark { font-weight: 650; background: linear-gradient(transparent 58%, color-mix(in srgb, var(--batch-primary) 20%, transparent) 58%); }
+.review-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.review-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0 2px; }
+.review-more-hint { min-width: 0; color: var(--batch-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.task-batch-card button.review-link { display: inline-flex; align-items: center; gap: 3px; width: auto; min-height: 32px; padding: 0; color: var(--batch-primary); font-size: 12px; font-weight: 550; line-height: 18px; }
+.review-note { margin: 10px 0 0; color: var(--batch-muted); font-size: 12px; line-height: 18px; }
+@container task-batch (min-width: 480px) {
+  .review-diff-block .review-field { grid-template-columns: 6.5em minmax(0, 1fr); align-items: baseline; }
+  .review-diff-block .review-field-label { font-size: 13px; line-height: 20px; }
+  .review-change-children { margin-left: 8px; }
+}
 @media (max-width: 640px) { .assistant-header { gap: 3px; padding-inline: 10px; } .assistant-composer { padding-inline: 10px; } }
 
 @media (prefers-reduced-motion: reduce) {

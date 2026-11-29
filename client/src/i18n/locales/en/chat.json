@@ -388,6 +388,94 @@
     }
   },
   "review": {
+    "op": {
+      "will": {
+        "create": "Will create",
+        "update": "Will change",
+        "delete": "Will delete",
+        "restore": "Will restore",
+        "archive": "Will archive",
+        "retire": "Will retire"
+      },
+      "done": {
+        "create": "Created",
+        "update": "Changed",
+        "delete": "Deleted",
+        "restore": "Restored",
+        "archive": "Archived",
+        "retire": "Retired"
+      },
+      "not": {
+        "create": "Not created",
+        "update": "Not changed",
+        "delete": "Not deleted",
+        "restore": "Not restored",
+        "archive": "Not archived",
+        "retire": "Not retired"
+      },
+      "plain": {
+        "create": "Create",
+        "update": "Change",
+        "delete": "Delete",
+        "restore": "Restore",
+        "archive": "Archive",
+        "retire": "Retire"
+      }
+    },
+    "count": {
+      "create_one": "{{count}} new",
+      "create_other": "{{count}} new",
+      "update_one": "{{count}} changed",
+      "update_other": "{{count}} changed",
+      "delete_one": "{{count}} deleted",
+      "delete_other": "{{count}} deleted",
+      "other_one": "{{count}} other",
+      "other_other": "{{count}} other",
+      "fields_one": "{{count}} field changed",
+      "fields_other": "{{count}} fields changed"
+    },
+    "diff": {
+      "listLabel": "Changes",
+      "unset": "Not set",
+      "cleared": "Cleared",
+      "empty": "Empty",
+      "topLevel": "Top level",
+      "inbox": "Inbox",
+      "rootFolder": "Root folder",
+      "existingTask": "Existing task",
+      "existingList": "Existing list",
+      "existingFolder": "Existing folder",
+      "createdRef": "{{title}} (new)",
+      "wasTag": "Was",
+      "nowTag": "Now",
+      "srBefore": "Was: ",
+      "srAfter": ", now: ",
+      "srSet": "Set to: ",
+      "expandText": "Show full text",
+      "collapseText": "Show less",
+      "childrenCreated": {
+        "will_one": "Will create {{count}} subtask below",
+        "will_other": "Will create {{count}} subtasks below",
+        "done_one": "Created {{count}} subtask below",
+        "done_other": "Created {{count}} subtasks below",
+        "not_one": "{{count}} subtask below not created",
+        "not_other": "{{count}} subtasks below not created",
+        "plain_one": "{{count}} new subtask below",
+        "plain_other": "{{count}} new subtasks below"
+      },
+      "children_one": "{{count}} subtask",
+      "children_other": "{{count}} subtasks",
+      "restHead_one": "{{count}} more: ",
+      "restHead_other": "{{count}} more: ",
+      "restItem": "{{verb}} “{{title}}”",
+      "restFields": "{{verb}} “{{title}}” ({{fields}})",
+      "joiner": ", ",
+      "separator": "; ",
+      "expandRest_one": "Show {{count}} more",
+      "expandRest_other": "Show {{count}} more",
+      "collapseRest_one": "Hide {{count}} more",
+      "collapseRest_other": "Hide {{count}} more"
+    },
     "collapseDiff": "Hide diff",
     "expandDiff": "Show full diff",
     "untitled": "Untitled",

@@ -54,20 +54,29 @@ async function contentWidth(card: Locator) {
   });
 }
 
-async function expectColumns(card: Locator) {
-  await expandChanges(card);
-  await expect.poll(async () => card.evaluate((el) => {
-    const before = el.querySelector('[data-testid="batch-before"]')?.getBoundingClientRect();
-    const after = el.querySelector('[data-testid="batch-after"]')?.getBoundingClientRect();
-    if (!before || !after || before.height < 8 || after.height < 8) return 'pending';
-    const style = getComputedStyle(el);
-    const inner = el.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
-    if (inner >= 480) {
-      const sideBySide = after.x > before.x + 40 && Math.abs(after.y - before.y) < 8;
-      return sideBySide ? 'ok' : `wide ${Math.round(inner)} ${Math.round(before.x)},${Math.round(before.y)} ${Math.round(after.x)},${Math.round(after.y)}`;
-    }
-    const stacked = after.y > before.y + 16 && Math.abs(after.x - before.x) < 8;
-    return stacked ? 'ok' : `narrow ${Math.round(inner)} ${Math.round(before.x)},${Math.round(before.y)} ${Math.round(after.x)},${Math.round(after.y)}`;
+/** Task-organised diff: the new parent is listed once and both existing tasks sit in its children list. */
+async function expectNested(card: Locator, parentTitle = oldTitle) {
+  const root = card.getByTestId('review-changes').locator(':scope > li.review-change[data-op="create"]');
+  await expect(root).toHaveCount(1);
+  await expect(root.locator(':scope > .review-change-head .review-change-title')).toHaveText(parentTitle);
+  const children = root.locator(':scope > .review-change-children > li.review-change');
+  await expect(children).toHaveCount(2);
+  await expect(children.filter({ hasText: '执行修改' })).toHaveAttribute('data-op', 'update');
+  await expect(children.filter({ hasText: checkTitle })).toHaveAttribute('data-op', 'update');
+  await expect(card.getByTestId('review-changes').locator('.review-change-title', { hasText: checkTitle })).toHaveCount(1);
+}
+
+/** Field label above values on narrow cards, beside them from 480px of card content width. */
+async function expectFieldColumns(card: Locator) {
+  await expect.poll(async () => card.locator('[data-testid="review-changes"] .review-field').first().evaluate((el) => {
+    const host = el.closest('.task-batch-card');
+    const label = el.querySelector('.review-field-label')?.getBoundingClientRect();
+    const values = el.querySelector('.review-field-values')?.getBoundingClientRect();
+    if (!host || !label || !values || label.height < 8 || values.height < 8) return 'pending';
+    const style = getComputedStyle(host);
+    const inner = host.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    if (inner >= 480) return values.x > label.x + 40 && Math.abs(values.y - label.y) < 8 ? 'ok' : `wide ${Math.round(inner)}`;
+    return values.y > label.y + 8 && Math.abs(values.x - label.x) < 8 ? 'ok' : `narrow ${Math.round(inner)}`;
   })).toBe('ok');
 }
 
@@ -91,9 +100,11 @@ test('聊天里一次确认整组任务修改，刷新后仍是同一张已完�
   await expect(card).toHaveCount(1);
   await expect(card).toHaveAttribute('data-state', 'pending');
   await expandChanges(card);
-  await expect(card.getByTestId('batch-before')).toContainText('按大威的意见，修改k8s入门文档');
-  await expect(card.getByTestId('batch-after')).toContainText('执行修改');
-  await expect(card.getByTestId('batch-after')).toContainText('核对，第9节，我们怎么使用k8s');
+  await expectNested(card);
+  const renamed = card.getByTestId('review-changes').locator('.review-change-children > li.review-change', { hasText: '执行修改' }).locator(':scope > .review-fields [data-field="title"]');
+  await expect(renamed.locator('[data-side="before"]')).toHaveText(oldTitle);
+  await expect(renamed.locator('[data-side="after"]')).toHaveText('执行修改');
+  await expect(card.getByRole('status')).toContainText('等待确认');
   await expect(card.getByRole('button', { name: '确认修改', exact: true })).toBeEnabled();
   await expect(card.getByText('propose_task_changes')).toHaveCount(0);
 
@@ -225,7 +236,7 @@ test('键盘确认修改并显示焦点轮廓', async ({ page, request }) => {
   await expect(card).toHaveAttribute('data-state', 'executed');
 });
 
-test('窄屏和宽屏都不横向溢出，列数跟随卡片内容宽度', async ({ page, request }) => {
+test('窄屏和宽屏都不横向溢出，字段列随卡片内容宽度', async ({ page, request }) => {
   await seed(request);
   await page.goto('/#/search');
   await ask(page, '整组确认k8s文档：请提出整组修改');
@@ -238,7 +249,8 @@ test('窄屏和宽屏都不横向溢出，列数跟随卡片内容宽度', async
     await expect(card).toBeVisible();
     expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expectColumns(card);
+    await expectNested(card);
+    await expectFieldColumns(card);
     if (width < 480) expect((await card.getByRole('button', { name: '确认修改', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -248,7 +260,8 @@ test('窄屏和宽屏都不横向溢出，列数跟随卡片内容宽度', async
   await expect(wide).toHaveCount(1);
   await expect(wide).toBeVisible();
   expect(await contentWidth(wide)).toBeGreaterThanOrEqual(480);
-  await expectColumns(wide);
+  await expectNested(wide);
+  await expectFieldColumns(wide);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -262,8 +275,9 @@ test('超长标题在修改后完整换行', async ({ page, request }) => {
   const card = page.getByTestId('approval-card');
   await expect(card).toHaveAttribute('data-state', 'pending');
   await expandChanges(card);
-  const node = card.getByTestId('batch-after').locator('[data-created="true"]');
-  await expect(node).toContainText(title);
+  await expectNested(card, title);
+  const node = card.getByTestId('review-changes').locator(':scope > li.review-change[data-op="create"] > .review-change-head .review-change-title');
+  await expect(node).toHaveText(title);
   expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await node.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 });

@@ -1,6 +1,6 @@
 import { Surface } from '@/components/ui/surface.js';
 import { Button } from '@/components/ui/button.js';
-import { CalendarDays, Check, ClipboardList } from 'lucide-react';
+import { Check, ClipboardList } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Approval } from '@/chat.js';
@@ -12,6 +12,8 @@ import { SkillProposalDetails } from '@/components/skills/SkillProposalCard.js';
 import { SKILL_SAVED_EVENT, type SkillSavedDetail } from '@/components/skills/SkillEditor.js';
 import { isSkillOnlyReview, openSkillEditor, skillProposalEditorDetail } from '@/components/skills/skill-format.js';
 import { LearningFigure } from '@/components/learning/LearningFigure.js';
+import { ReviewDiff, ReviewDiffCounts } from './ReviewDiff.js';
+import { toneOf } from './review-diff.js';
 import type { LearningNode } from '@/components/learning/learning-model.js';
 
 const CLIP = 240;
@@ -41,73 +43,6 @@ export function FieldDiff({ label, before, after }: { label: string; before: str
   );
 }
 
-type TreeNode = { id: string; title: string; parentId: string | null; created: boolean };
-
-function parentIdOf(entity: AppReviewEntity, side: 'before' | 'after') {
-  const field = entity.fields.find((item) => item.key === 'parentId');
-  const value = side === 'before' ? field?.before : field?.after;
-  return typeof value === 'string' && value ? value : null;
-}
-
-function treeNodes(entities: AppReviewEntity[], side: 'before' | 'after', untitled: string): TreeNode[] {
-  return entities.flatMap((entity) => {
-    if (entity.entityType !== 'task') return [];
-    if (side === 'before' && entity.operation === 'create') return [];
-    if (side === 'after' && entity.operation === 'delete') return [];
-    const title = (side === 'before' ? entity.titleBefore : entity.titleAfter) || entity.titleAfter || entity.titleBefore || untitled;
-    return [{ id: entity.entityId, title, parentId: parentIdOf(entity, side), created: entity.operation === 'create' }];
-  });
-}
-
-function childrenOf(nodes: TreeNode[]) {
-  const present = new Set(nodes.map((node) => node.id));
-  const children = new Map<string | null, TreeNode[]>();
-  for (const node of nodes) {
-    const parent = node.parentId && present.has(node.parentId) ? node.parentId : null;
-    children.set(parent, [...(children.get(parent) ?? []), node]);
-  }
-  for (const list of children.values()) list.sort((left, right) => left.title.localeCompare(right.title) || left.id.localeCompare(right.id));
-  return children;
-}
-
-function NodeList({ parent, children, nested, mark }: { parent: string | null; children: Map<string | null, TreeNode[]>; nested: boolean; mark: boolean }) {
-  const { t } = useTranslation('chat');
-  const items = children.get(parent) ?? [];
-  if (!items.length) return null;
-  return (
-    <ul className={nested ? 'task-batch-children' : 'task-batch-nodes'}>
-      {items.map((node) => (
-        <li key={node.id} className="task-batch-node" data-task-id={node.id} {...(mark && node.created ? { 'data-created': 'true' } : {})}>
-          {mark && <span className="task-batch-kind">{node.created ? t('review.created') : t('review.kept')}</span>}
-          <span className="task-batch-node-title">{node.title}</span>
-          <NodeList parent={node.id} children={children} nested mark={mark} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function ParentTrees({ entities }: { entities: AppReviewEntity[] }) {
-  const { t } = useTranslation('chat');
-  const tasks = entities.filter((entity) => entity.entityType === 'task');
-  const structural = tasks.some((entity) => entity.operation === 'create' || entity.operation === 'delete' || entity.fields.some((field) => field.key === 'parentId'));
-  if (!structural) return null;
-  const before = treeNodes(entities, 'before', t('review.untitled'));
-  const after = treeNodes(entities, 'after', t('review.untitled'));
-  return (
-    <div className="task-batch-trees">
-      <div className="task-batch-panel" data-testid="batch-before">
-        <h3>{t('review.before')}</h3>
-        <NodeList parent={null} children={childrenOf(before)} nested={false} mark={false} />
-      </div>
-      <div className="task-batch-panel" data-testid="batch-after">
-        <h3>{t('review.after')}</h3>
-        <NodeList parent={null} children={childrenOf(after)} nested={false} mark />
-      </div>
-    </div>
-  );
-}
-
 /** A proposed 学习主图 is previewed read-only; knowledge points in the same proposal take their proposed status. */
 function FigurePreview({ entities }: { entities: AppReviewEntity[] }) {
   const { t } = useTranslation('learning');
@@ -119,17 +54,6 @@ function FigurePreview({ entities }: { entities: AppReviewEntity[] }) {
     return { id: entity.entityId, mapId: '', parentId: null, kind: 'item', title: entity.titleAfter ?? '', detail: '', status: typeof status === 'string' ? status : 'todo', mastery: 0, sortOrder: 0, revision: 1, children: [] } satisfies LearningNode;
   });
   return <div className="review-overview" data-testid="review-figure-preview"><LearningFigure svg={svg} nodes={nodes} fallbackStatus="todo" label={t('figure.preview')} /></div>;
-}
-
-function EntityBlock({ entity }: { entity: AppReviewEntity }) {
-  const { t } = useTranslation('chat');
-  const title = entity.titleAfter || entity.titleBefore || t('review.untitled');
-  return (
-    <article className="review-entity">
-      <h3>{title}</h3>
-      {entity.fields.map((field) => <FieldDiff key={field.key} label={field.label} before={field.beforeText} after={field.afterText} />)}
-    </article>
-  );
 }
 
 export function isAppChangeApproval(approval?: Approval | null) {
@@ -155,6 +79,7 @@ export function ReviewCard({ approval, phase = '', unknown = false, unresolved =
   const [requestKey] = useState(() => crypto.randomUUID());
   useEffect(() => { if (!phase) setLocalPhase(''); }, [phase, approval.status]);
   const state = reviewCardState(approval, phase || localPhase, unknown);
+  const tone = toneOf(state);
   const review = approval.appReview;
   const entities = review?.entities ?? [];
   const skillOnly = isSkillOnlyReview(entities);
@@ -199,13 +124,14 @@ export function ReviewCard({ approval, phase = '', unknown = false, unresolved =
   };
   if (state === 'executed') return <Surface as="section" tone="card" className="task-batch-card review-receipt" aria-label={review?.title || t('review.result')} data-testid="approval-card" data-approval-id={approval.approvalId} data-state={state}>
     <div className="flex flex-wrap items-center gap-2"><Check size={16} className="shrink-0 text-green-700 dark:text-green-300" /><h2 className="min-w-0 flex-1 text-sm font-medium" tabIndex={-1}>{entities.length === 1 ? entities[0].titleAfter || entities[0].titleBefore || review?.title : review?.title}</h2><span className="text-xs text-muted-foreground" role="status">{reviewStatusCopy(state, approval, unresolved)}</span></div>
+    {!skillOnly && <ReviewDiffCounts entities={entities} />}
     <div className="mt-2 flex flex-wrap gap-3">
       {entities.length === 1 && entities[0].entityType === 'task' && entities[0].operation !== 'delete' && <Button variant="plain" size="bare" type="button" className="review-tech-trigger !mt-0" onClick={() => window.dispatchEvent(new CustomEvent('dovun-open-task', { detail: { taskId: entities[0].entityId } }))}>{t('review.viewTask')}</Button>}
       {skillOnly && <Button variant="plain" size="bare" type="button" className="review-tech-trigger !mt-0" onClick={() => { window.location.hash = '/skills'; }}>{t('review.viewSkill')}</Button>}
       {canUndo && <Button variant="plain" size="bare" type="button" className="review-tech-trigger !mt-0" disabled={Boolean(busyAction)} onClick={() => void followUp('undo-preview')}>{t('actions.undo')}</Button>}
       <Button variant="plain" size="bare" type="button" className="review-tech-trigger !mt-0" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)}>{showAll ? t('review.collapseResult') : t('review.viewResult')}</Button>
     </div>
-    {showAll && <div className="mt-3"><div data-testid="approval-impact">{(review?.consequences ?? []).map((line) => <p key={line} className="task-batch-summary">{line}</p>)}</div><p className="task-batch-summary" data-testid="approval-related">{relatedText(true)}</p><div className="review-entities">{entities.map((entity) => <EntityBlock key={`${entity.entityType}:${entity.entityId}`} entity={entity} />)}</div></div>}
+    {showAll && <div className="mt-3"><div data-testid="approval-impact">{(review?.consequences ?? []).map((line) => <p key={line} className="task-batch-summary">{line}</p>)}</div><p className="task-batch-summary" data-testid="approval-related">{relatedText(true)}</p><ReviewDiff entities={entities} tone={tone} /></div>}
     {localError && <p className="task-batch-alert" role="alert">{localError}</p>}
   </Surface>;
   return (
@@ -214,19 +140,16 @@ export function ReviewCard({ approval, phase = '', unknown = false, unresolved =
       <p className="task-batch-status" data-tone={state === 'rejected' || state === 'superseded' || state === 'capability_removed' ? 'neutral' : state === 'approving' || state === 'rejecting' ? 'pending' : state} role="status">
         <span>{reviewStatusCopy(state, approval, unresolved)}</span>
       </p>
+      {!skillOnly && <ReviewDiffCounts entities={entities} />}
       <div data-testid="approval-impact">
         {(review?.consequences ?? []).map((line) => <p key={line} className="task-batch-summary">{line}</p>)}
         {state === 'failed' && approval.appOutcome?.status === 'failed' && <p className="task-batch-alert" role="alert">{approval.appOutcome.message}</p>}
         {state === 'capability_removed' && <p className="task-batch-summary">{t('reviewStatus.capabilityRemoved')}</p>}
       </div>
-      <p className="task-batch-summary" data-testid="approval-related">{relatedText(false)}</p>
       {skillOnly && entities.map((entity) => <SkillProposalDetails key={entity.entityId} entity={entity} />)}
-      {!skillOnly && entities.length === 1 && <div className="review-overview"><h3>{entities[0].titleAfter || entities[0].titleBefore || t('review.untitled')}</h3>{entities[0].fields.filter((field) => ['topicId', 'scheduledStart', 'scheduledEnd', 'scheduledDate', 'scheduledTime', 'estimatedMinutes'].includes(field.key)).map((field) => <p key={field.key}><CalendarDays size={14} aria-hidden="true" /><span>{field.label}</span><strong>{field.afterText}</strong></p>)}</div>}
       {!skillOnly && <FigurePreview entities={entities} />}
-      {!skillOnly && <Collapsible open={showAll} onOpenChange={setShowAll}>
-        <CollapsibleTrigger className="review-tech-trigger">{showAll ? t('review.collapseAll') : t('review.allChanges', { count: entities.length })}</CollapsibleTrigger>
-        <CollapsibleContent><ParentTrees entities={entities} /><div className="review-entities">{entities.map((entity) => <EntityBlock key={`${entity.entityType}:${entity.entityId}`} entity={entity} />)}</div></CollapsibleContent>
-      </Collapsible>}
+      {!skillOnly && <ReviewDiff entities={entities} tone={tone} />}
+      <p className="task-batch-summary review-note" data-testid="approval-related">{relatedText(false)}</p>
       <Collapsible open={techOpen} onOpenChange={setTechOpen}>
         <CollapsibleTrigger className="review-tech-trigger">{t('review.technicalDetails')}</CollapsibleTrigger>
         <CollapsibleContent>

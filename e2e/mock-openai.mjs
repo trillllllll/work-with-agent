@@ -385,6 +385,19 @@ document.getElementById('probe-out').textContent=JSON.stringify({html:html,scrip
       operations: [{ family: 'workspace', command: { kind: 'task.update', targetId: task.id, expectedRevision: task.revision, input: { dueDate: '2026-10-16' } } }],
     }, '我准备确认这个安排。');
   }
+  if (latestUser.includes('把安排核验改到19点并补一个子任务')) {
+    if (toolSince('propose_changes')) return stream(res, [{ choices: [{ delta: { content: '改时间和新子任务已放在同一张确认卡里。' }, finish_reason: 'stop' }] }]);
+    const listed = sinceUser.map(toolData).find((data) => Array.isArray(data?.items) && data.items.some((task) => String(task?.title ?? '') === '安排核验'));
+    if (!listed) return callTool(`e2e_split_list_${messages.length}`, 'query_tasks', { action: 'list', limit: 20 }, '我先读取要调整的任务。');
+    const task = listed.items.find((item) => String(item.title) === '安排核验');
+    return callTool(`e2e_split_${messages.length}`, 'propose_changes', {
+      summary: '安排核验改到 19:00 并新增子任务',
+      operations: [
+        { family: 'workspace', command: { kind: 'task.update', targetId: task.id, expectedRevision: task.revision, input: { scheduledStart: '2026-10-15T19:00', scheduledEnd: '2026-10-15T20:00' } } },
+        { family: 'workspace', command: { kind: 'task.create', input: { title: '核验子任务', parentId: task.id } } },
+      ],
+    }, '我准备一次确认这两项修改。');
+  }
   if (latestUser.includes('读取当前时间')) {
     if (toolSince('get_time')) {
       const time = sinceUser.map(toolData).find((data) => typeof data?.localDate === 'string');
