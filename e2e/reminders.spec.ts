@@ -65,7 +65,7 @@ test.describe('任务提醒', () => {
     test.setTimeout(120_000);
     // 先打开页面让 SSE 连上，再创建“提醒时刻就是现在”的任务：提前量等于开始前时长。
     await page.goto('/#/today');
-    await expect(page.getByPlaceholder('下一步要做什么？')).toBeVisible();
+    await expect(page.getByRole('button', { name: '新建任务', exact: true })).toBeVisible();
     const start = new Date(Date.now() + 60 * 60_000);
     // Scheduled times are wall-clock times in the reminder time zone, not the test runner's zone (UTC on CI).
     const { timeZone } = await reminderSettings(request);

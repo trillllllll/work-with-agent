@@ -483,6 +483,14 @@ test.describe('无需模型的基础 Todo（桌面与移动）', () => {
     await expect.poll(async () => (await data(await request.get(`${apiUrl}/api/topics`))).length).toBe(0);
     expect((await e2eDatabase.task.findUniqueOrThrow({ where: { id: item.id } })).topicId).toBe(list.id);
     await page.goto('/#/archived');
+    // 「移出任务到收集箱」 is low-frequency and lives in the row's 「···」; 「恢复清单」 stays visible.
+    await expect(page.getByRole('button', { name: '移出任务到收集箱', exact: true })).toHaveCount(0);
+    const more = page.getByRole('button', { name: '更多操作：保留结构', exact: true });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menuitem', { name: '移出任务到收集箱', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
     await page.getByRole('button', { name: '恢复清单', exact: true }).click();
     await page.getByRole('button', { name: '确认影响并执行', exact: true }).click();
     await expect.poll(async () => (await data(await request.get(`${apiUrl}/api/topics`))).length).toBe(1);
@@ -497,8 +505,16 @@ test.describe('无需模型的基础 Todo（桌面与移动）', () => {
     await page.getByRole('textbox', { name: '标签名称', exact: true }).fill('重要事项');
     await page.getByRole('button', { name: '创建标签', exact: true }).click();
     await expect(page.getByRole('button', { name: '#重要事项', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '把“重要事项”改成蓝', exact: true }).click();
+    // Recolor, rename and delete sit in the tag's 「···」 menu instead of always-visible swatches and buttons.
+    await expect(page.getByRole('button', { name: '把“重要事项”改成蓝', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '标签操作：重要事项', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: '把“重要事项”改成蓝', exact: true }).click();
     await expect.poll(async () => (await data(await request.get(`${apiUrl}/api/tags`)))[0].color).toBe('blue');
+    await page.getByRole('button', { name: '标签操作：重要事项', exact: true }).click();
+    await page.getByRole('menuitem', { name: '改名标签：重要事项', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: '标签新名称', exact: true })).toHaveValue('重要事项');
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: '标签名称', exact: true })).toBeVisible();
     const label = (await data(await request.get(`${apiUrl}/api/tags`)))[0];
     await page.goto('/#/inbox');
     const row = page.getByTestId(`task-row-${item.id}`);
@@ -513,11 +529,12 @@ test.describe('无需模型的基础 Todo（桌面与移动）', () => {
     await tag.check();
     await tagSaveStarted.promise;
     await page.goto('/#/tags');
-    await expect(page.getByRole('button', { name: '删除标签：重要事项', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '标签操作：重要事项', exact: true })).toBeVisible();
     await expect.poll(async () => (await task(request, item.id)).tagIds).toEqual([label.id]);
     await expect(page.getByRole('status').filter({ hasText: /正在保存|保存中…/ })).toHaveCount(0);
     await expect(page.getByRole('dialog', { name: '保存未完成的编辑？', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: '删除标签：重要事项', exact: true }).click();
+    await page.getByRole('button', { name: '标签操作：重要事项', exact: true }).click();
+    await page.getByRole('menuitem', { name: '删除标签：重要事项', exact: true }).click();
     await page.getByRole('dialog', { name: '删除标签', exact: true }).getByRole('button', { name: '删除标签', exact: true }).click();
     await page.getByRole('button', { name: '确认影响并执行', exact: true }).click();
     await expect(page.getByRole('button', { name: '#重要事项', exact: true })).toBeHidden();
@@ -825,7 +842,8 @@ test('快速收集草稿按页面隔离，切页不串', async ({ page, isMobile
   await expect(inboxInput).toBeVisible();
   await inboxInput.fill('收集箱未发送草稿');
   await page.goto('/#/today');
-  await expect(page.getByLabel('任务名称', { exact: true })).toHaveValue('');
+  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '新建今天的任务' }).getByLabel('任务名称', { exact: true })).toHaveValue('');
   await page.goto('/#/inbox');
   await expect(page.getByLabel('收集任务名称')).toHaveValue('收集箱未发送草稿');
 });
@@ -834,11 +852,60 @@ test('升级前的共享草稿回到收集箱，先打开今日也不会读走�
   await page.goto('/#/today');
   await page.evaluate(() => sessionStorage.setItem('todo.capture.inbox.root', '旧版未提交草稿'));
   await page.reload();
-  await expect(page.getByLabel('任务名称', { exact: true })).toHaveValue('');
+  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '新建今天的任务' }).getByLabel('任务名称', { exact: true })).toHaveValue('');
   await page.goto('/#/inbox');
   const input = page.getByLabel('收集任务名称');
   await expect(input).toHaveValue('旧版未提交草稿');
   await page.reload();
   await expect(input).toHaveValue('旧版未提交草稿');
   expect(await page.evaluate(() => sessionStorage.getItem('todo.capture.inbox.root'))).toBeNull();
+});
+
+test('今天页从「新建任务」弹窗提交到今天，失败保留输入，清单和标签筛选在「更多」里', async ({ page, request }) => {
+  await page.goto('/#/today');
+  const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  const list = await data(await request.post(`${apiUrl}/api/topics`, { data: { name: '今天筛选清单' } }));
+  const inListTask = await data(await request.post(`${apiUrl}/api/tasks`, { data: { title: '清单里的今天任务', topicId: list.id, dueDate: today } }));
+  const inboxTask = await data(await request.post(`${apiUrl}/api/tasks`, { data: { title: '收集箱里的今天任务', dueDate: today } }));
+  await page.reload();
+  await expect(page.getByTestId(`task-row-${inboxTask.id}`)).toBeVisible();
+  // No inline capture row or filter row sits between the title and the task groups.
+  await expect(page.getByRole('textbox', { name: '任务名称', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '筛选', exact: true })).toHaveCount(0);
+
+  let fail = true;
+  await page.route('**/api/tasks', (route) => {
+    if (route.request().method() !== 'POST' || !fail) return route.continue();
+    fail = false;
+    return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: '模拟保存失败' }) });
+  });
+  const newTask = page.getByRole('button', { name: '新建任务', exact: true });
+  await newTask.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: '新建今天的任务' });
+  const capture = dialog.getByRole('textbox', { name: '任务名称', exact: true });
+  await expect(capture).toBeFocused();
+  await capture.fill('弹窗里新建的任务');
+  await capture.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('模拟保存失败');
+  await expect(capture).toHaveValue('弹窗里新建的任务');
+  const created = page.waitForResponse((response) => response.url().endsWith('/api/tasks') && response.request().method() === 'POST' && response.ok());
+  await capture.press('Enter');
+  const task = (await (await created).json()).data;
+  expect(task).toMatchObject({ title: '弹窗里新建的任务', topicId: null, dueDate: today });
+  await expect(dialog).toHaveCount(0);
+  await expect(newTask).toBeFocused();
+  await expect(page.getByTestId(`task-row-${task.id}`)).toBeVisible();
+
+  await page.getByRole('button', { name: '更多', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: '今天筛选清单', exact: true }).click();
+  await expect(page.getByTestId(`task-row-${inListTask.id}`)).toBeVisible();
+  await expect(page.getByTestId(`task-row-${inboxTask.id}`)).toHaveCount(0);
+  const filtered = page.getByRole('button', { name: '更多（已筛选：清单：今天筛选清单）', exact: true });
+  await expect(filtered).toHaveAttribute('data-filtered', 'true');
+  await filtered.click();
+  await page.getByRole('menuitem', { name: '清除筛选', exact: true }).click();
+  await expect(page.getByTestId(`task-row-${inboxTask.id}`)).toBeVisible();
+  await expect(page.getByRole('button', { name: '更多', exact: true })).not.toHaveAttribute('data-filtered', /.*/);
 });

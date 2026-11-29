@@ -48,7 +48,9 @@ test('清单页只留标题、上下文、录入和任务', async ({ page, reque
   await expect(page.getByLabel('所属清单')).toHaveValue(topic.id);
 
   await page.goto('/#/inbox');
-  await expect(page.getByRole('button', { name: '新建任务', exact: true })).toBeVisible();
+  // The capture row is directly below the inbox header, so the header has no second 「新建任务」.
+  await expect(page.getByRole('button', { name: '新建任务', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: '收集任务名称', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: '搜索任务', exact: true })).toHaveCount(0);
   await page.goto('/#/today');
   await expect(page.getByRole('textbox', { name: '搜索任务', exact: true })).toHaveCount(0);

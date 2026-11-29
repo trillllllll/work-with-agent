@@ -13,12 +13,6 @@
 .inbox-title-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 24px; }
 .dovun-inbox-header h1 { font-size: 28px; font-weight: 600; }
 .inbox-description { margin-top: 8px; font-size: 13px; color: var(--muted-foreground); }
-.inbox-new-task {
-  --surface-button-shadow: inset 0 1px 0 color-mix(in srgb, var(--primary-foreground) 12%, transparent), 0 2px 5px rgb(0 0 0 / 6%);
-  --surface-button-hover-shadow: var(--surface-button-shadow);
-  --surface-button-hover-offset: 0px;
-  flex: none;
-}
 .inbox-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--inbox-divider); }
 .inbox-view-switch { flex: none; align-items: center; gap: 2px; }
 .dovun-inbox .list-surface.inbox-task-surface {
@@ -76,7 +70,6 @@
   .inbox-title-row { padding: 0 5px 20px; gap: 10px; }
   .dovun-inbox-header h1 { font-size: 26px; }
   .inbox-description { font-size: 12px; }
-  .inbox-new-task { padding-inline: 10px; font-size: 12px; }
   .inbox-toolbar { margin-inline: 5px; }
   .dovun-inbox .list-surface.inbox-task-surface { padding: 8px 6px; border-radius: 10px; }
   .dovun-inbox .quick-capture input { font-size: 16px; }

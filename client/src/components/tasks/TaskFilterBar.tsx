@@ -2,7 +2,8 @@ import { NativeSelect } from '@/components/ui/native-select.js';
 import { Surface } from '@/components/ui/surface.js';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ListFilter, Search } from 'lucide-react';
+import { ChevronDown, Ellipsis, ListFilter, Search } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
 import type { Tag, Topic, View } from '@/lib/api.js';
 import { t as translate } from '../../i18n/index.js';
 import { Button } from '@/components/ui/button.js';
@@ -77,6 +78,41 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
     <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
     <Input className="h-10 rounded-xl pl-9" aria-label={t('taskFilter.searchAria')} placeholder={t('taskFilter.searchPlaceholder')} value={value} onChange={(event) => onChange(event.target.value)} />
   </div>;
+}
+
+/** Page "···" menu that holds the list and tag filters, for pages whose filters are low-frequency (Today). */
+export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, onClear }: Pick<Props, 'page' | 'scoped' | 'filters' | 'topics' | 'tags' | 'onChange' | 'onClear'>) {
+  const { t } = useTranslation('tasks');
+  const { parts, summary } = describeTaskFilters(page, scoped, filters, topics, tags);
+  const active = parts.length > 0;
+  const label = active ? t('taskFilter.moreFiltered', { summary }) : t('taskFilter.more');
+  return <DropdownMenu modal={false}>
+    <DropdownMenuTrigger asChild>
+      <Button type="button" variant="ghost" size="icon" aria-label={label} title={label} data-filtered={active || undefined} className="task-filter-more">
+        <Ellipsis />
+      </Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-56 overflow-y-auto">
+      {!scoped && <>
+        <DropdownMenuLabel>{t('taskFilter.list')}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={filters.topic} onValueChange={(topic) => onChange({ topic })}>
+          <DropdownMenuRadioItem value="all">{t('taskFilter.allLists')}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="inbox">{t('shared.inbox')}</DropdownMenuRadioItem>
+          {topics.map((topic) => <DropdownMenuRadioItem key={topic.id} value={topic.id}>{topic.name}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+      </>}
+      {page !== 'tags' && <>
+        <DropdownMenuLabel>{t('taskFilter.tag')}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={filters.tag} onValueChange={(tag) => onChange({ tag })}>
+          <DropdownMenuRadioItem value="">{t('taskFilter.allTags')}</DropdownMenuRadioItem>
+          {tags.map((tag) => <DropdownMenuRadioItem key={tag.id} value={tag.id}>{tag.name}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+      </>}
+      <DropdownMenuItem disabled={!active} onSelect={onClear}>{t('taskFilter.clear')}</DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 export function TaskFilterBar({ page, scoped, filters, sortMode, topics, tags, open, onOpenChange, onChange, onSort, onClear, presentation = 'bar' }: Props) {

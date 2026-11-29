@@ -23,13 +23,19 @@ test('new installation starts Today, captures its first task without a hidden li
     await expect(library).toBeVisible();
   }
   const created = page.waitForResponse(response => response.url().endsWith('/api/tasks') && response.request().method() === 'POST');
-  await page.getByRole('textbox', { name: '任务名称', exact: true }).fill('我的第一项工作');
-  await page.getByRole('textbox', { name: '任务名称', exact: true }).press('Enter');
+  // Today has no always-visible capture row; 「新建任务」 opens the same capture form in a dialog.
+  await expect(page.getByRole('textbox', { name: '任务名称', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  const capture = page.getByRole('dialog', { name: '新建今天的任务' }).getByRole('textbox', { name: '任务名称', exact: true });
+  await expect(capture).toBeFocused();
+  await capture.fill('我的第一项工作');
+  await capture.press('Enter');
   const response = await created;
   expect(response.ok()).toBe(true);
   const task = (await response.json()).data;
   expect(task.topicId).toBeNull();
   expect(task.dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(page.getByRole('dialog', { name: '新建今天的任务' })).toHaveCount(0);
   await expect(page.getByTestId(`task-row-${task.id}`)).toBeVisible();
   const navigation = (await (await request.get(api + '/api/settings/mobile-navigation')).json()).data;
   expect(navigation.visibleViews).toEqual(['today', 'plan', 'topics', 'library']);
