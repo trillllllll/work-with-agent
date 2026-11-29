@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 const root = process.cwd();
+const mockPort = process.env.E2E_MOCK_PORT ?? '4010';
 const databaseFile = process.env.E2E_DATABASE_FILE ?? 'agent-studio-e2e.db';
 const databaseUrl = `file:${resolve(root, 'e2e/.data', databaseFile)}`;
 const apiPort = process.env.E2E_API_PORT ?? '3015';
@@ -45,9 +46,10 @@ export default defineConfig({
   webServer: [
     {
       command: 'node e2e/mock-openai.mjs',
-      url: 'http://127.0.0.1:4010/health',
+      url: `http://127.0.0.1:${mockPort}/health`,
       reuseExistingServer: false,
       timeout: 120_000,
+      env: { MOCK_OPENAI_PORT: mockPort },
     },
     {
       command: 'node e2e/prepare-db.mjs && node --import tsx server/src/index.ts',
