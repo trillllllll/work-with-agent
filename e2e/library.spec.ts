@@ -311,7 +311,8 @@ test('引用打开旧版本，而不是替换后的最新版', async ({ page, re
 
   await page.setViewportSize({ width: 1400, height: 900 });
   await openLibrary(page);
-  await page.getByRole('button', { name: '问资料', exact: true }).click();
+  await page.getByTestId('library-surface').getByRole('button', { name: '更多', exact: true }).click();
+  await page.getByRole('menuitem', { name: '问资料', exact: true }).click();
   const ask = page.getByRole('dialog', { name: '问资料', exact: true });
   await ask.getByLabel('向资料提问', { exact: true }).fill(phrase);
   const answered = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/library/answers');

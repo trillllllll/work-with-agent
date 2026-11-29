@@ -146,7 +146,8 @@ test('skills page: toggle, delete and restore, import SKILL.md, and the More pag
   expect((await skills(request))[0].enabled).toBe(true);
 
   await selectSkill(page, '页面技能');
-  await page.getByTestId('skill-detail').getByRole('button', { name: '删除', exact: true }).click();
+  await page.getByTestId('skill-detail').getByRole('button', { name: '更多', exact: true }).click();
+  await page.getByRole('menuitem', { name: '删除…', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('已删除');
   await page.getByRole('dialog').getByRole('button', { name: '确认' }).click();
   await expect(page.getByTestId('skill-row')).toHaveCount(0);

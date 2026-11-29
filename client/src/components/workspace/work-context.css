@@ -53,7 +53,6 @@
   gap: 16px;
 }
 .ctx-title { margin: 0; font-size: 26px; line-height: 34px; font-weight: 600; }
-.ctx-subtitle { margin: 0; max-width: none; font-size: 14px; line-height: 22px; font-weight: 400; color: var(--ctx-muted); }
 .ctx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ctx-select { width: 240px; max-width: 100%; }
 
@@ -93,6 +92,7 @@
   padding-inline: 14px;
 }
 .work-context textarea.ctx-field { height: auto; min-height: 120px; padding-block: 10px; }
+.work-context .ctx-btn.ctx-more { width: 40px; padding-inline: 0; }
 
 .ctx-status { margin-bottom: 16px; }
 .ctx-status-copy { min-width: 0; }
@@ -150,6 +150,7 @@
   .work-context .ctx-tab,
   .ctx-mem-detail summary { min-height: 44px; height: 44px; }
   .work-context textarea.ctx-field { height: auto; min-height: 120px; }
+  .work-context .ctx-btn.ctx-more { width: 44px; }
 }
 
 .ctx-kicker { margin: 0 0 12px; font-size: 12px; line-height: 18px; font-weight: 600; }

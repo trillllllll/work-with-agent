@@ -6,6 +6,7 @@ import { MemoryExtractionJobs } from './MemoryExtractionJobs.js';
 import { usePageContext } from '@/lib/assistant-context.js';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Ellipsis } from 'lucide-react';
 import { intlLocale } from '../../i18n/index.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, type Topic } from '@/lib/api.js';
@@ -273,14 +274,13 @@ export function KnowledgePage({
               </DropdownMenuContent>
             </DropdownMenu>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="outline" type="button" className="ctx-btn">{t('page.more')}</Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="outline" type="button" className="ctx-btn ctx-more" aria-label={t('page.more')}><Ellipsis aria-hidden="true" className="size-4" /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem asChild><a href={`/api/v1/knowledge/export?${scope}`}>{t('page.exportScope')}</a></DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
           </div>
-          <p className="ctx-subtitle">{t('page.subtitle')}</p>
         </header>
         <div role="tablist" aria-label={t('page.tabsLabel')} data-testid="context-tabs" className="ctx-tabs" onKeyDown={onTabKey}>
           {primaryTabs.map(([value, label]) => {

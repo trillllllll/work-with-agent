@@ -53,7 +53,8 @@
     "failed": "操作失败",
     "loading": "正在加载…",
     "reading": "正在读取…",
-    "retry": "重试"
+    "retry": "重试",
+    "more": "更多"
   },
   "page": {
     "label": "技能",

@@ -53,7 +53,8 @@
     "failed": "Couldn't complete that",
     "loading": "Loading…",
     "reading": "Loading…",
-    "retry": "Retry"
+    "retry": "Retry",
+    "more": "More"
   },
   "page": {
     "label": "Skills",

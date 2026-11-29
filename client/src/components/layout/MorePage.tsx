@@ -1,9 +1,8 @@
-import { Fragment } from 'react';
 import { Button } from '@/components/ui/button.js';
 import { DisclosureTrigger } from '@/components/ui/disclosure.js';
 import { Surface } from '@/components/ui/surface.js';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, MessageSquare } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import type { View } from '@/lib/api.js';
 import { harnessItem, navigationGroups, navigationItem } from '@/lib/navigation-items.js';
 import type { HarnessSessionTarget } from '@/lib/harness-navigation.js';
@@ -27,23 +26,9 @@ export function MorePage({ route, onNavigate, onOpenHarness }: MorePageProps) {
   return (
     <div className="workspace-page mx-auto w-full max-w-2xl p-4 pb-10 sm:p-6 lg:max-w-4xl">
       <header className="mb-5 flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">{t('morePage.title')}</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">{t('morePage.subtitle')}</p>
-        </div>
+        <h1 className="text-2xl font-semibold">{t('morePage.title')}</h1>
         <ThemeToggle />
       </header>
-      <Button variant="card" size="bare"
-        type="button"
-        onClick={() => onNavigate('chat')}
-        className="mb-6 flex min-h-14 w-full items-center gap-3 rounded-2xl px-4 text-left transition-colors hover:bg-[var(--glass-hover)]"
-      >
-        <span className="glass-control flex size-9 shrink-0 items-center justify-center rounded-xl">
-          <MessageSquare aria-hidden="true" className="size-5" strokeWidth={1.75} />
-        </span>
-        <span className="flex-1 text-[15px] font-medium">{t('morePage.openChat')}</span>
-        <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
-      </Button>
       <section aria-label={harnessItem.label} className="mb-6 grid gap-2">
         <Button variant="card" size="bare" type="button" data-testid="more-harness-sessions" onClick={() => onOpenHarness()}
           className="flex min-h-16 w-full items-center gap-3 rounded-2xl border-[var(--ring)] bg-[var(--glass-hover)] px-4 py-3 text-left transition-colors hover:bg-[var(--glass-hover)]">
@@ -66,14 +51,7 @@ export function MorePage({ route, onNavigate, onOpenHarness }: MorePageProps) {
                 const Icon = item.icon;
                 const active = route === view;
                 return (
-                  <Fragment key={view}>
-                    {view === 'runs' && <Button variant="row" size="bare" type="button" onClick={() => onOpenHarness()}
-                      className="flex min-h-12 w-full items-center gap-3 border-t border-[var(--glass-divider)] px-4 text-left transition-colors hover:bg-[var(--glass-hover)]">
-                      <HarnessIcon aria-hidden="true" className="size-5 shrink-0" strokeWidth={1.75} />
-                      <span className="flex-1 text-[15px]">{harnessItem.label}</span>
-                      <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
-                    </Button>}
-                    <Button variant="row" size="bare"
+                  <Button key={view} variant="row" size="bare"
                       type="button"
                       onClick={() => onNavigate(view)}
                       aria-current={active ? 'page' : undefined}
@@ -87,8 +65,7 @@ export function MorePage({ route, onNavigate, onOpenHarness }: MorePageProps) {
                       <span className="flex-1 text-[15px]">{item.label}</span>
                       {view === 'proposals' ? <NavCount count={pendingProposals} /> : null}
                       <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
-                    </Button>
-                  </Fragment>
+                  </Button>
                 );
               })}
             </Surface>
