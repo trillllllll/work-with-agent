@@ -202,6 +202,7 @@
     "listRestored": "清单已恢复",
     "tasksMovedToInbox": "任务已移入收集箱",
     "moveTasksToInbox": "移出任务到收集箱",
+    "archivedListActions": "更多操作：{{name}}",
     "overdue": "逾期",
     "summaryConfirmed": "成果已确认",
     "draftDiscarded": "草稿已放弃",
@@ -221,7 +222,9 @@
     "completeSubtasksTitle": "一并完成子任务？",
     "completeSubtasksDescription": "该任务还有未完成的子任务。继续后将一并标记为完成。",
     "completeSubtasks": "一并完成",
-    "laterToday": "今天稍后"
+    "laterToday": "今天稍后",
+    "newTodayTask": "新建今天的任务",
+    "newTodayTaskHint": "保存到收集箱，安排在今天。"
   },
   "confirm": {
     "deleteTask": "删除任务",

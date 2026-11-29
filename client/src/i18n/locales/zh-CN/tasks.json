@@ -111,6 +111,7 @@
     "create": "创建标签",
     "recolor": "把“{{name}}”改成{{label}}",
     "renameAria": "改名标签：{{name}}",
+    "actionsAria": "标签操作：{{name}}",
     "rename": "改名",
     "deleteAria": "删除标签：{{name}}",
     "delete": "删除",
@@ -311,7 +312,9 @@
     "dateSummary": "安排日期 {{from}} 至 {{to}}",
     "anyDate": "不限",
     "selectedList": "所选清单",
-    "selectedTag": "所选标签"
+    "selectedTag": "所选标签",
+    "more": "更多",
+    "moreFiltered": "更多（已筛选：{{summary}}）"
   },
   "taskList": {
     "tags": "标签",
@@ -347,5 +350,8 @@
     "atTime": "准时",
     "minuteCount": "提前 {{count}} 分钟",
     "dayCount": "提前 {{count}} 天"
+  },
+  "captureDialog": {
+    "failed": "任务没有保存，请重试。"
   }
 }

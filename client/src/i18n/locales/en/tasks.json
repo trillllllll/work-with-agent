@@ -113,6 +113,7 @@
     "create": "Create tag",
     "recolor": "Change \"{{name}}\" to {{label}}",
     "renameAria": "Rename tag: {{name}}",
+    "actionsAria": "Tag actions: {{name}}",
     "rename": "Rename",
     "deleteAria": "Delete tag: {{name}}",
     "delete": "Delete",
@@ -313,7 +314,9 @@
     "dateSummary": "Date {{from}} to {{to}}",
     "anyDate": "Any",
     "selectedList": "Selected list",
-    "selectedTag": "Selected tag"
+    "selectedTag": "Selected tag",
+    "more": "More",
+    "moreFiltered": "More (filtered: {{summary}})"
   },
   "taskList": {
     "tags": "Tags",
@@ -351,5 +354,8 @@
     "atTime": "On time",
     "minuteCount": "{{count}} min early",
     "dayCount": "{{count}} day(s) early"
+  },
+  "captureDialog": {
+    "failed": "The task was not saved. Try again."
   }
 }

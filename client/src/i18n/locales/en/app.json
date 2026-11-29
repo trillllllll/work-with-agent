@@ -205,6 +205,7 @@
     "listRestored": "List restored",
     "tasksMovedToInbox": "Tasks moved to Inbox",
     "moveTasksToInbox": "Move tasks to Inbox",
+    "archivedListActions": "More actions: {{name}}",
     "overdue": "Overdue",
     "summaryConfirmed": "Summary confirmed",
     "draftDiscarded": "Draft discarded",
@@ -224,7 +225,9 @@
     "completeSubtasksTitle": "Complete subtasks too?",
     "completeSubtasksDescription": "This task still has open subtasks. Continuing will mark them complete too.",
     "completeSubtasks": "Complete all",
-    "laterToday": "Later today"
+    "laterToday": "Later today",
+    "newTodayTask": "New task for today",
+    "newTodayTaskHint": "Saved to the inbox and scheduled for today."
   },
   "confirm": {
     "deleteTask": "Delete task",

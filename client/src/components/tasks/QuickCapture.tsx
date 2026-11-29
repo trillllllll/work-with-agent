@@ -6,12 +6,12 @@ import { Input } from '@/components/ui/input.js';
 import { Button } from '@/components/ui/button.js';
 import { captureDraftKey, isCompositionKey, readCaptureDraft, type CaptureDraftScope } from '@/lib/todo.js';
 
-type Props = { topicId: string | null; parentId?: string | null; onCreate: (input: { title: string; topicId: string | null; parentId: string | null }) => Promise<unknown>; inbox?: boolean; disabled?: boolean; variant?: 'bar' | 'row'; draftScope?: CaptureDraftScope };
+type Props = { topicId: string | null; parentId?: string | null; onCreate: (input: { title: string; topicId: string | null; parentId: string | null }) => Promise<unknown>; inbox?: boolean; disabled?: boolean; variant?: 'bar' | 'row'; draftScope?: CaptureDraftScope; /** Keep focus in the field after a save. Off when the caller closes the form on success. */ refocusAfterSave?: boolean };
 export type QuickCaptureHandle = { focus: () => void };
 function storedDraft(key: string) { try { return sessionStorage.getItem(key) ?? ''; } catch { return ''; } }
 function storeDraft(key: string, value: string) { try { if (value) sessionStorage.setItem(key, value); else sessionStorage.removeItem(key); } catch { /* Storage may be unavailable in a private browser. */ } }
 
-export const QuickCapture = forwardRef<QuickCaptureHandle, Props>(function QuickCapture({ topicId, parentId = null, onCreate, inbox, disabled, variant = 'bar', draftScope = 'list' }, ref) {
+export const QuickCapture = forwardRef<QuickCaptureHandle, Props>(function QuickCapture({ topicId, parentId = null, onCreate, inbox, disabled, variant = 'bar', draftScope = 'list', refocusAfterSave = true }, ref) {
   const { t } = useTranslation('tasks');
   const key = captureDraftKey(draftScope, topicId, parentId);
   const [title, setTitle] = useState(() => {
@@ -33,7 +33,7 @@ export const QuickCapture = forwardRef<QuickCaptureHandle, Props>(function Quick
       await onCreate({ title: submitted.trim(), topicId, parentId });
       if (storedDraft(key) === submitted) storeDraft(key, '');
       setTitle((current) => current === submitted ? '' : current);
-      input.current?.focus();
+      if (refocusAfterSave) input.current?.focus();
     } catch { /* The shared mutation shows the error; preserve this scope's draft. */ }
     finally { lock.current = false; setSaving(false); }
   };

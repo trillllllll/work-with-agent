@@ -322,3 +322,7 @@
   .dovun-rail-tabs > button { min-height: 40px; }
   .dovun-rail-close { width: 40px; height: 40px; }
 }
+
+/* Page "···" menu: a small dot marks active filters instead of a separate filter row. */
+.task-filter-more[data-filtered] { position: relative; }
+.task-filter-more[data-filtered]::after { content: ''; position: absolute; inset-block-start: 6px; inset-inline-end: 6px; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--primary); }
