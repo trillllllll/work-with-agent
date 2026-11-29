@@ -1,14 +1,12 @@
 import { Disclosure, DisclosureTrigger } from '@/components/ui/disclosure.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import { Surface } from '@/components/ui/surface.js';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { CSS } from '@dnd-kit/utilities';
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import type { TaskPriority } from '@/lib/api.js';
 import { quadrantDefinitions } from '@/lib/quadrant.js';
 import { TaskRow, type TaskRowProps } from '@/components/tasks/TaskList.js';
-
 type Task = TaskRowProps['task'];
 type RowProps = Omit<TaskRowProps, 'task' | 'draggable' | 'hidePriority' | 'hideTopic' | 'listeners' | 'skipClick'>;
 type Props = RowProps & {
@@ -37,17 +35,19 @@ function QuadrantLane({ definition, tasks, row, showCompleted, skipClick }: { de
       <span className="quadrant-lane-note">{definition.description}</span>
       <span className="quadrant-count" data-testid={`quadrant-count-${definition.id}`}>{active.length + (showCompleted ? completed.length : 0)}</span>
     </header>
-    <div className="task-rows">
-      {active.map((task) => <DraggableRow key={task.id} task={task} row={row} skipClick={skipClick} />)}
+    <div className="quadrant-lane-body glass-scrollbar">
+      <div className="task-rows">
+        {active.map((task) => <DraggableRow key={task.id} task={task} row={row} skipClick={skipClick} />)}
+      </div>
+      {!active.length && !completed.length && <p className="quadrant-empty">{t('quadrant.dropHere')}</p>}
+      {showCompleted && completed.length > 0 && <Disclosure className="disclosure quadrant-completed"><DisclosureTrigger className="task-fold">{t('quadrant.completed', { count: completed.length })}</DisclosureTrigger><div className="task-rows">{completed.map((task) => <DraggableRow key={task.id} task={task} row={row} skipClick={skipClick} />)}</div></Disclosure>}
     </div>
-    {!active.length && !completed.length && <p className="quadrant-empty">{t('quadrant.dropHere')}</p>}
-    {showCompleted && completed.length > 0 && <Disclosure className="disclosure quadrant-completed"><DisclosureTrigger className="task-fold">{t('quadrant.completed', { count: completed.length })}</DisclosureTrigger><div className="task-rows">{completed.map((task) => <DraggableRow key={task.id} task={task} row={row} skipClick={skipClick} />)}</div></Disclosure>}
   </section>;
 }
 
 function DraggableRow({ task, row, skipClick }: { task: Task; row: RowProps; skipClick: { current: boolean } }) {
-  const { listeners, setNodeRef, setActivatorNodeRef, transform, isDragging } = useDraggable({ id: task.id, disabled: row.readonly || row.busy });
-  return <div ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform) }} className="quadrant-row" data-mobile-nav-ignore data-dragging={isDragging || undefined}>
+  const { listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: task.id, disabled: row.readonly || row.busy });
+  return <div ref={setNodeRef} className="quadrant-row" data-mobile-nav-ignore data-dragging={isDragging || undefined}>
     <TaskRow ref={setActivatorNodeRef} {...row} task={task} draggable={!row.readonly} hidePriority hideTopic listeners={listeners} skipClick={skipClick} />
   </div>;
 }
@@ -57,8 +57,12 @@ export function QuadrantBoard({ tasks, showCompleted, onShowCompleted, onMoveQua
   const skipClick = useRef(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }), useSensor(KeyboardSensor));
   const release = () => { window.setTimeout(() => { skipClick.current = false; }, 400); };
+  // 拖拽跟随指针的浮层画在 portal 里：列表格自己滚动后，源格的滚动容器不再裁掉跨象限拖拽。
+  const [dragId, setDragId] = useState('');
+  const dragTask = dragId ? tasks.find((item) => item.id === dragId) : undefined;
   const handleDragEnd = (event: DragEndEvent) => {
     release();
+    setDragId('');
     const target = typeof event.over?.id === 'string' ? event.over.id as TaskPriority : undefined;
     const task = tasks.find((item) => item.id === String(event.active.id));
     if (!target || !task || task.priority === target || !quadrantDefinitions.some((definition) => definition.id === target)) return;
@@ -66,8 +70,13 @@ export function QuadrantBoard({ tasks, showCompleted, onShowCompleted, onMoveQua
   };
   return <div className="quadrant-board" data-testid="quadrant-board">
     <div className="quadrant-toolbar"><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showCompleted} onChange={(event) => onShowCompleted(event.target.checked)} />{t('shared.showCompleted')}</label></div>
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={() => { skipClick.current = true; }} onDragCancel={release} onDragEnd={handleDragEnd}>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={(event: DragStartEvent) => { skipClick.current = true; setDragId(String(event.active.id)); }} onDragCancel={() => { release(); setDragId(''); }} onDragEnd={handleDragEnd}>
       <Surface as="div" tone="sheet" className="list-surface quadrant-matrix">{quadrantDefinitions.map((definition) => <QuadrantLane key={definition.id} definition={definition} tasks={tasks.filter((task) => task.priority === definition.id)} row={row} showCompleted={showCompleted} skipClick={skipClick} />)}</Surface>
+      <DragOverlay>
+        {dragTask && <div className="quadrant-row quadrant-drag-ghost">
+          <TaskRow {...row} task={dragTask} draggable={false} hidePriority hideTopic />
+        </div>}
+      </DragOverlay>
     </DndContext>
     <p className="quadrant-hint">{t('quadrant.hint')}</p>
   </div>;

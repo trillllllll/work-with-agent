@@ -91,11 +91,30 @@
 .workspace-board-tasks .workspace-row { border-bottom: 0; }
 .workspace-board-column[data-drag-over] { outline: 2px solid var(--ring); outline-offset: 2px; }
 
-/* Quadrant: one task sheet split into a 2x2 matrix of the shared single-line task rows. */
+/* Quadrant: one task sheet split into a 2x2 matrix of the shared single-line task rows.
+   The frame is sized to the viewport and never grows with content; each lane keeps its
+   header fixed at the top and scrolls its active and completed rows in one shared area. */
 .quadrant-board { display: flex; flex-direction: column; gap: 10px; }
 .quadrant-toolbar { display: flex; justify-content: flex-end; min-height: 24px; }
-.dovun-task-content .quadrant-matrix { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0; overflow: hidden; }
-.quadrant-lane { --quadrant-accent: var(--muted-foreground); display: flex; flex-direction: column; min-width: 0; min-height: 168px; padding: 14px 16px 10px; transition: background-color 160ms ease, box-shadow 160ms ease; }
+.dovun-task-content .quadrant-matrix {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+  height: clamp(24rem, calc(100dvh - 17rem), 54rem);
+}
+.quadrant-lane { --quadrant-accent: var(--muted-foreground); display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 16px 10px; transition: background-color 160ms ease, box-shadow 160ms ease; }
+.quadrant-lane-body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; }
+.quadrant-lane + .quadrant-lane { border-top: 1px solid var(--workspace-divider); }
+@media (min-width: 1024px) {
+  .dovun-task-content .quadrant-matrix { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 桌面上一格滚到底就停住；手机保留默认链式滚动，格内滑完接整页滚动。 */
+  .quadrant-lane-body { overscroll-behavior: contain; }
+  .quadrant-lane + .quadrant-lane { border-top: 0; }
+  .quadrant-lane:nth-child(odd) { border-right: 1px solid var(--workspace-divider); }
+  .quadrant-lane:nth-child(n + 3) { border-top: 1px solid var(--workspace-divider); }
+}
 .quadrant-lane[data-quadrant='high'] { --quadrant-accent: var(--destructive); }
 .quadrant-lane[data-quadrant='medium'] { --quadrant-accent: var(--link); }
 .quadrant-lane[data-quadrant='low'] { --quadrant-accent: var(--warning); }
@@ -114,8 +133,11 @@
 .quadrant-lane-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted-foreground); }
 .quadrant-count { margin-left: auto; flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 .dovun-task-content .quadrant-lane .task-rows > .quadrant-row:last-child .task-row { border-bottom: 0; }
+/* 拖拽的浮层跟随指针画在 portal 里，源行留在原地淡出占位。 */
 .quadrant-row[data-dragging] { position: relative; z-index: 20; }
-.dovun-task-content .quadrant-row[data-dragging] .task-row { background: var(--workspace-sheet-paint); box-shadow: 0 8px 20px -10px rgb(0 0 0 / 30%); }
+.dovun-task-content .quadrant-row[data-dragging] .task-row { opacity: .4; }
+.quadrant-drag-ghost { pointer-events: none; }
+.quadrant-drag-ghost .task-row { background: var(--workspace-sheet-paint); box-shadow: 0 8px 20px -10px rgb(0 0 0 / 30%); border-radius: 10px; }
 .quadrant-empty { display: grid; flex: 1; place-items: center; min-height: 72px; font-size: 12px; color: color-mix(in srgb, var(--muted-foreground) 75%, transparent); }
 .dovun-task-content .quadrant-lane .quadrant-completed { margin-top: 2px; border-top: 1px solid var(--workspace-divider); }
 .quadrant-hint { padding-inline: 4px; font-size: 12px; color: var(--muted-foreground); }
