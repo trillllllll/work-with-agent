@@ -41,22 +41,25 @@ async function cardStyle(card: Locator) {
   });
 }
 
+/** Diff rows: label above values on narrow cards, beside them from 480px; old → new stay on one line. */
 async function expectDiffLayout(card: Locator) {
   await expandChanges(card);
-  await expect.poll(async () => card.locator('.review-diff').first().evaluate((el) => {
+  await expect.poll(async () => card.locator('[data-testid="review-changes"] .review-field[data-field="dueDate"]').first().evaluate((el) => {
     const host = el.closest('.task-batch-card');
-    const spans = [...el.children] as HTMLElement[];
-    if (!host || spans.length < 3) return 'pending';
+    const label = el.querySelector('.review-field-label')?.getBoundingClientRect();
+    const values = el.querySelector('.review-field-values')?.getBoundingClientRect();
+    const before = el.querySelector('[data-side="before"]')?.getBoundingClientRect();
+    const after = el.querySelector('[data-side="after"]')?.getBoundingClientRect();
+    if (!host || !label || !values || !before || !after || before.height < 8 || after.height < 8) return 'pending';
     const style = getComputedStyle(host);
     const inner = host.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
-    const before = spans[0].getBoundingClientRect();
-    const after = spans[2].getBoundingClientRect();
-    if (before.height < 8 || after.height < 8) return 'pending';
-    if (inner >= 480) {
-      return after.x > before.x + 40 && Math.abs(after.y - before.y) < 8 ? 'ok' : `wide ${Math.round(inner)}`;
-    }
-    return after.y > before.y + 8 && Math.abs(after.x - before.x) < 8 ? 'ok' : `narrow ${Math.round(inner)}`;
+    if (Math.abs(after.y - before.y) >= 8 || after.x <= before.x) return `values wrap ${Math.round(inner)}`;
+    if (inner >= 480) return values.x > label.x + 40 && Math.abs(values.y - label.y) < 8 ? 'ok' : `wide ${Math.round(inner)}`;
+    return values.y > label.y + 8 && Math.abs(values.x - label.x) < 8 ? 'ok' : `narrow ${Math.round(inner)}`;
   })).toBe('ok');
+  const dueDate = card.locator('[data-testid="review-changes"] .review-field[data-field="dueDate"]').first();
+  await expect(dueDate.locator('[data-side="before"]')).toHaveText('2026-10-15');
+  await expect(dueDate.locator('[data-side="after"]')).toHaveText('2026-10-16');
 }
 
 test.beforeEach(async ({ page, request }) => {
@@ -144,7 +147,7 @@ test('深色审批卡使用约定颜色', async ({ page, isMobile, request }) =>
   await card.screenshot({ path: '/tmp/wwa-approval-dark.png' });
 });
 
-test('窄屏前后对比上下排列，主按钮独占一行', async ({ page, isMobile, request }) => {
+test('窄屏字段名在上、原值与新值同行，主按钮独占一行', async ({ page, isMobile, request }) => {
   test.skip(Boolean(isMobile), '窄屏由视口尺寸覆盖，不重复移动项目');
   await seedSchedule(request);
   await page.setViewportSize({ width: 390, height: 844 });

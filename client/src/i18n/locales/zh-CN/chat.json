@@ -378,6 +378,81 @@
     }
   },
   "review": {
+    "op": {
+      "will": {
+        "create": "将新建",
+        "update": "将修改",
+        "delete": "将删除",
+        "restore": "将恢复",
+        "archive": "将归档",
+        "retire": "将停用"
+      },
+      "done": {
+        "create": "已新建",
+        "update": "已修改",
+        "delete": "已删除",
+        "restore": "已恢复",
+        "archive": "已归档",
+        "retire": "已停用"
+      },
+      "not": {
+        "create": "未新建",
+        "update": "未修改",
+        "delete": "未删除",
+        "restore": "未恢复",
+        "archive": "未归档",
+        "retire": "未停用"
+      },
+      "plain": {
+        "create": "新建",
+        "update": "修改",
+        "delete": "删除",
+        "restore": "恢复",
+        "archive": "归档",
+        "retire": "停用"
+      }
+    },
+    "count": {
+      "create_other": "新建 {{count}}",
+      "update_other": "修改 {{count}}",
+      "delete_other": "删除 {{count}}",
+      "other_other": "其他 {{count}}",
+      "fields_other": "改动字段 {{count}} 处"
+    },
+    "diff": {
+      "listLabel": "修改清单",
+      "unset": "未设置",
+      "cleared": "清空",
+      "empty": "空",
+      "topLevel": "顶级",
+      "inbox": "收集箱",
+      "rootFolder": "根目录",
+      "existingTask": "已有任务",
+      "existingList": "已有清单",
+      "existingFolder": "已有文件夹",
+      "createdRef": "{{title}}（新建）",
+      "wasTag": "原",
+      "nowTag": "改为",
+      "srBefore": "原值：",
+      "srAfter": "，改为：",
+      "srSet": "设为：",
+      "expandText": "展开全文",
+      "collapseText": "收起",
+      "childrenCreated": {
+        "will_other": "下面将新建 {{count}} 个子任务",
+        "done_other": "下面已新建 {{count}} 个子任务",
+        "not_other": "下面未新建 {{count}} 个子任务",
+        "plain_other": "下面新建 {{count}} 个子任务"
+      },
+      "children_other": "子任务 {{count}} 个",
+      "restHead_other": "还有 {{count}} 项：",
+      "restItem": "{{verb}}「{{title}}」",
+      "restFields": "{{verb}}「{{title}}」的{{fields}}",
+      "joiner": "、",
+      "separator": "；",
+      "expandRest_other": "展开其余 {{count}} 项",
+      "collapseRest_other": "收起其余 {{count}} 项"
+    },
     "collapseDiff": "收起差异",
     "expandDiff": "展开完整差异",
     "untitled": "未命名",
