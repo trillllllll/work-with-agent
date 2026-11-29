@@ -134,12 +134,14 @@
     "checksPassed": "比对通过",
     "decision": "{{decision}}：{{comment}}",
     "providerUnavailable": "电脑「{{name}}」上没有可用的 {{provider}}",
-    "parallelOver": "（超过并发上限 {{max}}）"
+    "parallelOver": "（超过并发上限 {{max}}）",
+    "moreActions": "更多操作",
+    "cancelRound": "取消本轮编排"
   },
   "worktrees": {
     "aria": "Worktree 管理",
     "title": "Worktree 管理",
-    "intro": "这里列出各台电脑为主控编排建的 worktree。列表和删除都由那台电脑在本机完成，服务端只看到它上报的结果。删除前会出确认卡片；有未提交改动或正被编排使用的 worktree 不会删除。",
+    "intro": "删除前会出确认卡片；有未提交改动或正被编排使用的 worktree 不会删除。",
     "loading": "正在加载…",
     "empty": "还没有电脑。在「设置 → 主控与电脑」里添加。",
     "nodeSection": "电脑 {{name}}",

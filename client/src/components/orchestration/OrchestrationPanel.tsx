@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api.js';
 import { intlLocale, t as translate } from '@/i18n/index.js';
 import { Button } from '@/components/ui/button.js';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
+import { Ellipsis } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.js';
 import { Textarea } from '@/components/ui/textarea.js';
@@ -62,7 +64,7 @@ function OrchestrationDialog({ taskId, focusId, onClose }: { taskId: string; foc
   const showDraft = draft;
   return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent className="max-h-[90dvh] max-w-[min(48rem,calc(100%-2rem))] overflow-y-auto" onPointerDownOutside={(event) => { if (insideVerdictDialog(event)) event.preventDefault(); }} onInteractOutside={(event) => { if (insideVerdictDialog(event)) event.preventDefault(); }} onFocusOutside={(event) => { if (insideVerdictDialog(event)) event.preventDefault(); }}>
-      <DialogHeader><DialogTitle>{t('panel.title')}</DialogTitle><DialogDescription>{t('panel.description')}</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>{t('panel.title')}</DialogTitle><DialogDescription className="sr-only">{t('panel.description')}</DialogDescription></DialogHeader>
       {showDraft ? <LaunchForm draft={showDraft} taskId={taskId} onStarted={() => { setDraft(null); void client.invalidateQueries({ queryKey: ['orchestrations'] }); }} />
         : current && current.status !== 'draft' ? <Progress row={detail.data ?? current} onRedispatch={(next) => setDraft(next)} />
           : <div className="space-y-3">
@@ -151,6 +153,18 @@ function Progress({ row, onRedispatch }: { row: Orchestration; onRedispatch: (dr
   const multi = (row.nodes ?? []).length > 1;
   const primaryNode = (row.nodes ?? []).find((node) => node.primary);
   const events = (row.events ?? []).slice(-15).reverse();
+  const canPush = ['accepted', 'awaiting_acceptance'].includes(row.status);
+  const canPr = canPush && !!row.pushedAt && !row.pullRequestUrl && !!primaryNode?.gh;
+  const canRedispatch = ['running', 'paused', 'awaiting_acceptance', 'accepted', 'cancelled', 'rejected'].includes(row.status);
+  const canCancel = ['running', 'paused', 'awaiting_acceptance'].includes(row.status);
+  // Only the round's next step stays visible (push, then PR after acceptance; redispatch once a round has ended). The rest sit in "…".
+  const pushFirst = row.status === 'accepted' && !row.pushedAt;
+  const prFirst = row.status === 'accepted' && canPr;
+  const redispatchFirst = ['cancelled', 'rejected'].includes(row.status);
+  const menuPush = canPush && !pushFirst;
+  const menuPr = canPr && !prFirst;
+  const menuRedispatch = canRedispatch && !redispatchFirst;
+  const prBusy = steps.some((step) => step.kind === 'pull_request' && step.status === 'dispatched');
   const nodeList = (row.nodes ?? []).map((node) => `${node.name}${node.primary ? t('panel.primaryMark') : ''}${node.online ? '' : t('panel.offlineMark')}`).join(t('panel.sep'));
   return <div className="space-y-4 text-sm">
     <div className="flex flex-wrap items-center gap-2"><span className="rounded bg-muted px-2 py-0.5 font-medium">{orchestrationStatusLabels[row.status] ?? row.status}</span><span>{t('panel.round', { round: row.round })}</span><code className="text-xs">{row.integrationBranch}</code>{row.integrationHead && <code className="text-xs">{row.integrationHead.slice(0, 10)}</code>}{multi ? <span className="text-xs text-muted-foreground">{t('panel.nodes', { list: nodeList })}</span> : row.node && <span className="text-xs text-muted-foreground">{t('panel.nodeOne', { name: row.node.name, state: row.node.online ? t('panel.onlineMark') : t('panel.offlineMark') })}</span>}</div>
@@ -174,15 +188,23 @@ function Progress({ row, onRedispatch }: { row: Orchestration; onRedispatch: (dr
       {step.error && <div className="w-full text-xs text-muted-foreground">{step.error}</div>}
       <StepUsage step={step} jobs={row.jobs} />
     </li>)}</ul>
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       {row.status === 'running' && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: 'pause' })}>{t('panel.pause')}</Button>}
       {row.status === 'paused' && row.pauseReason !== 'computer_offline' && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: 'resume' })}>{t('panel.resume')}</Button>}
       {row.status === 'awaiting_acceptance' && <Button size="sm" data-testid="orchestration-accept" onClick={() => { setNote(''); setAcceptOpen(true); }}>{t('panel.acceptWithNote')}</Button>}
       {row.status === 'awaiting_acceptance' && <Button size="sm" variant="outline" data-testid="orchestration-reject" onClick={() => { setReason(''); setRejectOpen(true); }}>{t('panel.reject')}</Button>}
-      {['accepted', 'awaiting_acceptance'].includes(row.status) && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: 'push' })}>{row.pushedAt ? t('panel.pushAgain') : t('panel.push')}</Button>}
-      {['accepted', 'awaiting_acceptance'].includes(row.status) && row.pushedAt && !row.pullRequestUrl && primaryNode?.gh && <Button size="sm" variant="outline" disabled={steps.some((step) => step.kind === 'pull_request' && step.status === 'dispatched')} onClick={() => act.mutate({ path: 'pull-request' })}>{t('panel.createPr')}</Button>}
-      {['running', 'paused', 'awaiting_acceptance', 'accepted', 'cancelled', 'rejected'].includes(row.status) && <Button size="sm" variant="ghost" onClick={() => act.mutate({ path: 'redispatch' })}>{t('panel.redispatch')}</Button>}
-      {['running', 'paused', 'awaiting_acceptance'].includes(row.status) && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => act.mutate({ path: 'cancel' })}>{t('panel.cancel')}</Button>}
+      {pushFirst && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: 'push' })}>{t('panel.push')}</Button>}
+      {prFirst && <Button size="sm" variant="outline" disabled={prBusy} onClick={() => act.mutate({ path: 'pull-request' })}>{t('panel.createPr')}</Button>}
+      {redispatchFirst && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: 'redispatch' })}>{t('panel.redispatch')}</Button>}
+      {menuPush || menuPr || menuRedispatch || canCancel ? <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" data-testid="orchestration-more" aria-label={t('panel.moreActions')} title={t('panel.moreActions')}><Ellipsis /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          {menuPush && <DropdownMenuItem onSelect={() => act.mutate({ path: 'push' })}>{row.pushedAt ? t('panel.pushAgain') : t('panel.push')}</DropdownMenuItem>}
+          {menuPr && <DropdownMenuItem disabled={prBusy} onSelect={() => act.mutate({ path: 'pull-request' })}>{t('panel.createPr')}</DropdownMenuItem>}
+          {menuRedispatch && <DropdownMenuItem onSelect={() => act.mutate({ path: 'redispatch' })}>{t('panel.redispatch')}</DropdownMenuItem>}
+          {canCancel && <>{(menuPush || menuPr || menuRedispatch) && <DropdownMenuSeparator />}<DropdownMenuItem variant="destructive" onSelect={() => act.mutate({ path: 'cancel' })}>{t('panel.cancelRound')}</DropdownMenuItem></>}
+        </DropdownMenuContent>
+      </DropdownMenu> : null}
     </div>
     <Dialog open={acceptOpen} onOpenChange={setAcceptOpen}>
       <DialogContent data-testid="accept-dialog">

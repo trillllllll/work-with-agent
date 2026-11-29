@@ -82,7 +82,6 @@ export function RunsPage() {
     selectProject={(project) => setQuery({ project, sessionId: null })} />;
   return <section className="workspace-page mx-auto max-w-5xl space-y-5 p-5 sm:p-7">
     <h1 className="text-2xl font-semibold">{t('handoff.runsTitle')}</h1>
-    <p className="text-sm text-muted-foreground">{t('handoff.runsDescription')}</p>
     {navigation}
     {tab === 'orchestrations' ? <OrchestrationRunsList /> : tab === 'stats' ? <DispatchStatsView rangeFrom={query.from} rangeTo={query.to} /> : <HandoffRunsList />}
   </section>;
@@ -90,7 +89,7 @@ export function RunsPage() {
 function HandoffRunsList() {
   const { t } = useTranslation('workspace');
   const list = useQuery({ queryKey: ['handoffs'], queryFn: () => api<any[]>('/api/v1/handoffs'), refetchInterval: 5000 });
-  return <>{list.error && <p role="alert">{list.error.message}</p>}{list.isLoading ? <p>{t('handoff.loading')}</p> : list.data?.length ? <Surface tone="sheet" className="workspace-rows">{list.data.map((handoff) => <HandoffCard key={handoff.id} handoff={handoff} />)}</Surface> : !list.error && <p className="py-8 text-sm text-muted-foreground">{t('handoff.empty')}</p>}</>;
+  return <>{list.error && <p role="alert">{list.error.message}</p>}{list.isLoading ? <p>{t('handoff.loading')}</p> : list.data?.length ? <Surface tone="sheet" className="workspace-rows">{list.data.map((handoff) => <HandoffCard key={handoff.id} handoff={handoff} />)}</Surface> : !list.error && <p className="py-8 text-sm text-muted-foreground">{t('handoff.empty')} {t('handoff.runsDescription')}</p>}</>;
 }
 function HandoffCard({ handoff: initial, task }: { handoff: any; task?: Task }) {
   const { t } = useTranslation('workspace');
@@ -144,7 +143,7 @@ function ReviewSummary({ text }: { text: string }) {
     <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(true)}>{t('handoff.expand')}</Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent surface="glass" className="max-h-[min(85dvh,calc(100%-3rem))] max-w-[min(42rem,calc(100%-3rem))] overflow-y-auto">
-        <DialogHeader><DialogTitle>{t('handoff.resultTitle')}</DialogTitle><DialogDescription>{t('handoff.resultDescription')}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{t('handoff.resultTitle')}</DialogTitle><DialogDescription className="sr-only">{t('handoff.resultDescription')}</DialogDescription></DialogHeader>
         <BodyText text={text} format="markdown" />
       </DialogContent>
     </Dialog>
@@ -161,7 +160,7 @@ function ArtifactPreview({ content, encoding, markdown }: { content: string; enc
     {long && <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(true)}>{t('handoff.expand')}</Button>}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent surface="glass" className="max-h-[min(85dvh,calc(100%-3rem))] max-w-[min(42rem,calc(100%-3rem))] overflow-y-auto">
-        <DialogHeader><DialogTitle>{t('handoff.artifactTitle')}</DialogTitle><DialogDescription>{t('handoff.artifactDescription')}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{t('handoff.artifactTitle')}</DialogTitle><DialogDescription className="sr-only">{t('handoff.artifactDescription')}</DialogDescription></DialogHeader>
         <BodyText text={content} format={markdown ? 'markdown' : 'plain'} mono={!markdown} />
       </DialogContent>
     </Dialog>
