@@ -29,13 +29,11 @@ export function Panel({ children, className }: { children: ReactNode; className?
   return <Surface as="div" tone="subtle" className={cn('workspace-stats-panel min-w-0 py-4', className)}>{children}</Surface>;
 }
 
-export function SectionFrame({ id, title, summary, link, children }: { id: 'tasks' | 'focus' | 'plan' | 'ai' | 'assistant'; title: string; summary?: string; link?: { label: string; onClick: () => void }; children: ReactNode }) {
+// 分区不再放跳转链接：顶部 KPI 卡已经是同一页面的入口。
+export function SectionFrame({ id, title, summary, children }: { id: 'tasks' | 'focus' | 'plan' | 'ai' | 'assistant'; title: string; summary?: string; children: ReactNode }) {
   return (
     <Surface as="section" tone="sheet" data-testid={`stats-section-${id}`} className="min-w-0 space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {link && <Button variant="link" size="bare" type="button" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={link.onClick}>{link.label}</Button>}
-      </div>
+      <h2 className="text-lg font-semibold">{title}</h2>
       {summary && <p className="text-sm text-muted-foreground">{summary}</p>}
       {children}
     </Surface>

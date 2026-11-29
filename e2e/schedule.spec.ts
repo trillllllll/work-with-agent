@@ -318,12 +318,12 @@ test('空白处创建支持输入法和取消，完成后保留且隐藏选择�
   const block = page.locator(`[data-task-id="${rows[0].id}"]`);
   await block.getByLabel('完成任务：输入法创建', { exact: true }).click();
   await expect(block.getByLabel('重开任务：输入法创建')).toBeChecked();
-  await page.getByRole('button', { name: '显示设置' }).click();
-  await page.getByLabel('显示已完成', { exact: true }).uncheck();
+  await page.getByRole('button', { name: '更多规划操作', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: '显示已完成', exact: true }).click();
   await expect(block).toHaveCount(0);
-  await page.reload(); await page.getByRole('button', { name: '显示设置' }).click();
-  await expect(page.getByLabel('显示已完成', { exact: true })).not.toBeChecked();
-  await page.getByLabel('显示已完成', { exact: true }).check(); await expect(block).toHaveCount(1);
+  await page.reload(); await page.getByRole('button', { name: '更多规划操作', exact: true }).click();
+  await expect(page.getByRole('menuitemcheckbox', { name: '显示已完成', exact: true })).toHaveAttribute('aria-checked', 'false');
+  await page.getByRole('menuitemcheckbox', { name: '显示已完成', exact: true }).click(); await expect(block).toHaveCount(1);
 });
 
 test('安排任务超过50条可搜索、筛选并打开，窄屏周视图没有页面溢出', async ({ page, request }) => {

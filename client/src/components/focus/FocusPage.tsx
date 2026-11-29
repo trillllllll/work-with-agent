@@ -3,12 +3,13 @@ import { Input } from '@/components/ui/input.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import { useTranslation } from 'react-i18next';
 import { usePageContext } from '@/lib/assistant-context.js';
-import { Pause, Play, SkipForward, Square, Timer } from 'lucide-react';
+import { Ellipsis, Pause, Play, SkipForward, Square, Timer } from 'lucide-react';
 import { PanelHeader } from '@/components/ui/panel-header.js';
 import { useLocalDate, useFocusSessions, useTasks } from '@/hooks/useTodo.js';
 import { addDays, formatTime, mondayOf } from '@/lib/schedule.js';
 import { elapsedRatio, phaseLabel, type FocusPhase } from '@/lib/focus.js';
 import { Button } from '@/components/ui/button.js';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.js';
 import { cn } from '@/lib/utils.js';
 import { useFocus } from './FocusProvider.js';
 
@@ -52,14 +53,24 @@ export function FocusPage({ presentation = 'direct', onExpand, onShrink, onClose
   const circumference = 2 * Math.PI * radius;
   const askNotification = () => { if (typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission(); };
 
+  // 时长与自动休息很少改，收进「更多」；计时进行中保持只读。
+  const settings = <Popover>
+    <PopoverTrigger asChild><Button type="button" variant="ghost" size="icon-sm" aria-label={t('focus.more')}><Ellipsis /></Button></PopoverTrigger>
+    <PopoverContent align="end" className="grid w-64 gap-3 text-sm">
+      <label className="flex items-center justify-between gap-2">{t('focus.focusDuration')}<span className="flex items-center gap-2"><Input type="number" min={5} max={120} className="glass-subtle w-20 rounded-lg px-2 py-1" aria-label={t('focus.focusDuration')} disabled={state.phase !== 'idle'} value={state.plannedMinutes} onChange={(event) => dispatch({ type: 'SET_DURATIONS', plannedMinutes: Number(event.target.value), breakMinutes: state.breakMinutes })} />{t('focus.minuteUnit')}</span></label>
+      <label className="flex items-center justify-between gap-2">{t('focus.breakDuration')}<span className="flex items-center gap-2"><Input type="number" min={1} max={30} className="glass-subtle w-20 rounded-lg px-2 py-1" aria-label={t('focus.breakDuration')} disabled={state.phase !== 'idle'} value={state.breakMinutes} onChange={(event) => dispatch({ type: 'SET_DURATIONS', plannedMinutes: state.plannedMinutes, breakMinutes: Number(event.target.value) })} />{t('focus.minuteUnit')}</span></label>
+      <label className="flex items-center gap-2"><Checkbox  className="accent-[var(--primary)]" checked={state.autoStartBreak} disabled={state.phase !== 'idle'} onChange={(event) => dispatch({ type: 'SET_DURATIONS', plannedMinutes: state.plannedMinutes, breakMinutes: state.breakMinutes, autoStartBreak: event.target.checked })} />{t('focus.autoStartBreak')}</label>
+    </PopoverContent>
+  </Popover>;
+
   return <div data-testid="focus-page" data-presentation={presentation} className={compact ? 'flex h-full min-h-0 flex-col' : 'flex min-h-full flex-col'}>
     {presentation !== 'side' && <FocusPageContext taskId={state.taskId ?? ''} phase={state.phase} dateFrom={days[0] ?? today} dateTo={days[6] ?? today} />}
-    {compact && <PanelHeader className="assistant-header shrink-0 gap-2 border-b px-4 py-3" mainClassName="flex items-center gap-2" nav={{ close: onClose ? { onClick: onClose, label: t('focus.collapse') } : undefined, expand: onExpand ? { onClick: onExpand, label: t('focus.expand') } : undefined }}>
+    {compact && <PanelHeader className="assistant-header shrink-0 gap-2 border-b px-4 py-3" mainClassName="flex items-center gap-2" actions={settings} nav={{ close: onClose ? { onClick: onClose, label: t('focus.collapse') } : undefined, expand: onExpand ? { onClick: onExpand, label: t('focus.expand') } : undefined }}>
       <Timer className="size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">{t('focus.title')}</h2><span className="text-[10px] text-muted-foreground" role="status">{phaseLabel(state.phase)}</span></div>
+      <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{t('focus.title')}</h2>
     </PanelHeader>}
     <div className={compact ? 'glass-scrollbar min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-3' : 'mx-auto w-full max-w-5xl space-y-6 p-5 sm:p-7'}>
-    {!compact && <PanelHeader as="div" className="gap-2" nav={presentation === 'expanded' && onShrink ? { shrink: { onClick: onShrink, label: t('focus.shrink') } } : undefined}><h1 className="truncate text-2xl font-semibold">{t('focus.title')}</h1></PanelHeader>}
+    {!compact && <PanelHeader as="div" className="gap-2" actions={settings} nav={presentation === 'expanded' && onShrink ? { shrink: { onClick: onShrink, label: t('focus.shrink') } } : undefined}><h1 className="truncate text-2xl font-semibold">{t('focus.title')}</h1></PanelHeader>}
     <Surface as="section" tone="sheet" className={compact ? 'glass-subtle flex flex-col items-center gap-4 rounded-2xl p-4' : 'glass-subtle flex flex-col items-center gap-6 rounded-2xl p-8'}>
       <div className={compact ? 'relative grid size-[180px] place-items-center' : 'relative grid size-[240px] place-items-center'}>
         <svg width={ring} height={ring} viewBox={`0 0 ${ring} ${ring}`} aria-hidden="true">
@@ -68,7 +79,7 @@ export function FocusPage({ presentation = 'direct', onExpand, onShrink, onClose
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <p data-testid="focus-remaining" className={compact ? 'text-[32px] font-semibold tabular-nums' : 'text-[40px] font-semibold tabular-nums'}>{remainingLabel}</p>
-          <p className={compact ? 'text-xs text-muted-foreground' : 'text-sm text-muted-foreground'}>{phaseLabel(state.phase)}</p>
+          <p role="status" className={compact ? 'text-xs text-muted-foreground' : 'text-sm text-muted-foreground'}>{phaseLabel(state.phase)}</p>
           <p className={compact ? 'max-w-[150px] truncate text-xs' : 'max-w-[320px] truncate text-[13px]'}>{state.taskTitle || t('focus.free')}</p>
         </div>
       </div>
@@ -82,11 +93,6 @@ export function FocusPage({ presentation = 'direct', onExpand, onShrink, onClose
         {(state.phase === 'focusing' || state.phase === 'focusPaused') && <Button type="button" variant="secondary" onClick={() => dispatch({ type: 'STOP_EARLY', now: Date.now() })}><Square className="size-4" strokeWidth={1.75} />{t('focus.endAndLog')}</Button>}
         {(state.phase === 'breaking' || state.phase === 'breakPaused' || state.phase === 'breakReady') && <Button type="button" variant="secondary" onClick={() => dispatch({ type: 'SKIP_BREAK' })}><SkipForward className="size-4" strokeWidth={1.75} />{t('focus.skipBreak')}</Button>}
       </div>
-    </Surface>
-    <Surface as="section" tone="subtle" className={compact ? 'flex flex-wrap items-center gap-3 rounded-xl p-3 text-sm' : 'flex flex-wrap items-center gap-4 rounded-xl p-4 text-sm'}>
-      <label className="flex items-center gap-2">{t('focus.focusDuration')}<Input type="number" min={5} max={120} className="glass-subtle w-20 rounded-lg px-2 py-1" aria-label={t('focus.focusDuration')} disabled={state.phase !== 'idle'} value={state.plannedMinutes} onChange={(event) => dispatch({ type: 'SET_DURATIONS', plannedMinutes: Number(event.target.value), breakMinutes: state.breakMinutes })} />{t('focus.minuteUnit')}</label>
-      <label className="flex items-center gap-2">{t('focus.breakDuration')}<Input type="number" min={1} max={30} className="glass-subtle w-20 rounded-lg px-2 py-1" aria-label={t('focus.breakDuration')} disabled={state.phase !== 'idle'} value={state.breakMinutes} onChange={(event) => dispatch({ type: 'SET_DURATIONS', plannedMinutes: state.plannedMinutes, breakMinutes: Number(event.target.value) })} />{t('focus.minuteUnit')}</label>
-      <label className="flex items-center gap-2"><Checkbox  className="accent-[var(--primary)]" checked={state.autoStartBreak} disabled={state.phase !== 'idle'} onChange={(event) => dispatch({ type: 'SET_DURATIONS', plannedMinutes: state.plannedMinutes, breakMinutes: state.breakMinutes, autoStartBreak: event.target.checked })} />{t('focus.autoStartBreak')}</label>
     </Surface>
     <section className={compact ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-2 gap-4'}>
       <Surface as="article" tone="subtle" className="rounded-xl p-4">

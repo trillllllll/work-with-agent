@@ -1,6 +1,5 @@
 {
   "title": "统计",
-  "description": "完成、专注、规划和 AI 使用，按本地日历汇总。",
   "computedIn": "按 {{tz}} 计算 · {{time}} 更新",
   "computedZone": "按 {{tz}} 计算",
   "loading": "正在加载统计",
@@ -67,7 +66,6 @@
   "tasks": {
     "title": "任务完成",
     "summary": "完成 {{completed}} · 新增 {{created}} · 逾期 {{overdue}}",
-    "link": "搜索",
     "trend": "完成趋势",
     "legendDone": "完成",
     "legendCreated": "新增",
@@ -89,7 +87,6 @@
   "focus": {
     "title": "专注时间",
     "summary": "{{duration}} · {{sessions}} 次 · 日均 {{average}}",
-    "link": "专注页",
     "daily": "每日时长",
     "chartLabel": "每日专注时长，合计 {{duration}}",
     "sessionsLabel": "次数",
@@ -103,7 +100,6 @@
   "plan": {
     "title": "规划执行",
     "summary": "计划 {{planned}} · 按时完成 {{percent}} · 计划 {{plannedDuration}} / 专注 {{focusDuration}}",
-    "link": "规划页",
     "stacked": "按时完成情况",
     "onTime": "按时完成",
     "late": "延后",
@@ -172,7 +168,6 @@
   },
   "aiUsage": {
     "title": "AI 助手用量",
-    "summary": "{{count}} 次请求 · token {{tokens}}",
     "requests": "请求次数",
     "input": "输入 token",
     "output": "输出 token",

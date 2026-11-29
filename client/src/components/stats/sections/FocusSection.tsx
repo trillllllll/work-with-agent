@@ -21,7 +21,6 @@ export function FocusSection({ data, range, nav, onRetry }: { data: StatsFocusSe
       id="focus"
       title={t('focus.title')}
       summary={t('focus.summary', { duration: durationText(data.minutes.value, t), sessions: data.sessions.value, average: durationText(dailyAverage, t) })}
-      link={{ label: t('focus.link'), onClick: () => nav.go('#/focus') }}
     >
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Panel className="space-y-3">

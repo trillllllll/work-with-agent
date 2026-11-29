@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
@@ -143,12 +143,12 @@ function EditorCard({ draft, errors, disabled, onChange, onBlur, onDelete }: {
   </article>;
 }
 
-export function TimeBandControls() {
+/** 时间段分组的编辑弹窗；入口在规划页「更多」菜单，关闭后焦点回到 returnFocusRef。 */
+export function TimeBandDialog({ open, onOpenChange, returnFocusRef }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocusRef?: RefObject<HTMLElement | null> }) {
   const { t } = useTranslation('plan');
   const queryClient = useQueryClient();
   const query = usePlanTimeBands();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const setOpen = onOpenChange;
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [errors, setErrors] = useState<Record<string, FieldErrors>>({});
   const [saving, setSaving] = useState(false);
@@ -166,12 +166,16 @@ export function TimeBandControls() {
     setErrors({});
     setSaveError(null);
   };
-  const openDialog = () => {
-    setSaveError(null);
-    setErrors({});
-    setDrafts(query.isSuccess ? query.data.bands.map((band) => toDraft(structuredClone(band))) : null);
-    setOpen(true);
-  };
+  // 每次打开都从已保存的值重新起草，丢弃上次取消的草稿。
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (open && !wasOpen.current) {
+      setSaveError(null);
+      setErrors({});
+      setDrafts(query.isSuccess ? query.data.bands.map((band) => toDraft(structuredClone(band))) : null);
+    }
+    wasOpen.current = open;
+  }, [open, query.isSuccess, query.data]);
   const update = (id: string, next: Draft) => {
     setDrafts((current) => current?.map((draft) => draft.id === id ? next : draft) ?? current);
   };
@@ -212,10 +216,7 @@ export function TimeBandControls() {
   };
   const atLimit = (drafts?.length ?? 0) >= 100;
 
-  return <>
-    <Button variant="input" size="bare" ref={triggerRef} type="button" className="inline-flex items-center justify-center rounded-md" style={{ height: 36, paddingLeft: 12, paddingRight: 12, fontSize: 14 }} onClick={openDialog}>{t('timeBand.open')}</Button>
-    {query.isError && <p role="alert" className="flex items-center gap-2 text-xs text-destructive">{t('timeBand.loadFailed')}<Button variant="link" size="bare" type="button" className="underline" onClick={() => { void query.refetch(); }}>{t('timeBand.retry')}</Button></p>}
-    <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
+  return <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
       <DialogContent
         surface="glass"
         className="flex w-[min(640px,calc(100vw-32px))] max-w-none flex-col gap-4 overflow-hidden p-6 max-[639px]:p-4"
@@ -223,7 +224,7 @@ export function TimeBandControls() {
         onEscapeKeyDown={(event) => { if (saving) event.preventDefault(); }}
         onPointerDownOutside={(event) => { if (saving) event.preventDefault(); }}
         onInteractOutside={(event) => { if (saving) event.preventDefault(); }}
-        onCloseAutoFocus={(event) => { event.preventDefault(); triggerRef.current?.focus(); }}
+        onCloseAutoFocus={(event) => { if (!returnFocusRef?.current) return; event.preventDefault(); returnFocusRef.current.focus(); }}
       >
         <DialogHeader>
           <DialogTitle style={{ fontSize: 18, lineHeight: '28px', fontWeight: 600 }}>{t('timeBand.title')}</DialogTitle>
@@ -251,6 +252,13 @@ export function TimeBandControls() {
           </fieldset>
         </form>}
       </DialogContent>
-    </Dialog>
-  </>;
+    </Dialog>;
+}
+
+/** 时间段读取失败的提示留在页面上，不随入口一起收进菜单。 */
+export function TimeBandLoadError() {
+  const { t } = useTranslation('plan');
+  const query = usePlanTimeBands();
+  if (!query.isError) return null;
+  return <p role="alert" className="flex items-center gap-2 text-xs text-destructive">{t('timeBand.loadFailed')}<Button variant="link" size="bare" type="button" className="underline" onClick={() => { void query.refetch(); }}>{t('timeBand.retry')}</Button></p>;
 }

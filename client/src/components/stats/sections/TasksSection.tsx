@@ -25,7 +25,6 @@ export function TasksSection({ data, range, nav, onRetry }: { data: StatsTasksSe
       id="tasks"
       title={t('tasks.title')}
       summary={t('tasks.summary', { completed: data.completed.value, created: data.created.value, overdue: data.overdue })}
-      link={{ label: t('tasks.link'), onClick: () => nav.go('#/search') }}
     >
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Panel className="space-y-3">

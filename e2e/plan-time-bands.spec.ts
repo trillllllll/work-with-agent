@@ -20,6 +20,11 @@ const lunch = {
   weekdays: [1, 2, 3, 4, 5],
   color: 'green',
 };
+/** 时间段入口在规划页「更多」菜单里。 */
+async function openBands(page: Page) {
+  await page.getByRole('button', { name: '更多规划操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '管理时间段…', exact: true }).click();
+}
 const csrf = createHash('sha256').update('csrf:wwa-e2e-owner-session').digest('hex');
 
 test.use({ timezoneId: 'Asia/Shanghai' });
@@ -91,7 +96,7 @@ test('日视图按重叠规则绘制不透明背景', async ({ page, request }, 
 
 test('从空状态添加后重新加载仍保持名称、时间、星期和颜色', async ({ page }) => {
   await openPlan(page);
-  await page.getByRole('button', { name: '时间段', exact: true }).click();
+  await openBands(page);
   const dialog = page.getByRole('dialog', { name: '时间段分组' });
   await expect(dialog.getByText('还没有时间段，添加后会显示在日、周时间轴上。')).toBeVisible();
   await dialog.getByRole('button', { name: '添加时间段', exact: true }).click();
@@ -105,7 +110,7 @@ test('从空状态添加后重新加载仍保持名称、时间、星期和颜�
   await expect(dialog).toBeHidden();
   await page.reload();
   await expect(page.locator('[data-testid="time-band-day"][data-date="2026-10-12"]').getByTestId('time-band-segment')).toHaveCount(1);
-  await page.getByRole('button', { name: '时间段', exact: true }).click();
+  await openBands(page);
   await expect(dialog.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('晚间');
   await expect(dialog.getByRole('textbox', { name: '开始时间', exact: true })).toHaveValue('18:00');
   await expect(dialog.getByRole('textbox', { name: '结束时间', exact: true })).toHaveValue('21:00');
@@ -118,7 +123,7 @@ test('从空状态添加后重新加载仍保持名称、时间、星期和颜�
 test('取消、Escape 和遮罩丢弃草稿，背景保持已保存的值', async ({ page, request }) => {
   await saveBands(request, [work]);
   await openPlan(page);
-  const open = () => page.getByRole('button', { name: '时间段', exact: true }).click();
+  const open = () => openBands(page);
   const dialog = page.getByRole('dialog', { name: '时间段分组' });
   const name = () => dialog.getByRole('textbox', { name: '名称', exact: true });
   await open();
@@ -143,7 +148,7 @@ test('取消、Escape 和遮罩丢弃草稿，背景保持已保存的值', asyn
 test('保存后背景位置更新，删除后背景消失', async ({ page, request }) => {
   await saveBands(request, [work]);
   await openPlan(page);
-  await page.getByRole('button', { name: '时间段', exact: true }).click();
+  await openBands(page);
   const dialog = page.getByRole('dialog', { name: '时间段分组' });
   await dialog.getByRole('textbox', { name: '结束时间', exact: true }).fill('12:00');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
@@ -154,7 +159,7 @@ test('保存后背景位置更新，删除后背景消失', async ({ page, reque
     const element = node as HTMLElement;
     return { end: element.dataset.endMinute, top: element.style.top, height: element.style.height };
   })).toEqual({ end: '720', top: '864px', height: '288px' });
-  await page.getByRole('button', { name: '时间段', exact: true }).click();
+  await openBands(page);
   await dialog.getByRole('button', { name: '删除时间段', exact: true }).click();
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -180,7 +185,7 @@ test('另一个浏览器上下文能读到同一份已保存设置', async ({ pa
     await otherPage.goto(`${process.env.E2E_UI_URL ?? 'http://127.0.0.1:5175'}/#/plan`);
     const day = otherPage.locator('[data-testid="time-band-day"][data-date="2026-10-12"]');
     await expect(day.getByTestId('time-band-segment')).toHaveCount(3);
-    await otherPage.getByRole('button', { name: '时间段', exact: true }).click();
+    await openBands(otherPage);
     const dialog = otherPage.getByRole('dialog', { name: '时间段分组' });
     await expect(dialog.getByRole('textbox', { name: '名称', exact: true }).first()).toHaveValue('工作');
     await expect(dialog.getByRole('textbox', { name: '名称', exact: true }).nth(1)).toHaveValue('午休');
@@ -202,7 +207,7 @@ test('保存失败时保留草稿和原背景，恢复后可以保存', async ({
     }
     await route.continue();
   });
-  await page.getByRole('button', { name: '时间段', exact: true }).click();
+  await openBands(page);
   const dialog = page.getByRole('dialog', { name: '时间段分组' });
   const name = dialog.getByRole('textbox', { name: '名称', exact: true }).first();
   await name.fill('改名');
@@ -216,7 +221,7 @@ test('保存失败时保留草稿和原背景，恢复后可以保存', async ({
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('时间段已保存')).toBeVisible();
-  await page.getByRole('button', { name: '时间段', exact: true }).click();
+  await openBands(page);
   await expect(dialog.getByRole('textbox', { name: '名称', exact: true }).first()).toHaveValue('改名');
 });
 
@@ -240,7 +245,7 @@ test('首次读取失败时任务仍在，不能用空列表覆盖', async ({ pa
   await expect(page.locator('[data-testid="task-block"]')).toContainText('读取失败仍显示');
   await expect(page.getByText('时间段加载失败').first()).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('button', { name: '重试', exact: true }).first()).toBeVisible();
-  await page.getByRole('button', { name: '时间段', exact: true }).click();
+  await openBands(page);
   const dialog = page.getByRole('dialog', { name: '时间段分组' });
   await expect(dialog.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: '重试', exact: true }).click();
@@ -260,7 +265,7 @@ test('周视图只在周一至周五显示，月视图没有底色', async ({ pa
   if (testInfo.project.name === 'chromium') await page.screenshot({ path: '/tmp/wwa-plan-time-bands-week.png' });
   await page.getByRole('button', { name: '月', exact: true }).click();
   await expect(page.getByTestId('time-band-layer')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '时间段', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '更多规划操作', exact: true })).toBeEnabled();
 });
 
 test('点击被背景覆盖的 10:00 时间槽仍能创建任务', async ({ page, request }) => {
@@ -293,7 +298,7 @@ test('底色不吞掉任务缩放', async ({ page, request }, testInfo) => {
 test('375px 弹窗不横向溢出，保存按钮可操作', async ({ page }, testInfo) => {
   await openPlan(page);
   await page.setViewportSize({ width: 375, height: 800 });
-  await page.getByRole('button', { name: '时间段', exact: true }).click();
+  await openBands(page);
 
   const dialog = page.getByRole('dialog', { name: '时间段分组' });
   const box = await dialog.boundingBox();
@@ -315,10 +320,10 @@ test('375px 弹窗不横向溢出，保存按钮可操作', async ({ page }, tes
   if (testInfo.project.name === 'chromium') await page.screenshot({ path: '/tmp/wwa-plan-time-bands-dialog-375.png' });
 });
 
-test('星期和颜色可键盘切换，错误有关联，关闭后焦点回到按钮', async ({ page }) => {
+test('星期和颜色可键盘切换，错误有关联，关闭后焦点回到「更多」按钮', async ({ page }) => {
   await openPlan(page);
-  const trigger = page.getByRole('button', { name: '时间段', exact: true });
-  await trigger.click();
+  const trigger = page.getByRole('button', { name: '更多规划操作', exact: true });
+  await openBands(page);
   const dialog = page.getByRole('dialog', { name: '时间段分组' });
   await dialog.getByRole('button', { name: '添加时间段', exact: true }).click();
   const monday = dialog.getByRole('button', { name: '周一', exact: true });
@@ -347,7 +352,7 @@ test('星期和颜色可键盘切换，错误有关联，关闭后焦点回到�
 
 test('结束 24:00 可以保存，并且下边界不超过一天的高度', async ({ page }) => {
   await openPlan(page);
-  await page.getByRole('button', { name: '时间段', exact: true }).click();
+  await openBands(page);
   const dialog = page.getByRole('dialog', { name: '时间段分组' });
   await dialog.getByRole('button', { name: '添加时间段', exact: true }).click();
   await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('到午夜');
@@ -364,7 +369,7 @@ test('结束 24:00 可以保存，并且下边界不超过一天的高度', asyn
   expect(geometry.end).toBe('1440');
   expect(geometry.top + geometry.height).toBeLessThanOrEqual(2304);
   await page.reload();
-  await page.getByRole('button', { name: '时间段', exact: true }).click();
+  await openBands(page);
   await expect(dialog.getByRole('textbox', { name: '结束时间', exact: true })).toHaveValue('24:00');
 });
 
