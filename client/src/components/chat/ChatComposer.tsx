@@ -14,16 +14,14 @@ const MAX_LINES = 8;
 type ChatComposerProps = {
   input: string;
   busy: boolean;
+  /** An approval the next message adjusts; focusing the input when it changes. */
   reference?: { id: string; title: string } | null;
   onChange: (value: string) => void;
   onSend: (event: FormEvent) => void;
-  onCancelReference?: () => void;
-  toolbar?: ReactNode;
-  /** Inline, always-visible controls for the shared built-in assistant layout. */
-  compactTools?: ReactNode;
+  /** The conversation's input tools trigger (ComposerToolsButton), always visible next to the input. */
+  tools?: ReactNode;
+  /** The context usage trigger (ContextUsageButton); omit when the conversation cannot report usage. */
   contextUsage?: ReactNode;
-  contextPill?: ReactNode;
-  model?: ReactNode;
   onStop?: () => void;
   stopping?: boolean;
   placeholder?: string;
@@ -38,7 +36,7 @@ type ChatComposerProps = {
 };
 
 export function ChatComposer({
-  input, busy, reference, onChange, onSend, onCancelReference, toolbar, compactTools, contextUsage, contextPill, model, onStop, stopping,
+  input, busy, reference, onChange, onSend, tools, contextUsage, onStop, stopping,
   placeholder, maxLength, actionsDisabled, sendDisabled, allowSendWhileBusy, labels, submitMode = 'separate', listenForAssistantFocus = true,
 }: ChatComposerProps) {
   const { t } = useTranslation('chat');
@@ -123,13 +121,7 @@ export function ChatComposer({
   </>;
   return (
     <form className="assistant-composer flex shrink-0 flex-col gap-2 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2" onSubmit={handleSubmit}>
-      {reference && !compactTools && (
-        <div className="flex items-center justify-between gap-3 text-xs">
-          <span>{t('composer.adjusting', { title: reference.title })}</span>
-          <Button variant="plain" size="bare" type="button" className="shrink-0" onClick={onCancelReference}>{t('composer.removeReference')}</Button>
-        </div>
-      )}
-      <Surface as="div" tone="input" className="assistant-input-box" data-compact-composer={compactTools ? true : undefined} data-tools={expanded || busy ? 'open' : 'folded'}>
+      <Surface as="div" tone="input" className="assistant-input-box" data-compact-composer data-tools={expanded || busy ? 'open' : 'folded'}>
         <div className="composer-field">
           <Textarea variant="inline"
             ref={textareaRef}
@@ -146,18 +138,10 @@ export function ChatComposer({
             onCompositionEnd={() => { composing.current = false; }}
             onKeyDown={onKeyDown}
           />
-          {compactTools}
-          {contextPill}
+          {tools}
           {contextUsage}
-          {compactTools && submitControls}
+          {submitControls}
         </div>
-        {!compactTools && <div className="composer-tools">
-          <div className="flex min-w-0 items-center gap-2">
-            {toolbar}
-            <span className="flex min-w-0 flex-1 items-center truncate text-[11px] text-muted-foreground">{model}</span>
-            {submitControls}
-          </div>
-        </div>}
       </Surface>
       {stopping && <p className="text-center text-[10px] text-muted-foreground">{t('composer.stopping')}</p>}
     </form>

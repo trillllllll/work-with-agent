@@ -5,7 +5,7 @@ const radius = 15;
 const circumference = 2 * Math.PI * radius;
 const levelText = { normal: 'text-primary', high: 'text-warning', full: 'text-destructive' } as const;
 
-export function ContextUsageRing({ stats, pending = false }: { stats: ContextUsage | null; pending?: boolean }) {
+export function ContextUsageRing({ stats, pending = false }: { stats: Pick<ContextUsage, 'estimatedInputTokens' | 'contextWindow'> | null; pending?: boolean }) {
   const percent = stats ? windowPercent(stats) : null;
   const level = usageLevel(percent);
   const arc = percent === null ? 0 : Math.max(0, Math.min(100, percent));

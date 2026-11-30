@@ -16,6 +16,7 @@ import { toolLabels } from '@/lib/api.js';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
+import { ConversationMessage } from './ConversationParts.js';
 import { ApprovalCard } from './ApprovalCard.js';
 import { LearningCard } from './LearningCard.js';
 import { ExternalPromptCard } from './ExternalPromptCard.js';
@@ -124,16 +125,23 @@ export function MessageItem({ message, processMessages, hideProcess = false, pro
   if (role === 'assistant' && !content && !failed && tools.length === 0 && !hasProcess && !message.parts?.length && !message.blocks?.length && !message.sources?.length) return null;
 
   return (
-    <CitationContext.Provider value={{ sources: message.citationSources ?? message.sources ?? [], onSelect: setSelectedSource }}><div
+    <CitationContext.Provider value={{ sources: message.citationSources ?? message.sources ?? [], onSelect: setSelectedSource }}><ConversationMessage
+      role={role}
+      bubble
       className={cn(
-        'assistant-message min-w-0',
-        role === 'user' && 'assistant-user-message ml-auto',
         failed && 'border-2 border-destructive/50 bg-destructive/10',
         role === 'system' && 'bg-transparent px-1 py-1.5'
       )}
-      data-role={role}
-    >
-      <div className={role === 'user' ? 'assistant-user-bubble' : undefined}>
+      after={<>
+      {message.role === 'user' && <Popover><PopoverTrigger asChild><Button variant="ghost" size="icon-sm" className="assistant-message-context" aria-label={t('contextSummary.view')} title={t('contextSummary.view')}><BookOpen className="size-3.5" /></Button></PopoverTrigger><PopoverContent data-assistant-floating align="end" className="w-80 max-w-[calc(100vw-2rem)] p-3"><ContextSummary context={message.context} /></PopoverContent></Popover>}
+      {(message.sources?.length || message.role === 'assistant' && content && !streaming) ? <div className="assistant-answer-footer">
+        <SourceLinks sources={message.sources ?? []} onSelect={setSelectedSource} />
+        {message.role === 'assistant' && content && !streaming && <Button variant="ghost" size="icon-sm" className="assistant-copy-reply text-muted-foreground" aria-label={t('messageItem.copyReply')} onClick={() => void navigator.clipboard.writeText(message.content).then(() => toast.success(t('messageItem.replyCopied')), () => toast.error(t('clipboard.copyFailed')))}><Copy className="size-3.5" /></Button>}
+      </div> : null}
+      {approvalsOnMessage(message, approvals).filter(isAppChangeApproval).map((approval) => <ReviewCard key={approval.approvalId} approval={approval} phase={approval.approvalId === executingApprovalId ? phase : ''} unknown={unknownApprovalIds.includes(approval.approvalId)} unresolved={unresolvedApprovalIds.includes(approval.approvalId)} onApprove={onApprove} onReject={onReject} onChanged={onChanged} onRepreviewed={onRepreviewed} />)}
+      {message.parts?.map((part) => part.type === 'worktree_cleanup' ? <WorktreeCleanupChatCard key={part.id} cleanupId={part.cleanupId} /> : part.type === 'learning_card' ? <LearningCard key={part.id} part={part} /> : part.type === 'external_prompt' ? <ExternalPromptCard key={part.id} part={part} /> : null)}
+    {selectedSource && <SourcePreview source={selectedSource} onClose={() => setSelectedSource(null)} />}
+    </>}>
       {(role === 'system' || failed) && (content || role !== 'assistant') && (
         <span className={cn('mb-1 block text-[11px] font-bold tracking-wide', failed ? 'text-destructive' : 'text-muted-foreground')}>
           {label}{failed ? t('messageItem.outputFailed') : ''}
@@ -154,15 +162,6 @@ export function MessageItem({ message, processMessages, hideProcess = false, pro
       ) : (
         <MarkdownView content={content} responsiveTables diagrams={!failed && (role === 'user' || role === 'assistant')} />
       ))}
-      </div>
-      {message.role === 'user' && <Popover><PopoverTrigger asChild><Button variant="ghost" size="icon-sm" className="assistant-message-context" aria-label={t('contextSummary.view')} title={t('contextSummary.view')}><BookOpen className="size-3.5" /></Button></PopoverTrigger><PopoverContent data-assistant-floating align="end" className="w-80 max-w-[calc(100vw-2rem)] p-3"><ContextSummary context={message.context} /></PopoverContent></Popover>}
-      {(message.sources?.length || message.role === 'assistant' && content && !streaming) ? <div className="assistant-answer-footer">
-        <SourceLinks sources={message.sources ?? []} onSelect={setSelectedSource} />
-        {message.role === 'assistant' && content && !streaming && <Button variant="ghost" size="icon-sm" className="assistant-copy-reply text-muted-foreground" aria-label={t('messageItem.copyReply')} onClick={() => void navigator.clipboard.writeText(message.content).then(() => toast.success(t('messageItem.replyCopied')), () => toast.error(t('clipboard.copyFailed')))}><Copy className="size-3.5" /></Button>}
-      </div> : null}
-      {approvalsOnMessage(message, approvals).filter(isAppChangeApproval).map((approval) => <ReviewCard key={approval.approvalId} approval={approval} phase={approval.approvalId === executingApprovalId ? phase : ''} unknown={unknownApprovalIds.includes(approval.approvalId)} unresolved={unresolvedApprovalIds.includes(approval.approvalId)} onApprove={onApprove} onReject={onReject} onChanged={onChanged} onRepreviewed={onRepreviewed} />)}
-      {message.parts?.map((part) => part.type === 'worktree_cleanup' ? <WorktreeCleanupChatCard key={part.id} cleanupId={part.cleanupId} /> : part.type === 'learning_card' ? <LearningCard key={part.id} part={part} /> : part.type === 'external_prompt' ? <ExternalPromptCard key={part.id} part={part} /> : null)}
-    {selectedSource && <SourcePreview source={selectedSource} onClose={() => setSelectedSource(null)} />}
-    </div></CitationContext.Provider>
+    </ConversationMessage></CitationContext.Provider>
   );
 }

@@ -1,30 +1,32 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Archive, ArrowDown, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitBranch, List as ListIcon, FolderOpen, LoaderCircle, MessageSquare, Pin, Terminal } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitBranch, List as ListIcon, FolderOpen, LoaderCircle, MessageSquare, Pin, Terminal } from 'lucide-react';
 import { ApiError, api } from '@/lib/api.js';
 import { json } from '@/lib/platform.js';
 import { readHarnessDraft, writeHarnessDraft } from '@/lib/harness-image-drafts.js';
 import { intlLocale } from '@/i18n/index.js';
+import { compactTokens, windowPercent } from '@/lib/context-usage.js';
 import { ChatComposer } from '@/components/chat/ChatComposer.js';
-import { createBottomPin } from '@/components/chat/bottom-pin.js';
+import { ConversationShell } from '@/components/chat/ConversationShell.js';
+import { ConversationScroller, type ConversationScrollerHandle } from '@/components/chat/ConversationScroller.js';
+import { ComposerAttachments, ComposerToolsButton, ContextUsageButton, ConversationSheet } from '@/components/chat/ConversationParts.js';
 import { Button } from '@/components/ui/button.js';
 import { ChoiceList } from '@/components/ui/choice-list.js';
-import { BackButton } from '@/components/ui/nav-buttons.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
 import { Input } from '@/components/ui/input.js';
 import { HarnessStartDialog } from './HarnessStartDialog.js';
 import { HarnessSettings } from './HarnessSettings.js';
-import { HarnessApprovalRequest, HarnessContext, HarnessPlan, HarnessQueueControls, HarnessTurnControls, type HarnessAction } from './HarnessRunControls.js';
-import { HarnessWorkspaceTools, type HarnessAttachmentNotice } from './HarnessWorkspaceTools.js';
+import { HarnessApprovalRequest, HarnessContextDetails, HarnessPlan, HarnessQueueControls, HarnessTurnControls, type HarnessAction } from './HarnessRunControls.js';
+import { HarnessWorkspaceTools, type HarnessAttachmentNotice, type HarnessWorkspaceToolsHandle } from './HarnessWorkspaceTools.js';
 import { HarnessTimeline, HarnessUserMessage } from './HarnessTimeline.js';
 import { HarnessSessionMenu, useRecentHarnessSessions } from './HarnessSessionMenu.js';
 import { HarnessStatusPill, type HarnessStatusTone } from './HarnessThreadChrome.js';
 import { rememberHarnessSession } from '@/lib/harness-navigation.js';
 import { useHashRoute } from '@/hooks/useHashRoute.js';
-import { ChatProjectButton, HarnessProjectPicker, type HarnessProject, type ProjectComputer } from './HarnessProjectPicker.js';
+import { HarnessProjectPicker, type HarnessProject, type ProjectComputer } from './HarnessProjectPicker.js';
 import type { DirectoryPage } from '../../../../server/src/node-agent/directory-protocol.js';
 import { applyHarnessEvent, HARNESS_ATTACHMENT_LIMIT, HARNESS_LEGACY_IMAGE_LIMIT, HARNESS_TEXT_LIMIT, imageAttachmentBytes, harnessKind, harnessNames, type HarnessKind, type HarnessCatalogPage, type HarnessHistoryPage, type HarnessOrganization,
   type HarnessCommand, type HarnessEvent, type HarnessInputAttachment, type HarnessSnapshot, type HarnessView } from '../../../../server/src/node-agent/harness-protocol.js';
@@ -592,30 +594,25 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const threadRef = useRef<HTMLDivElement>(null);
+  // 消息区用 AI 助手同一个 ConversationScroller：贴底跟随、不抢用户上滑、离开底部后给出「回到最新」。
+  const scroller = useRef<ConversationScrollerHandle>(null);
   const historyAnchor = useRef<{ row: HTMLElement; top: number; pages: number } | null>(null);
   const [savedPosition] = useState(() => load<ReadingPosition>(readingKey));
   const restoringPosition = useRef(savedPosition);
   const readingPosition = useRef(savedPosition);
   const readingPages = useRef(0);
-  const [pin] = useState(createBottomPin);
-  const [showLatest, setShowLatest] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const rootRef = useRef<HTMLElement>(null);
-  const dockRef = useRef<HTMLDivElement>(null);
+  const [inputToolsOpen, setInputToolsOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const toolsTrigger = useRef<HTMLButtonElement>(null);
+  const usageTrigger = useRef<HTMLButtonElement>(null);
+  const workspaceTools = useRef<HarnessWorkspaceToolsHandle>(null);
   const recent = useRecentHarnessSessions();
   const { openHarnessSessions } = useHashRoute();
-  // 头部和输入区浮在消息上（与 AI 助手同一套玻璃样式），消息列表按输入区的实时高度留白。
-  useLayoutEffect(() => {
-    const root = rootRef.current, dock = dockRef.current;
-    if (!root || !dock) return;
-    const sync = () => root.style.setProperty('--assistant-dock-height', `${dock.offsetHeight}px`);
-    sync();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(sync);
-    observer.observe(dock);
-    return () => observer.disconnect();
+  useEffect(() => {
+    const closeDetails = () => { setInputToolsOpen(false); setUsageOpen(false); };
+    window.addEventListener('hashchange', closeDetails);
+    return () => window.removeEventListener('hashchange', closeDetails);
   }, []);
   const detail = useQuery({ queryKey: ['harness-session', id], queryFn: () => api<Detail>(path + '?timeline=1&settings=1&workspace=1&permissions=1&advancedPermissions=1&modelSelection=1'), refetchInterval: 4_000 });
   const stream = useHarnessStream(id);
@@ -741,15 +738,8 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
     if (stream.ready) void queryClient.invalidateQueries({ queryKey: ['harness-sessions'] });
   }, [queryClient, stream.ready, inProgress, awaitingApproval]);
 
-  const followLatest = useCallback(() => {
-    const scroll = scrollRef.current;
-    if (!scroll || restoringPosition.current) return;
-    const top = pin.onResize(scroll);
-    if (top !== null && top !== scroll.scrollTop) scroll.scrollTop = top;
-  }, [pin]);
-  useLayoutEffect(followLatest, [followLatest, view, historicalViews]);
   useLayoutEffect(() => {
-    const previous = restoringPosition.current, scroll = scrollRef.current;
+    const previous = restoringPosition.current, scroll = scroller.current?.element();
     if (!previous || !scroll || !hasMessages) return;
     const row = previous.turnId ? scroll.querySelector<HTMLElement>(`[data-harness-turn="${CSS.escape(previous.turnId)}"]`) : null;
     if (!row && detail.isPending) return;
@@ -761,11 +751,10 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
     scroll.scrollTop = row ? scroll.scrollTop + row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - (previous.offset ?? 0)
       : previous.top;
     restoringPosition.current = null;
-    pin.onScroll(scroll, true);
-    setShowLatest(!pin.isPinned());
-  }, [detail.isPending, hasMessages, historicalViews, history, historyEnabled, historyLoading, pin, view]);
+    scroller.current?.settle();
+  }, [detail.isPending, hasMessages, historicalViews, history, historyEnabled, historyLoading, view]);
   useLayoutEffect(() => {
-    const scroll = scrollRef.current;
+    const scroll = scroller.current?.element();
     const remember = () => {
       if (!restoringPosition.current && scroll?.isConnected && scroll.clientHeight > 0) {
         const awayFromEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > 2;
@@ -782,38 +771,27 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
     };
   }, [readingKey]);
   useLayoutEffect(() => {
-    const scroll = scrollRef.current, anchor = historyAnchor.current;
+    const scroll = scroller.current?.element(), anchor = historyAnchor.current;
     if (!scroll || !anchor || (history.data?.pages.length ?? 0) <= anchor.pages) return;
     historyAnchor.current = null;
     if (anchor.row.isConnected) scroll.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
-    pin.onScroll(scroll, true);
-    setShowLatest(!pin.isPinned());
-  }, [history.data, pin]);
-  useLayoutEffect(() => {
-    const scroll = scrollRef.current, thread = threadRef.current;
-    if (!scroll || !thread) return;
-    const observer = new ResizeObserver(followLatest);
-    observer.observe(scroll);
-    observer.observe(thread);
-    return () => observer.disconnect();
-  }, [followLatest]);
+    scroller.current?.settle();
+  }, [history.data]);
 
   function jumpToLatest() {
     historyAnchor.current = null;
     restoringPosition.current = null;
     readingPosition.current = null;
-    pin.pin();
-    setShowLatest(false);
-    followLatest();
+    scroller.current?.jumpToLatest();
   }
 
   function loadOlder() {
     if (!history.hasNextPage || history.isFetching || !detail.data?.historyAvailable) return;
-    const scroll = scrollRef.current;
+    const scroll = scroller.current?.element();
     if (scroll) {
       const row = firstVisibleTurn(scroll);
       if (row) historyAnchor.current = { row, top: row.getBoundingClientRect().top, pages: history.data?.pages.length ?? 0 };
-      pin.onScroll(scroll, true);
+      scroller.current?.settle();
     }
     void history.fetchNextPage({ cancelRefetch: false }).then((result) => { if (result.isError) historyAnchor.current = null; });
   }
@@ -899,7 +877,7 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
         : inProgress ? { tone: 'running', label: t('harness.turn.inProgress') } : { tone: 'ready', label: t('harness.status.ready') };
   // 确认卡片留在会话流里；头部「待确认」滚到第一张卡片、聚焦它的第一个按钮并短暂描边。
   function jumpToApproval() {
-    const card = scrollRef.current?.querySelector<HTMLElement>('[data-harness-approval]');
+    const card = scroller.current?.element()?.querySelector<HTMLElement>('[data-harness-approval]');
     if (!card) return;
     card.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     card.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus({ preventScroll: true });
@@ -907,12 +885,22 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
     window.setTimeout(() => { delete card.dataset.highlight; }, 1200);
   }
   const title = session?.title || projectName || t('harness.tab');
+  const configurePlan = settings?.planAvailable && (provider !== 'codex' || settings.model)
+    ? () => act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes: { mode: 'plan' } }) : undefined;
+  const compact = codexControls ? () => act({ operation: 'compact' }) : undefined;
+  const capacity = Math.max(0, HARNESS_ATTACHMENT_LIMIT - attachments.length);
+  // 用量环与 AI 助手同一个组件；数值只用 Harness 自己报告的用量，不在本地估算。
+  const usage = view?.usage;
+  const usageStats = usage ? { estimatedInputTokens: usage.used, contextWindow: usage.limit ?? null } : null;
+  const usagePercent = usageStats ? windowPercent(usageStats) : null;
+  const usageValue = !usageStats ? '—' : usagePercent === null ? t('chat:usage.tokenValue', { tokens: compactTokens(usageStats.estimatedInputTokens) })
+    : t('chat:usage.percentValue', { percent: Math.round(usagePercent) });
+  const toolRow = 'workspace-row flex min-h-11 w-full justify-start px-2';
 
-  return <section ref={rootRef} className="dovun-assistant assistant-glass harness-thread flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
-    data-presentation="direct" data-scrolled={scrolled || undefined} aria-label={t('harness.detail')}>
-    <header className="assistant-header flex items-center gap-2.5">
-      <BackButton className="harness-thread-back min-h-11 min-w-11" onClick={back}><span className="sr-only">{t('harness.back')}</span></BackButton>
-      <div className="assistant-identity min-w-0 flex-1">
+  return <ConversationShell as="section" className="harness-thread overflow-hidden" presentation="direct" scrolled={scrolled} aria-label={t('harness.detail')}
+    header={{
+      nav: { back: { onClick: back, label: t('harness.back'), className: 'harness-thread-back' } },
+      title: <>
         <HarnessSessionMenu sessions={recent.sessions} currentId={id} onOpenList={back}
           onOpen={(sessionId) => openHarnessSessions(recent.sessions.find((item) => item.id === sessionId)?.target ?? { id: sessionId })}>
           <Button type="button" variant="ghost" size="bare" className="harness-thread-title" data-testid="harness-title-switcher" title={title}>
@@ -920,33 +908,92 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
           </Button>
         </HarnessSessionMenu>
         <p className="truncate text-xs text-muted-foreground" title={nodeName}>{name}{session && (session.title ? ' · ' + projectName : '') + ' · ' + nodeName}</p>
-      </div>
-      <div className="harness-thread-pills">
+      </>,
+      // 头部最多三项：状态（待确认时可点，跳到会话流里的确认卡片）、权限·模型、更多。低频操作都在「更多」里。
+      actions: <div className="harness-thread-pills">
         <HarnessStatusPill tone={statusPill.tone} label={statusPill.label} onClick={statusPill.tone === 'attention' ? jumpToApproval : undefined} />
         {settings && <HarnessSettings trigger="pill" settings={settings} harness={provider} disabled={actionsDisabled} saving={pending?.command.operation === 'configure'}
           error={settingsError} onChange={(changes) => act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes })}
           onForkProvider={codexControls && !inProgress ? (modelProvider) => act({ operation: 'fork', modelProvider }) : undefined} />}
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon-sm" aria-label={t('harness.sessionActions')}><Ellipsis /></Button></DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon-sm" data-testid="harness-more-actions" aria-label={t('harness.sessionActions')} title={t('harness.sessionActions')}><Ellipsis /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent data-assistant-floating align="end">
             <DropdownMenuItem onSelect={back}><ListIcon />{t('harness.recent.listFallback')}</DropdownMenuItem>
+            {projectName && <DropdownMenuItem onSelect={chooseProject}><FolderOpen />{t('harness.chatProject', { project: projectName })}</DropdownMenuItem>}
             {session?.sourceSessionId && <DropdownMenuItem onSelect={() => openSession(session.sourceSessionId!)}><GitBranch />{t('harness.sourceSession')}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
-    </header>
-    <div className="assistant-messages relative min-h-0 flex-1">
-      <div data-chat-scroll ref={scrollRef} onScroll={(event) => {
-        const scroll = event.currentTarget;
-        setScrolled(scroll.scrollTop > 2);
-        if (restoringPosition.current) return;
-        pin.onScroll(scroll);
-        setShowLatest(!pin.isPinned());
-        readingPosition.current = pin.isPinned() ? null : { top: scroll.scrollTop, pages: historicalViews.length };
-        if (readingPosition.current && scroll.scrollTop <= 24 && !history.isError) loadOlder();
+      </div>,
+    }}
+    composerLead={<>
+      {workspace && view?.queue && <HarnessQueueControls queue={view.queue} running={inProgress} disabled={actionsDisabled} act={act} />}
+      {workspace && <ComposerAttachments items={attachments.map((file, index) => ({ key: index + ':' + file.name, label: file.name,
+        removeLabel: t('harness.files.remove', { name: file.name }), disabled: actionsDisabled,
+        onRemove: () => editAttachments((files) => files.filter((_, position) => position !== index)) }))} />}
+      {(visibleReceipt || error || pending && !sending && tracked.error) && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 px-2 text-xs text-muted-foreground">
+          {visibleReceipt && <p role="status" className="[overflow-wrap:anywhere]">
+            {t(visibleReceipt.settings && visibleReceipt.status === 'accepted' ? 'harness.settings.saved' : 'harness.receipt.' + visibleReceipt.status, { harness: name })}
+            {visibleReceipt.error && ' · ' + visibleReceipt.error}
+          </p>}
+          {visibleReceipt?.resultSessionId && <Button type="button" size="sm" variant="outline"
+            onClick={() => openSession(visibleReceipt.resultSessionId!)}>{t('harness.openFork')}</Button>}
+          {error && <p role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
+          {pending && !sending && tracked.error && <Button size="sm" variant="outline" type="button" onClick={() => void post(pending.command)}>{t('harness.retry')}</Button>}
+        </div>
+      )}
+      {attachmentNotice && <p role={attachmentNotice.error ? 'alert' : 'status'}
+        className={`mx-4 mb-2 text-xs ${attachmentNotice.error ? 'text-destructive' : 'text-muted-foreground'}`}>{attachmentNotice.text}</p>}
+    </>}
+    composer={<ChatComposer input={draft} onChange={updateDraft} maxLength={HARNESS_TEXT_LIMIT} busy={inProgress} submitMode="merged"
+      actionsDisabled={actionsDisabled} sendDisabled={attachmentBusy} allowSendWhileBusy={!zcode || Boolean(settings)} listenForAssistantFocus={false}
+      labels={{ input: t('harness.draft'), send: t(sendLabel), stop: t('harness.interrupt') }}
+      placeholder={sendLabel === 'harness.send' ? t('harness.placeholder', { harness: name }) : t(sendLabel)}
+      tools={workspace && <ComposerToolsButton ref={toolsTrigger} testId="harness-input-tools" open={inputToolsOpen} indicator={attachments.length > 0}
+        title={t('harness.files.tools')} onClick={() => setInputToolsOpen(true)} />}
+      contextUsage={showContextUsage && <ContextUsageButton ref={usageTrigger} testId="harness-context-usage" stats={usageStats}
+        label={`${t('chat:usage.open')} · ${usageValue}`} onClick={() => setUsageOpen(true)} />}
+      onSend={(event) => {
+        event.preventDefault();
+        const text = draft.trim();
+        if (attachmentBusy || !text || zcode && inProgress && !settings) return;
+        if (attachments.length && !workspace) { setError(t('harness.files.update')); return; }
+        if (zcode) act({ operation: 'send', text, ...(settings ? { expectedSettingsRevision: settings.revision } : {}) });
+        else if (inProgress && !queueWhileRunning) act({ operation: 'steer', turnId: currentTurn.id, text, ...attachmentInput });
+        else if (inProgress) act({ operation: 'enqueue', text, ...attachmentInput, ...(settings ? { expectedSettingsRevision: settings.revision } : {}) });
+        else act({ operation: 'send', text, ...attachmentInput, ...(settings ? { expectedSettingsRevision: settings.revision } : {}) });
       }}
-        className="glass-scrollbar h-full min-w-0 overflow-y-auto overscroll-contain">
-        <div ref={threadRef} className="assistant-thread flex min-w-0 flex-col gap-4">
+      onStop={inProgress ? () => act({ operation: 'interrupt', turnId: currentTurn.id }) : undefined} />}
+    overlays={<>
+      {workspace && <HarnessWorkspaceTools ref={workspaceTools} endpoint={path} disabled={actionsDisabled} capacity={capacity}
+        imageLimit={imageLimit} processing={attachmentBusy} onProcessing={setAttachmentBusy} onNotice={setAttachmentNotice}
+        requested={toolRequest} clearRequest={() => {
+          if (toolRequest === 'commands' && draft === '/') updateDraft('');
+          if (toolRequest === 'files' && /(^|\s)@$/.test(draft)) updateDraft(draft.slice(0, -1).trimEnd());
+          setToolRequest(null);
+        }} attach={(file) => editAttachments((files) => files.length >= HARNESS_ATTACHMENT_LIMIT ? files : [...files, file])}
+        running={inProgress || Boolean(view?.queue?.items.length)} compact={compact} configurePlan={configurePlan} />}
+      {workspace && inputToolsOpen && <ConversationSheet title={t('harness.files.tools')} onClose={() => setInputToolsOpen(false)} returnFocus={toolsTrigger}>
+        <Surface tone="sheet" className="workspace-rows">
+          <Button type="button" variant="row" size="bare" className={toolRow} disabled={actionsDisabled || attachmentBusy || !capacity}
+            onClick={() => { workspaceTools.current?.upload(); setInputToolsOpen(false); }}>{t('harness.files.upload')}</Button>
+          <Button type="button" variant="row" size="bare" className={toolRow} disabled={actionsDisabled}
+            onClick={() => { setInputToolsOpen(false); workspaceTools.current?.open('files'); }}>{t('harness.files.title')}</Button>
+          {(compact || configurePlan) && <Button type="button" variant="row" size="bare" className={toolRow} disabled={actionsDisabled}
+            onClick={() => { setInputToolsOpen(false); workspaceTools.current?.open('commands'); }}>{t('harness.files.commands')}</Button>}
+        </Surface>
+      </ConversationSheet>}
+      {showContextUsage && usageOpen && <ConversationSheet title={t('harness.context.title')} className="assistant-usage-dialog" onClose={() => setUsageOpen(false)} returnFocus={usageTrigger}>
+        <HarnessContextDetails usage={usage} disabled={actionsDisabled || inProgress || Boolean(view?.queue?.items.length)}
+          compact={compact && (() => { setUsageOpen(false); compact(); })} />
+      </ConversationSheet>}
+    </>}>
+    <ConversationScroller ref={scroller} followKey={[view, historicalViews, visibleOutgoing.length]}
+      holdFollow={() => Boolean(restoringPosition.current)} onScrolledChange={setScrolled}
+      onScrollSettled={(scroll, pinned) => {
+        readingPosition.current = pinned ? null : { top: scroll.scrollTop, pages: historicalViews.length };
+        if (readingPosition.current && scroll.scrollTop <= 24 && !history.isError) loadOlder();
+      }}>
           {detailError && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{detailError}</p>}
           {detail.data?.historyAvailable && history.hasNextPage && <Button type="button" variant="ghost" size="sm"
             className="mx-auto min-h-11" disabled={history.isFetching} onClick={loadOlder}>
@@ -976,64 +1023,6 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
             <h3>{t('harness.empty', { harness: name })}</h3>
           </div>}
           {!currentTurn && approvalControls}
-        </div>
-      </div>
-      {showLatest && <Button type="button" variant="secondary" size="sm"
-        className="assistant-jump absolute right-3 bottom-3 min-h-11 rounded-full shadow-card" onClick={jumpToLatest}>
-        <ArrowDown aria-hidden="true" />{t('chat:messageList.jumpToBottom')}
-      </Button>}
-    </div>
-    <div ref={dockRef} className="assistant-dock">
-    <div className="assistant-composer-area shrink-0">
-      {workspace && view?.queue && <HarnessQueueControls queue={view.queue} running={inProgress} disabled={actionsDisabled} act={act} />}
-      {workspace && attachments.length > 0 && <div className="mx-4 flex flex-wrap gap-1">
-        {attachments.map((file, index) => <Button type="button" key={index} size="sm" variant="secondary" className="max-w-full"
-          aria-label={t('harness.files.remove', { name: file.name })} disabled={actionsDisabled}
-          onClick={() => editAttachments((files) => files.filter((_, position) => position !== index))}><span className="truncate">{file.name} ×</span></Button>)}
-      </div>}
-      {(visibleReceipt || error || pending && !sending && tracked.error) && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 px-2 text-xs text-muted-foreground">
-          {visibleReceipt && <p role="status" className="[overflow-wrap:anywhere]">
-            {t(visibleReceipt.settings && visibleReceipt.status === 'accepted' ? 'harness.settings.saved' : 'harness.receipt.' + visibleReceipt.status, { harness: name })}
-            {visibleReceipt.error && ' · ' + visibleReceipt.error}
-          </p>}
-          {visibleReceipt?.resultSessionId && <Button type="button" size="sm" variant="outline"
-            onClick={() => openSession(visibleReceipt.resultSessionId!)}>{t('harness.openFork')}</Button>}
-          {error && <p role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
-          {pending && !sending && tracked.error && <Button size="sm" variant="outline" type="button" onClick={() => void post(pending.command)}>{t('harness.retry')}</Button>}
-        </div>
-      )}
-      {attachmentNotice && <p role={attachmentNotice.error ? 'alert' : 'status'}
-        className={`mx-4 mb-2 text-xs ${attachmentNotice.error ? 'text-destructive' : 'text-muted-foreground'}`}>{attachmentNotice.text}</p>}
-      <ChatComposer input={draft} onChange={updateDraft} maxLength={HARNESS_TEXT_LIMIT} busy={inProgress} submitMode="merged"
-        actionsDisabled={actionsDisabled} sendDisabled={attachmentBusy} allowSendWhileBusy={!zcode || Boolean(settings)} listenForAssistantFocus={false}
-        labels={{ input: t('harness.draft'), send: t(sendLabel), stop: t('harness.interrupt') }}
-        placeholder={sendLabel === 'harness.send' ? t('harness.placeholder', { harness: name }) : t(sendLabel)}
-        toolbar={<>{workspace && <HarnessWorkspaceTools endpoint={path} disabled={actionsDisabled} capacity={Math.max(0, HARNESS_ATTACHMENT_LIMIT - attachments.length)}
-          imageLimit={imageLimit} processing={attachmentBusy} onProcessing={setAttachmentBusy} onNotice={setAttachmentNotice}
-          requested={toolRequest} clearRequest={() => {
-            if (toolRequest === 'commands' && draft === '/') updateDraft('');
-            if (toolRequest === 'files' && /(^|\s)@$/.test(draft)) updateDraft(draft.slice(0, -1).trimEnd());
-            setToolRequest(null);
-          }} attach={(file) => editAttachments((files) => files.length >= HARNESS_ATTACHMENT_LIMIT ? files : [...files, file])}
-          running={inProgress || Boolean(view?.queue?.items.length)} compact={codexControls ? () => act({ operation: 'compact' }) : undefined}
-          configurePlan={settings?.planAvailable && (provider !== 'codex' || settings.model) ? () => act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes: { mode: 'plan' } }) : undefined} />}
-        </>}
-        contextUsage={showContextUsage && <HarnessContext usage={view?.usage} disabled={actionsDisabled || inProgress || Boolean(view?.queue?.items.length)}
-          compact={codexControls ? () => act({ operation: 'compact' }) : undefined} />}
-        model={projectName && <ChatProjectButton name={projectName} open={chooseProject} />}
-        onSend={(event) => {
-          event.preventDefault();
-          const text = draft.trim();
-          if (attachmentBusy || !text || zcode && inProgress && !settings) return;
-          if (attachments.length && !workspace) { setError(t('harness.files.update')); return; }
-          if (zcode) act({ operation: 'send', text, ...(settings ? { expectedSettingsRevision: settings.revision } : {}) });
-          else if (inProgress && !queueWhileRunning) act({ operation: 'steer', turnId: currentTurn.id, text, ...attachmentInput });
-          else if (inProgress) act({ operation: 'enqueue', text, ...attachmentInput, ...(settings ? { expectedSettingsRevision: settings.revision } : {}) });
-          else act({ operation: 'send', text, ...attachmentInput, ...(settings ? { expectedSettingsRevision: settings.revision } : {}) });
-        }}
-        onStop={inProgress ? () => act({ operation: 'interrupt', turnId: currentTurn.id }) : undefined} />
-    </div>
-    </div>
-  </section>;
+    </ConversationScroller>
+  </ConversationShell>;
 }

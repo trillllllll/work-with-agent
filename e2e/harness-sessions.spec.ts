@@ -5,11 +5,13 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { DatabaseSync } from 'node:sqlite';
 import { join, resolve } from 'node:path';
 import type { HarnessSnapshot } from '../server/src/node-agent/harness-protocol.js';
 import { writeSession } from '../server/test/dsh-fixtures.mjs';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
+
+// node:sqlite 只能带 node: 前缀加载，静态 import 会让 Playwright 的 load hook 在加载 spec 时报错；改为运行时从内置模块取。
+const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
 
 const listUrl = '/#/runs?tab=sessions';
 const apiUrl = '/api/v1/harness-sessions';
@@ -381,7 +383,11 @@ test('opens a project DSH history on a phone and continues its original session'
     const chat = phone.getByRole('region', { name: '会话详情' });
     await expect(chat.locator('header [role=status]')).toHaveText('已连接', { timeout: 15_000 });
     await expect(chat.getByText('原 DSH 历史回复', { exact: true })).toBeVisible();
-    const contextUsage = chat.getByRole('button', { name: '上下文', exact: true });
+    // 用量入口复用 AI 助手的上下文环：名称是「查看上下文统计 · 当前值」，未报告用量时为「—」。
+    const contextUsage = chat.getByRole('button', { name: /^查看上下文统计 · / });
+    await expect(contextUsage).toHaveAccessibleName('查看上下文统计 · —');
+    await expect(contextUsage).toHaveAttribute('aria-haspopup', 'dialog');
+    await expect(contextUsage.getByTestId('context-usage-ring')).toBeVisible();
     await contextUsage.tap();
     const usage = phone.getByRole('dialog', { name: '上下文', exact: true });
     await expect(usage.getByRole('status')).toHaveText('等待本机会话报告用量');
@@ -393,9 +399,12 @@ test('opens a project DSH history on a phone and continues its original session'
     await composer.fill('从手机接着聊');
     await chat.getByRole('button', { name: '发送', exact: true }).tap();
     await expect(chat.getByText('DSH stub 记得 从手机接着聊', { exact: true })).toBeVisible({ timeout: 12_000 });
+    await expect(contextUsage).toHaveAccessibleName('查看上下文统计 · 占模型窗口约 0%');
+    await expect(contextUsage.getByTestId('context-usage-ring')).toHaveAttribute('data-window', '1000000');
     await contextUsage.tap();
     await expect(usage.getByRole('status')).toHaveText('1,200 / 1,000,000 token');
     await phone.keyboard.press('Escape');
+    await expect(contextUsage).toBeFocused();
     await expect(chat.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
     const id = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('sessionId');
     expect((await data<{ threadId: string }>(await request.get(apiUrl + '/' + id))).threadId).toBe(threadId);
@@ -461,7 +470,11 @@ test('opens Kimi Code history, approves a native tool, and continues on a phone'
     const chat = phone.getByRole('region', { name: '会话详情' });
     await expect(chat.locator('header [role=status]')).toHaveText('已连接', { timeout: 15_000 });
     await expect(chat.getByText('原 Kimi 历史回复', { exact: true })).toBeVisible();
-    const contextUsage = chat.getByRole('button', { name: '上下文', exact: true });
+    // 用量入口复用 AI 助手的上下文环：名称是「查看上下文统计 · 当前值」，未报告用量时为「—」。
+    const contextUsage = chat.getByRole('button', { name: /^查看上下文统计 · / });
+    await expect(contextUsage).toHaveAccessibleName('查看上下文统计 · —');
+    await expect(contextUsage).toHaveAttribute('aria-haspopup', 'dialog');
+    await expect(contextUsage.getByTestId('context-usage-ring')).toBeVisible();
     await contextUsage.tap();
     const usage = phone.getByRole('dialog', { name: '上下文', exact: true });
     await expect(usage.getByRole('status')).toHaveText('等待本机会话报告用量');
@@ -477,9 +490,12 @@ test('opens Kimi Code history, approves a native tool, and continues on a phone'
     await expect(approval.getByRole('button', { name: '本会话内允许' })).toBeVisible();
     await approval.getByRole('button', { name: '允许一次', exact: true }).tap();
     await expect(chat.getByText('Kimi stub 记得 从手机接着聊', { exact: true })).toBeVisible({ timeout: 12_000 });
+    await expect(contextUsage).toHaveAccessibleName('查看上下文统计 · 占模型窗口约 0%');
+    await expect(contextUsage.getByTestId('context-usage-ring')).toHaveAttribute('data-window', '1048576');
     await contextUsage.tap();
     await expect(usage.getByRole('status')).toHaveText('1,200 / 1,048,576 token');
     await phone.keyboard.press('Escape');
+    await expect(contextUsage).toBeFocused();
     await expect(chat.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
     const id = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('sessionId');
     expect((await data<{ threadId: string }>(await request.get(apiUrl + '/' + id))).threadId).toBe(threadId);
@@ -712,13 +728,38 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await expect(desktopChat.getByText('Codex 已受理', { exact: true })).toBeVisible();
     await phone.screenshot({ path: testInfo.outputPath('phone-list.png'), scale: 'css', animations: 'disabled' });
     await page.screenshot({ path: testInfo.outputPath('desktop.png'), scale: 'css', animations: 'disabled' });
+    // 桌面宽度同样只有一层顶栏，真实返回键在左上角、标题之前，点了回到列表。
+    expect(page.viewportSize()!.width).toBeGreaterThanOrEqual(1024);
+    const desktopHeader = desktopChat.locator('header.assistant-header');
+    await expect(desktopHeader).toHaveCount(1);
+    const desktopBack = desktopHeader.getByRole('button', { name: '返回会话列表' });
+    await expect(desktopBack).toBeVisible();
+    const headerBox = (await desktopHeader.boundingBox())!;
+    const backBox = (await desktopBack.boundingBox())!;
+    const titleBox = (await desktopHeader.getByTestId('harness-title-switcher').boundingBox())!;
+    expect(backBox.width).toBeGreaterThanOrEqual(44);
+    expect(backBox.height).toBeGreaterThanOrEqual(44);
+    expect(backBox.x - headerBox.x).toBeLessThanOrEqual(32);
+    expect(backBox.y).toBeGreaterThanOrEqual(headerBox.y);
+    expect(backBox.y + backBox.height).toBeLessThanOrEqual(headerBox.y + headerBox.height);
+    expect(backBox.x + backBox.width).toBeLessThanOrEqual(titleBox.x);
+    await desktopBack.click();
+    await expect(page).not.toHaveURL(/sessionId=/);
+    await expect(desktopChat).toBeHidden();
+    await expect(page.getByRole('heading', { name: '会话', exact: true })).toBeVisible();
+    // 侧栏和列表可能同时列出这条会话，任选其一都应回到同一会话。
+    await page.getByRole('button', { name: /电脑发出的第一条消息/ }).first().click();
+    await expect(desktopChat).toBeVisible();
+    expect(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('sessionId')).toBe(sessionId);
+    await expect(desktopChat.locator('header.assistant-header')).toHaveCount(1);
     await phone.getByRole('button', { name: '新建会话' }).tap();
     await expect(phoneDialog.getByRole('button', { name: '开启 Codex 会话' })).toBeEnabled();
     await phoneDialog.getByRole('button', { name: '取消' }).tap();
     await phone.getByRole('button', { name: /电脑发出的第一条消息.*测试电脑/ }).tap();
     await expect(phoneChat).toBeVisible();
     expect(new URL(phone.url()).hash).toBe(phoneHash);
-    await phoneChat.getByRole('button', { name: '选择项目，当前为 手机自选项目' }).tap();
+    await phoneChat.getByRole('button', { name: '会话操作', exact: true }).tap();
+    await phone.getByRole('menuitem', { name: '选择项目，当前为 手机自选项目', exact: true }).tap();
     await projectPicker.getByRole('button', { name: /^会话测试项目.*测试电脑/ }).tap();
     await expect(phoneChat).toBeHidden();
     await expect(phone.getByText('「会话测试项目」还没有 Codex 会话。')).toBeVisible();

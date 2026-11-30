@@ -12,7 +12,7 @@
 }
 .harness-turn-byline > [role='status'] { display: inline-flex; align-items: center; gap: 5px; }
 .harness-turn-byline > span:last-child:not(:nth-child(2))::before { content: '·'; margin-inline-end: 4px; }
-.harness-process-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding-inline-start: 11px; border-inline-start: 1px solid var(--border); }
+.harness-process-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding-inline-start: 11px; }
 .harness-process-items > li { min-width: 0; }
 .harness-tool-trigger {
   display: flex;

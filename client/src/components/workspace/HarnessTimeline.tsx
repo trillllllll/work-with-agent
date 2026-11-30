@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from
 import { useTranslation } from 'react-i18next';
 import { ChevronRight, CircleAlert, FileText, ImageIcon, ListChecks, LoaderCircle, Search, Terminal, Wrench } from 'lucide-react';
 import { createBottomPin } from '@/components/chat/bottom-pin.js';
+import { ConversationMessage } from '@/components/chat/ConversationParts.js';
 import { MarkdownView } from '@/components/shared/MarkdownView.js';
 import { SvgBlock } from '@/components/shared/SvgBlock.js';
 import { Disclosure, DisclosureTrigger } from '@/components/ui/disclosure.js';
@@ -282,14 +283,12 @@ function ArtifactCard({ artifact }: { artifact: HarnessArtifact }) {
 export function HarnessUserMessage({ message, children }: {
   message: Pick<HarnessMessage, 'text' | 'attachmentNames'>; children?: ReactNode;
 }) {
-  return <div className="assistant-message assistant-user-message ml-auto" data-role="user">
-    <div className="assistant-user-bubble whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}
-      {message.attachmentNames?.map((file, index) => <span key={index} className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-        <FileText className="size-3.5" />{file}
-      </span>)}
-    </div>
-    {children}
-  </div>;
+  return <ConversationMessage role="user" bubbleClassName="whitespace-pre-wrap [overflow-wrap:anywhere]" after={children}>
+    {message.text}
+    {message.attachmentNames?.map((file, index) => <span key={index} className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+      <FileText className="size-3.5" />{file}
+    </span>)}
+  </ConversationMessage>;
 }
 
 /**
@@ -323,11 +322,11 @@ export function HarnessTimeline({ view, history, name, liveMessageId, approvalCo
         {content.map((part, index) => {
           if (part.kind === 'user') return <HarnessUserMessage key={part.message.id} message={part.message} />;
           const key = part.kind === 'reply' ? part.message.id : part.rows[0].item.id;
-          return <div className="assistant-message min-w-0" key={key} data-role="assistant">
+          return <ConversationMessage role="assistant" key={key}>
             {index === firstAssistant && showByline && byline}
             {part.kind === 'process' ? <Process rows={part.rows} active={active} liveMessageId={liveMessageId} sessionId={sessionId} compact={compact} />
               : <HarnessMarkdown message={part.message} active={active} reveal={liveMessageId === part.message.id} />}
-          </div>;
+          </ConversationMessage>;
         })}
         {firstAssistant < 0 && turn.status && showByline && <div className="assistant-message">{byline}</div>}
         {compact && <ChangedFiles tools={turn.rows.flatMap((row) => row.kind === 'tool' ? [row.item] : [])} />}

@@ -145,8 +145,13 @@ test('多轮工具与思考合为一条过程，失败收起可见且下一次�
   const processes = panel.getByTestId('assistant-process');
   await expect(processes).toHaveCount(2);
   const first = processes.first();
+  const summary = first.locator(':scope > summary');
   await expect(first).not.toHaveAttribute('open');
-  await expect(first.locator(':scope > summary')).toContainText('有 2 项查询失败');
+  // 48890c9（执行过程滚动预览）起：收起态标题固定为「执行过程 + 计数」，失败只用 data-state 标记，失败详情仅在展开后显示。
+  await expect(first).toHaveAttribute('data-state', 'interrupted');
+  await expect(summary).toContainText('执行过程');
+  await expect(summary).toContainText('查询 5 项 · 思考 2 次');
+  await expect(summary).not.toContainText('失败');
   await expect(first.locator('.assistant-process-counts')).toContainText('查询 5 项 · 思考 2 次');
   await expect(panel.getByText('已整理可用结果。',{exact:true})).toBeVisible();
   await expect(panel.getByText('明天没有待办。',{exact:true})).toBeVisible();
@@ -154,6 +159,7 @@ test('多轮工具与思考合为一条过程，失败收起可见且下一次�
   await expect(first).toHaveAttribute('open');
   await expect(first.getByTestId('assistant-reasoning')).toHaveCount(2);
   await expect(first.locator('.assistant-process-step')).toHaveCount(5);
+  await expect(first.locator('.assistant-process-step-icon svg.text-warning')).toHaveCount(2);
   await first.getByTestId('assistant-reasoning').first().locator('summary').click();
   await expect(first.getByText(reasoning.text,{exact:true}).first()).toBeVisible();
   await page.screenshot({path:`/tmp/dovun-process-live-${info.project.name}.png`,fullPage:true});
@@ -161,7 +167,9 @@ test('多轮工具与思考合为一条过程，失败收起可见且下一次�
   await page.reload();
   await expect(processes).toHaveCount(2);
   await expect(first).not.toHaveAttribute('open');
-  await expect(first.locator(':scope > summary')).toContainText('有 2 项查询失败');
+  await expect(first).toHaveAttribute('data-state', 'interrupted');
+  await expect(summary).toContainText('查询 5 项 · 思考 2 次');
+  await expect(summary).not.toContainText('失败');
 });
 
 test('消息已完成但整轮仍在执行工具时，显示当前查询而不是中断', async ({ page }) => {
@@ -175,6 +183,11 @@ test('消息已完成但整轮仍在执行工具时，显示当前查询而不�
   await page.goto('/#/chat');
   const process = page.getByTestId('assistant-process');
   await expect(process).toHaveAttribute('data-state','streaming');
-  await expect(process.locator(':scope > summary')).toContainText('查询任务');
+  // 48890c9 起当前查询名显示在标题下方的滚动预览里，标题保持「执行过程」。
+  const current = page.getByTestId('assistant-process-peek').locator('li[data-state=active]');
+  await expect(current).toHaveCount(1);
+  await expect(current).toContainText('查询任务');
+  await expect(current).toContainText('进行中');
+  await expect(process.locator(':scope > summary')).toContainText('执行过程');
   await expect(process.locator(':scope > summary')).not.toContainText('中断');
 });

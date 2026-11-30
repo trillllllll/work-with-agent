@@ -1,12 +1,11 @@
-import { useRef, useState } from 'react';
+import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { File as FileIcon, FolderOpen, Plus } from 'lucide-react';
+import { File as FileIcon, FolderOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/lib/api.js';
 import { json } from '@/lib/platform.js';
 import { Button } from '@/components/ui/button.js';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.js';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
 import { Input } from '@/components/ui/input.js';
 import { Surface } from '@/components/ui/surface.js';
 import { compressHarnessImage } from '@/lib/harness-image.js';
@@ -38,9 +37,12 @@ async function attachmentOf(file: File, imageLimit: number): Promise<HarnessInpu
 }
 
 export type HarnessAttachmentNotice = { text: string; error?: true };
+export type HarnessWorkspaceToolsHandle = { upload: () => void; open: (section: 'files' | 'commands') => void };
 
-export function HarnessWorkspaceTools({ endpoint, disabled, capacity, imageLimit, processing, onProcessing, onNotice,
+/** Hidden file input and the project-file / command dialogs. Opened from the conversation's input tools sheet or by typing @ and /. */
+export function HarnessWorkspaceTools({ ref, endpoint, disabled, capacity, imageLimit, processing, onProcessing, onNotice,
   requested, clearRequest, attach, compact, configurePlan, running }: {
+  ref?: Ref<HarnessWorkspaceToolsHandle>;
   endpoint: string;
   disabled: boolean;
   capacity: number;
@@ -88,15 +90,11 @@ export function HarnessWorkspaceTools({ endpoint, disabled, capacity, imageLimit
   });
   function navigate(path: string) { setSelected(null); setFilter(''); setFolder(path); }
   function close() { setSelected(null); setSection(null); clearRequest(); }
+  useImperativeHandle(ref, () => ({
+    upload: () => { if (!disabled && capacity && !processing) fileInput.current?.click(); },
+    open: (next) => { if (!disabled) setSection(next); },
+  }));
   return <>
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label={t('harness.files.tools')}><Plus /></Button></DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuItem disabled={disabled || !capacity || processing} onSelect={() => fileInput.current?.click()}>{t('harness.files.upload')}</DropdownMenuItem>
-        <DropdownMenuItem disabled={disabled} onSelect={() => setSection('files')}>{t('harness.files.title')}</DropdownMenuItem>
-        <DropdownMenuItem disabled={disabled} onSelect={() => setSection('commands')}>{t('harness.files.commands')}</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
     <Input ref={fileInput} type="file" className="hidden" aria-label={t('harness.files.upload')} accept="image/png,image/jpeg,text/*,.json,.md,.yaml,.csv"
       onChange={(event) => {
         const file = event.target.files?.[0];

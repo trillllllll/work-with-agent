@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, CircleGauge, Ellipsis, GitBranch, ListOrdered, Pencil, Play, RotateCcw, ShieldQuestion, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ellipsis, GitBranch, ListOrdered, Pencil, Play, RotateCcw, ShieldQuestion, X } from 'lucide-react';
 import { MarkdownView } from '@/components/shared/MarkdownView.js';
 import { Button } from '@/components/ui/button.js';
 import { ChoiceList } from '@/components/ui/choice-list.js';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog.js';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.js';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import { HARNESS_TEXT_LIMIT, type HarnessApproval, type HarnessKind, type HarnessCommand, type HarnessQueue, type HarnessTurn, type HarnessView } from '../../../../server/src/node-agent/harness-protocol.js';
@@ -179,28 +178,16 @@ export function HarnessPlan({ plan, canApprove, approve }: {
   </Surface>;
 }
 
-export function HarnessContext({ usage, disabled, compact }: {
+/** Context usage as the harness reports it, shown in the conversation's usage sheet. Nothing is estimated locally. */
+export function HarnessContextDetails({ usage, disabled, compact }: {
   usage?: HarnessView['usage']; disabled: boolean; compact?: () => void;
 }) {
   const { t } = useTranslation('workspace');
-  const title = t('harness.context.title');
   const label = usage
     ? t(usage.limit ? 'harness.context.usedWithLimit' : 'harness.context.used', { used: usage.used.toLocaleString(), limit: usage.limit?.toLocaleString() })
     : t('harness.context.usageUnavailable');
-  const trigger = <Button size="icon" variant="ghost" type="button" className="min-h-11" aria-label={title}><CircleGauge /></Button>;
-
-  if (!compact) return <Popover>
-    <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-    <PopoverContent align="end" side="top" aria-label={title}>
-      <p className="px-2 py-1.5 text-sm font-medium" role="status">{label}</p>
-    </PopoverContent>
-  </Popover>;
-
-  return <DropdownMenu>
-    <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
-      <DropdownMenuLabel>{label}</DropdownMenuLabel>
-      <DropdownMenuItem disabled={disabled} onSelect={compact}>{t('harness.context.compact')}</DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>;
+  return <div className="space-y-3">
+    <p className="text-sm font-medium" role="status">{label}</p>
+    {compact && <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={disabled} onClick={compact}>{t('harness.context.compact')}</Button>}
+  </div>;
 }

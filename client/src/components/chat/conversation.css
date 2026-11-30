@@ -42,7 +42,7 @@
 .assistant-process-peek-detail { min-width: 0; margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; font-size: 10px; opacity: .65; }
 .assistant-process-peek-line.active .assistant-process-peek-dot { opacity: 1; animation: assistant-process-peek-pulse 1.4s ease-in-out infinite; }
 .assistant-process-peek-line.active .assistant-process-peek-detail { opacity: 1; }
-.assistant-process-body { margin: 10px 0 0 3px; padding: 12px 0 4px 15px; border-left: 1px solid var(--border); }
+.assistant-process-body { margin: 10px 0 0 3px; padding: 12px 0 4px 15px; }
 .assistant-process-caption { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; margin-bottom: 10px; }
 .assistant-process-counts { font-size: 10px; margin-bottom: 12px; }
 .assistant-process-steps { list-style: none; padding: 0; margin: 0; }

@@ -28,13 +28,17 @@
 /* 只有应用侧栏一层：打开会话时对话占满主区，没有会话时列表整页居中显示，任何宽度都不并排。 */
 .harness-list-pane > .harness-session-page { max-width: 760px; margin-inline: auto; }
 
-/* 头部：标题是最近会话切换器，右侧放状态、权限·模型胶囊和更多操作。 */
-.harness-thread-title { max-width: 100%; margin-inline: -6px; padding: 1px 6px; border-radius: 8px; justify-content: flex-start; }
+/* 头部（共用 ConversationShell 的 PanelHeader）：标题是最近会话切换器，右侧放状态、权限·模型胶囊和更多操作。 */
+/* 左侧不再用负外边距外扩：左边紧挨返回键，外扩会让两者的点击和 hover 区域重叠。副标题补同样的内边距保持文字对齐。 */
+.harness-thread-title { max-width: 100%; margin-inline: 0 -6px; padding: 1px 6px; border-radius: 8px; justify-content: flex-start; }
 .harness-thread-title:hover { background: var(--glass-hover); }
+.harness-thread-title + p { padding-inline-start: 6px; }
 .harness-thread-title h2 { margin: 0; }
 .harness-thread-pills { display: flex; flex: none; align-items: center; gap: 6px; }
-/* 桌面上侧栏入口和标题菜单都能回到列表，返回键只在窄屏保留。 */
-@media (min-width: 1024px) { .harness-thread .harness-thread-back { display: none; } }
+/* 返回键在共用头部的左上角，触控目标与 AI 助手头部按钮一致。 */
+.harness-thread .assistant-header .harness-thread-back,
+.harness-thread .assistant-header [data-testid='harness-more-actions'] { min-inline-size: 44px; min-block-size: 44px; }
+/* 返回键在所有宽度都保留在左上角；桌面上侧栏入口和标题菜单只是额外的回列表方式。 */
 @media (max-width: 640px) { .harness-thread-pills { gap: 2px; } }
 
 @media (max-width: 1023px) {
