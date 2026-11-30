@@ -24,6 +24,7 @@ import { WorktreeCleanupChatCard } from '@/components/orchestration/WorktreesPag
 import { isAppChangeApproval, ReviewCard } from './ReviewCard.js';
 import { isTaskBatchApproval, TaskBatchCard } from './TaskBatchCard.js';
 import { MarkdownView } from '@/components/shared/MarkdownView.js';
+import { FailureNotice } from './FailureNotice.js';
 
 function payloadText(activity: ToolActivity, argumentsLabel: string, resultLabel: string) {
   const parts: string[] = [];
@@ -162,6 +163,7 @@ export function MessageItem({ message, processMessages, hideProcess = false, pro
       ) : (
         <MarkdownView content={content} responsiveTables diagrams={!failed && (role === 'user' || role === 'assistant')} />
       ))}
+      {failed && role === 'assistant' && <FailureNotice failure={message.failure} />}
     </ConversationMessage></CitationContext.Provider>
   );
 }

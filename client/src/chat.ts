@@ -5,7 +5,10 @@ import type { ContentBlock } from './lib/message-blocks.js';
 import type { ChatContextV2, ChatContextV3 } from '../../server/src/domain/chat-context.js';
 import type { AssistantSource } from '../../server/src/domain/assistant-source.js';
 import type { AppOutcome, AppReview, BatchOutcome, TaskBatchPreview } from '../../server/src/domain/task-batch-types.js';
+import { MODEL_CALL_ID_PATTERN as DIAGNOSTIC_ID, type AssistantFailure } from '../../server/src/domain/assistant-failure.js';
 import { t } from './i18n/index.js';
+
+export type { AssistantFailure };
 
 /** Server stores this exact error when the user rejects a tool call. */
 export const userRejectedError = '用户拒绝，数据未修改'; // i18n-ignore
@@ -67,6 +70,7 @@ export type ChatMessage = {
   tools?: ToolActivity[];
   parts?: ChatPart[];
   partsJson?: string | null;
+  failure?: AssistantFailure;
 };
 
 export type ToolActivityStatus = 'running' | 'done' | 'error' | 'pending' | 'rejected';
@@ -146,6 +150,7 @@ export type SseEvent = {
   pauseReason?: string | null;
   part?: ChatPart;
   supersedesApprovalId?: string;
+  diagnosticId?: string;
 };
 
 const READ_ONLY_TOOLS = new Set(['show_learning_card', 'learning_read', 'load_tools', 'read_context_source', 'image_search', 'web_search', 'read_webpage', 'present_reply', 'read_app_knowledge', 'read_page_state', 'list_topics', 'get_topic', 'get_topic_progress', 'list_tasks', 'get_task', 'conversation_search', 'get_time', 'list_plan_time_bands', 'get_work_context', 'query_tasks', 'query_topics', 'get_task_activity', 'search_workspace', 'library_read', 'memory_read', 'get_change_schema', 'orchestration_read', 'orchestration_stats']);
@@ -592,7 +597,9 @@ export function applyMessageEvent(messages: ChatMessage[], event: SseEvent): Cha
     const failedText = t('chat:toolPreview.runFailed');
     const next = messages.map((item) => {
       const tools = item.tools?.map((tool) => tool.status === 'running' ? { ...tool, status: 'error' as const, error: event.message || failedText, preview: toolPreview(tool.name, tool.arguments, { success: false, error: event.message || failedText }, 'error') } : tool);
-      if (item.status === 'streaming') return { ...item, status: 'failed' as const, ...(tools ? { tools } : {}) };
+      const target = item.role === 'assistant' && (event.messageId ? item.id === event.messageId : item.status === 'streaming');
+      const failure: AssistantFailure | undefined = target ? { kind: 'error', ...(event.code ? { code: event.code } : {}), ...(event.message ? { message: event.message } : {}), ...(event.diagnosticId && DIAGNOSTIC_ID.test(event.diagnosticId) ? { diagnosticId: event.diagnosticId } : {}) } : undefined;
+      if (item.status === 'streaming' || (failure && item.status === 'failed')) return { ...item, status: 'failed' as const, ...(failure ? { failure } : {}), ...(tools ? { tools } : {}) };
       return tools ? { ...item, tools } : item;
     });
     const incompleteText = t('chat:system.replyIncomplete');

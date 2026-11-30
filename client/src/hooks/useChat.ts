@@ -232,7 +232,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
         else setPausedRun(null);
       }
       let nextApprovals = snapshot.approvals.map(parseApproval);
-      let restored = pairToolMessages(history.map((message: ChatMessage) => ({ id: message.id, runId: message.runId, citationSources: message.citationSources, role: message.role, content: message.content, status: message.status, toolCalls: message.toolCalls, toolCallId: message.toolCallId, parts: parseExternalParts(message.partsJson), context: message.context, sources: message.sources, reasoning: message.reasoning, blocks: readMessageBlocks(message.blocksJson) })), nextApprovals);
+      let restored = pairToolMessages(history.map((message: ChatMessage) => ({ id: message.id, runId: message.runId, citationSources: message.citationSources, role: message.role, content: message.content, status: message.status, toolCalls: message.toolCalls, toolCallId: message.toolCallId, parts: parseExternalParts(message.partsJson), context: message.context, sources: message.sources, reasoning: message.reasoning, blocks: readMessageBlocks(message.blocksJson), ...(message.failure ? { failure: message.failure } : {}) })), nextApprovals);
       const replayed = replayAfterSnapshot([...seenEvents.current.values()].filter(event => event.conversationId === id), snapshot.watermarks);
       for (const runId of Object.keys(snapshot.watermarks)) {
         if (replayed.gaps.has(runId)) bufferedGapRuns.current.add(runId); else bufferedGapRuns.current.delete(runId);

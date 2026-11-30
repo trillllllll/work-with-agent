@@ -352,6 +352,14 @@
     "outputFailed": " (output failed)",
     "copyReply": "Copy reply",
     "replyCopied": "Reply copied",
+    "failure": {
+      "fallback": "This reply did not finish.",
+      "interrupted": "Processing was interrupted, so this reply did not finish.",
+      "diagnosticLabel": "Diagnostic ID",
+      "noDiagnostic": "This record has no diagnostic ID.",
+      "copyDiagnostic": "Copy diagnostic ID",
+      "diagnosticCopied": "Diagnostic ID copied"
+    },
     "role": {
       "user": "You",
       "assistant": "Agent",

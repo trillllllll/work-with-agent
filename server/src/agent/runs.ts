@@ -40,6 +40,7 @@ import { waitRuns } from './wake.js';
 import { TextBatcher } from './text-batcher.js';
 import { currentLocale } from '../i18n/index.js';
 import { hasModelUsage, mergeModelUsage } from './model-usage.js';
+import { isModelCallId, type ModelCallTrace } from './model-diagnostics.js';
 
 const LEASE_MS = 120_000;
 const MODEL_TIMEOUT_MS = 90_000;
@@ -72,7 +73,11 @@ export const runCursorSchema = z.object({
 });
 export type RunCursor = z.infer<typeof runCursorSchema>;
 
-export type ModelStream = (messages: ModelMessage[], signal?: AbortSignal, includeTools?: boolean, tools?: ModelToolDefinition[], identityId?: string) => AsyncIterable<ModelDelta>;
+export type ModelStream = (messages: ModelMessage[], signal?: AbortSignal, includeTools?: boolean, tools?: ModelToolDefinition[], identityId?: string, trace?: ModelCallTrace) => AsyncIterable<ModelDelta>;
+
+/** Persisted on the failed assistant message so the error survives reloads. */
+export type AssistantErrorPart = { type: 'assistant_error'; code: string; message: string; diagnosticId?: string };
+const ERROR_TEXT_LIMIT = 200;
 
 const initialCursor = (): RunCursor => ({ schemaVersion: 1, phase: 'model', round: 0, budgetEndRound: 16, assistantMessageId: null, nextToolIndex: 0, webPolicy: 2 });
 
@@ -289,17 +294,33 @@ async function pauseOwned(runId: string, token: string, reason: 'round_limit' | 
 async function failOwned(runId: string, token: string, error: unknown) {
   const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code ?? 'RUN_FAILED') : 'RUN_FAILED';
   const message = error instanceof Error ? error.message : '请求失败';
+  const rawDiagnosticId = error && typeof error === 'object' && 'diagnosticId' in error ? (error as { diagnosticId?: unknown }).diagnosticId : undefined;
+  const diagnosticId = isModelCallId(rawDiagnosticId) ? rawDiagnosticId : undefined;
   const sourceUserMessageId = await prisma.$transaction(async (tx) => {
     const run = await tx.agentRun.findUnique({ where: { id: runId } });
     if (!run || run.leaseToken !== token || run.state !== 'running') return null;
     const timestamp = nowIso();
     const cursor = readCursor(run.cursorJson);
-    if (cursor.assistantMessageId) { await interruptReasoning(tx, run.id, cursor.assistantMessageId, timestamp); await tx.message.updateMany({ where: { id: cursor.assistantMessageId, status: 'streaming' }, data: { status: 'failed' } }); }
     const executed = await tx.approval.findFirst({ where: { runId, status: 'executed' }, select: { id: true } });
-    const visible = executed ? `后续回答未完成。${message}` : message;
+    const visible = (executed ? `后续回答未完成。${message}` : message).slice(0, ERROR_TEXT_LIMIT);
+    let failedMessageId: string | undefined;
+    if (cursor.assistantMessageId) {
+      await interruptReasoning(tx, run.id, cursor.assistantMessageId, timestamp);
+      await tx.message.updateMany({ where: { id: cursor.assistantMessageId, status: 'streaming' }, data: { status: 'failed' } });
+      // Only the reply that this failure interrupted carries the error; a
+      // completed reply (e.g. failure during tools) keeps its content untouched.
+      const row = await tx.message.findUnique({ where: { id: cursor.assistantMessageId }, select: { id: true, status: true, partsJson: true } });
+      if (row?.status === 'failed') {
+        const parts = (JSON.parse(row.partsJson || '[]') as Array<{ type: string }>).filter(part => part.type !== 'assistant_error');
+        const part: AssistantErrorPart = { type: 'assistant_error', code, message: visible, ...(diagnosticId ? { diagnosticId } : {}) };
+        parts.push(part);
+        await tx.message.update({ where: { id: row.id }, data: { partsJson: JSON.stringify(parts) } });
+        failedMessageId = row.id;
+      }
+    }
     await tx.agentRun.update({ where: { id: runId }, data: { state: 'failed', errorCode: code, errorMessage: visible, leaseToken: null, leaseExpiresAt: null, completedAt: timestamp, updatedAt: timestamp } });
     await tx.conversation.updateMany({ where: { id: run.conversationId, activeRunId: runId }, data: { activeRunId: null, updatedAt: timestamp } });
-    await appendRunEvent(tx, runId, 'error', { type: 'error', conversationId: run.conversationId, runId, code, message: visible });
+    await appendRunEvent(tx, runId, 'error', { type: 'error', conversationId: run.conversationId, runId, code, message: visible, ...(failedMessageId ? { messageId: failedMessageId } : {}), ...(diagnosticId ? { diagnosticId } : {}) });
     await appendRunEvent(tx, runId, 'run_state', { type: 'run_state', runId, state: 'failed', pauseReason: null, conversationId: run.conversationId });
     return run.sourceUserMessageId;
   });
@@ -399,6 +420,7 @@ async function modelTurn(runId: string, token: string, stream: ModelStream, cont
   await saveCursor(runId, token, nextCursor);
   await recordEvent(runId, token, { type: 'message_start', conversationId: owned.conversationId, messageId: assistant.id, citationSources });
   const controller = new AbortController();
+  const trace: ModelCallTrace = { runId, round: cursor.round, purpose: 'chat' };
   activeModelControllers.set(runId, controller);
   let reply: ReplyStream | undefined;
   let presentationIndex: number | undefined;
@@ -424,7 +446,7 @@ async function modelTurn(runId: string, token: string, stream: ModelStream, cont
     () => controller.abort(),
   );
   try {
-    for await (const chunk of stream(messages, controller.signal, true, tools, identityId)) {
+    for await (const chunk of stream(messages, controller.signal, true, tools, identityId, trace)) {
       if (controller.signal.aborted) throw new DomainError('LEASE_LOST', '请求已停止', 409);
       if (chunk.reasoning) {
         reasoning ??= { text: '', startedAt: nowIso(), status: 'streaming' };
@@ -483,7 +505,11 @@ async function modelTurn(runId: string, token: string, stream: ModelStream, cont
     try { if (reply) text = await reply.fail('回复未完成'); await batcher.finish(); } catch (writeError) { failure = writeError; }
     try { await applyExecutorSideEffect(runId, token, assistant.id, { content: text, status: 'failed' }); }
     catch (leaseError) { if (!isLeaseLoss(leaseError)) throw leaseError; }
-    if (timedOut) throw Object.assign(new Error('模型请求超时'), { code: 'MODEL_TIMEOUT' });
+    const diagnostic = trace.callId ? { diagnosticId: trace.callId } : {};
+    if (timedOut) throw Object.assign(new Error('模型请求超时'), { code: 'MODEL_TIMEOUT', ...diagnostic });
+    // Failures raised while consuming the reply (e.g. invalid presentation)
+    // still belong to this model call.
+    if (failure && typeof failure === 'object' && !('diagnosticId' in failure) && trace.callId) { try { Object.assign(failure, diagnostic); } catch { /* keep original */ } }
     throw failure;
   } finally {
     stats.durationMs = Date.now() - modelStarted;

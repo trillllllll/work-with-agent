@@ -341,6 +341,14 @@
     "outputFailed": "（输出失败）",
     "copyReply": "复制回复",
     "replyCopied": "已复制回复",
+    "failure": {
+      "fallback": "这次回复没有完成。",
+      "interrupted": "处理被中断，这次回复没有完成。",
+      "diagnosticLabel": "诊断编号",
+      "noDiagnostic": "这条记录没有诊断编号。",
+      "copyDiagnostic": "复制诊断编号",
+      "diagnosticCopied": "已复制诊断编号"
+    },
     "role": {
       "user": "你",
       "assistant": "Agent",
