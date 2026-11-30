@@ -63,6 +63,7 @@ export type BatchApprovalEnvelope = {
 
 export type AppReviewField = { key: string; label: string; before: unknown; after: unknown; beforeText: string; afterText: string };
 export type AppReviewEntity = {
+  chatEvidence?: import('./chat-evidence.js').ChatEvidenceLink[];
   entityType: string;
   entityId: string;
   titleBefore: string | null;

@@ -1,3 +1,5 @@
+import { legacyEvidence } from '@/lib/proposal-fields.js';
+import { ChatEvidenceLink } from '../workspace/ChatEvidenceLink.js';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Archive, Ban, ChevronDown, ChevronUp, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
@@ -111,6 +113,15 @@ function titleOf(entity: AppReviewEntity, untitled: string) {
   return entity.titleAfter || entity.titleBefore || untitled;
 }
 
+// Older approval envelopes only have the serialized evidence field.
+function reviewCitations(entity: AppReviewEntity) {
+  if (entity.chatEvidence) return entity.chatEvidence;
+  if (entity.entityType !== 'memory') return [];
+  const stored = entity.fields.find(field => field.key === 'evidence')?.after;
+  try { return legacyEvidence(typeof stored === 'string' ? JSON.parse(stored) : stored); }
+  catch { return []; }
+}
+
 function ChangeNode({ node, tone, entities }: { node: DiffNode; tone: DiffTone; entities: AppReviewEntity[] }) {
   const { t } = useTranslation('chat');
   const { entity, op } = node;
@@ -119,6 +130,7 @@ function ChangeNode({ node, tone, entities }: { node: DiffNode; tone: DiffTone; 
     <li className="review-change" data-op={op} data-entity-id={entity.entityId} data-entity-type={entity.entityType}>
       <div className="review-change-head"><OpTag op={op} tone={tone} /><span className="review-change-title">{titleOf(entity, t('review.untitled'))}</span></div>
       {node.fields.length > 0 && <div className="review-fields">{node.fields.map((field) => <FieldRow key={field.key} field={field} op={op} entities={entities} />)}</div>}
+      {reviewCitations(entity).map(ref => <ChatEvidenceLink key={ref.id} citation={ref} />)}
       {node.children.length > 0 && <>
         <p className="review-change-meta">{childOps.size === 1 && childOps.has('create') ? t(`review.diff.childrenCreated.${tone}`, { count: node.children.length }) : t('review.diff.children', { count: node.children.length })}</p>
         <ul className="review-change-children">{node.children.map((child) => <ChangeNode key={`${child.entity.entityType}:${child.entity.entityId}`} node={child} tone={tone} entities={entities} />)}</ul>

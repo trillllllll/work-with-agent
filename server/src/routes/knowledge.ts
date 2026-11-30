@@ -7,7 +7,7 @@ import { prisma } from '../infrastructure/prisma.js';
 import { ControlledExecutionAdapter } from '../infrastructure/controlled-execution.js';
 import { CommandService, type Command } from '../application/commands.js';
 import { assertOwner, getActor } from '../application/security.js';
-import { KnowledgeService, knowledgeFailure } from '../application/knowledge.js';
+import { KnowledgeService, knowledgeFailure, readChatCitation } from '../application/knowledge.js';
 import { KnowledgeGraph } from '../application/knowledge-graph.js';
 import { ModelAdapter } from '../agent.js';
 import { OrganizationService } from '../application/knowledge-organizations.js';
@@ -29,6 +29,14 @@ const requestId = (req: Request) => typeof req.headers['x-request-id'] === 'stri
 
 export function createKnowledgeRouter(service = new KnowledgeService(), organizations = new OrganizationService(), graph = new KnowledgeGraph(), answer = async (messages: Array<{ role: 'system' | 'user'; content: string }>) => (await new ModelAdapter().complete(messages)).text) {
   const router = Router();
+  router.get('/chat-evidence/:type/:id', async (req, res, next) => {
+    try {
+      const type = z.enum(['message', 'material']).parse(req.params.type);
+      const query = z.object({ revision: z.coerce.number().int().positive(), hash: z.string().optional(), topicId: z.string().optional() }).parse(req.query);
+      const body = await prisma.$transaction(tx => readChatCitation(tx, getActor(req), { type, id: String(req.params.id), revision: query.revision, hash: query.hash }, query.topicId === '' ? null : query.topicId));
+      res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).type('text/plain').send(body);
+    } catch (error) { next(error); }
+  });
   router.get('/materials', async (req, res, next) => {
     try {
       const filter = materialListQuery.parse({ taskId: queryText(req.query.taskId), archived: queryText(req.query.archived), kind: queryText(req.query.kind), since: queryText(req.query.since), linked: queryText(req.query.linked), sort: queryText(req.query.sort), dir: queryText(req.query.dir) });

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import request from './test-auth.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { app } from './app.js';
+import { messageRef } from './application/conversation-evidence.js';
+import { chatEvidenceUrl } from './domain/chat-evidence.js';
 import { ContextService } from './application/conversation.js';
 import { resetRunSchedulerState } from './agent/runs.js';
 import { prisma } from './services.js';
@@ -415,22 +417,27 @@ describe('Agent tool gate', () => {
     expect(response.text).not.toContain('event: approval_required');
   });
 
-  it('keeps a memory add pending and cites the chat in the same proposal', async () => {
+  it('keeps a memory add pending and cites the original chat message', async () => {
     const response = await request(app).post('/api/chat').send({ message: '记下这句长期记忆', pageContext: { page: 'inbox' } });
     expect(response.text).toContain('event: approval_required');
     expect(await prisma.memory.findFirst({ where: { title: '待确认记忆' } })).toBeNull();
     expect(await prisma.material.findFirst({ where: { title: { contains: '待确认记忆' } } })).toBeNull();
     const { approvalId, commands } = await proposalCommands(response.text);
-    const material = commands.find((command) => command.kind === 'material.create');
     const memory = commands.find((command) => command.kind === 'memory.create');
-    expect(material?.entityId).toBeTruthy();
-    expect(memory?.input.evidence?.[0]).toMatchObject({ type: 'material', id: material?.entityId, revision: 1 });
+    expect(commands.some((command) => command.kind === 'material.create')).toBe(false);
+    const user = await prisma.message.findFirstOrThrow({ where: { conversationId: conversationIdFrom(response.text), role: 'user', content: '记下这句长期记忆' } });
+    expect(memory?.input.evidence).toEqual([messageRef(user)]);
     expect(memory?.input.content).toBe('还没批准的事实');
     const preview = await request(app).post(`/api/agent/approvals/${approvalId}/preview`);
     expect(preview.status).toBe(200);
     const previewText = JSON.stringify(preview.body);
     expect(previewText).toContain('还没批准的事实');
-    expect(previewText).toContain('记下这句长期记忆');
+    const review = preview.body.data.review.entities.find((row: { entityType: string }) => row.entityType === 'memory');
+    expect(review.fields.find((field: { key: string }) => field.key === 'evidence').afterText).toContain('记下这句长期记忆');
+    expect(review.chatEvidence).toMatchObject([{ ...messageRef(user), topicId: null }]);
+    const read = await request(app).get(chatEvidenceUrl(review.chatEvidence[0])!);
+    expect(read.status).toBe(200);
+    expect(read.text).toBe(user.content);
   });
 
   it('records a rejection without writing the memory', async () => {
@@ -442,17 +449,16 @@ describe('Agent tool gate', () => {
     expect(await prisma.memory.findFirst({ where: { title: '待确认记忆' } })).toBeNull();
   });
 
-  it('applies an approved memory with the chat excerpt as evidence and rejects a duplicate', async () => {
+  it('applies an approved memory with the original chat message as evidence and rejects a duplicate', async () => {
     const response = await request(app).post('/api/chat').send({ message: '批准这条长期记忆', pageContext: { page: 'inbox' } });
     const approved = await decide(response.text, 'approve');
     expect(approved.status, JSON.stringify(approved.body)).toBe(200);
     expect(approved.body.data.outcome.status).toBe('executed');
     const row = await prisma.memory.findFirstOrThrow({ where: { title: '长期记忆标题' } });
-    const evidence = JSON.parse(row.evidence || '[]') as Array<{ id: string }>;
-    const material = await prisma.material.findUniqueOrThrow({ where: { id: evidence[0].id } });
-    expect(material.kind).toBe('thread');
-    const version = await prisma.materialVersion.findFirstOrThrow({ where: { materialId: material.id } });
-    expect(version.content).toContain('批准这条长期记忆');
+    const evidence = JSON.parse(row.evidence || '[]') as Array<{ type: string; id: string }>;
+    expect(evidence[0].type).toBe('message');
+    const cited = await prisma.message.findUniqueOrThrow({ where: { id: evidence[0].id } });
+    expect(cited.content).toContain('批准这条长期记忆');
     expect(row.origin).toBe('ai');
     expect(row.content).toBe('本地只用一种数据库');
 
@@ -470,8 +476,15 @@ describe('Agent tool gate', () => {
     const stored = await prisma.memory.findUniqueOrThrow({ where: { id: row.id } });
     expect(stored).toMatchObject({ title: '旧标题', content: '旧正文', revision: 1 });
     const { commands } = await proposalCommands(response.text);
-    expect(commands.map((command) => command.kind)).toEqual(['material.create', 'memory.update']);
-    expect(commands[1]?.input).toMatchObject({ title: '新标题', content: '新正文' });
+    expect(commands.map((command) => command.kind)).toEqual(['memory.update']);
+    const user = await prisma.message.findFirstOrThrow({ where: { conversationId: conversationIdFrom(response.text), role: 'user' } });
+    expect(commands[0]?.input).toMatchObject({ title: '新标题', content: '新正文', evidence: [messageRef(user)] });
+    const changed = await prisma.message.update({ where: { id: user.id }, data: { content: '审核前修改的合成消息' } });
+    const approval = await decide(response.text, 'approve');
+    expect(approval.body.data.outcome.status).toBe('failed');
+    expect(approval.body.data.outcome.appliedOperationCount).toBe(0);
+    expect((await request(app).get(chatEvidenceUrl({ ...messageRef(user), topicId })!)).status).toBe(409);
+    expect(changed.content).not.toBe(user.content);
     expect(await prisma.memory.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ content: '旧正文' });
   });
 

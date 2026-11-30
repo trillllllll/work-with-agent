@@ -317,10 +317,11 @@ export async function repreviewApproval(approvalId: string, input: { requestKey?
     if (approval.status !== 'pending' && approval.status !== 'failed') throw new DomainError('APPROVAL_ALREADY_HANDLED', '该审核已处理', 409);
     const operations = structuredClone(envelope.requestedOperations) as ChangeOperation[];
     await refreshOperationRevisions(tx, operations);
-    const compiled = await compileChangeOperations(operations, { conversationId: approval.conversationId, topicId: null }, tx);
+    const turn = await tx.autoMemoryTurn.findUnique({ where: { userMessageId: envelope.sourceUserMessageId } });
+    const compiled = await compileChangeOperations(operations, { conversationId: approval.conversationId, sourceUserMessageId: envelope.sourceUserMessageId, topicId: turn?.topicId ?? null }, tx);
     const auditRecords: import('@prisma/client').ChangeRecord[] = [];
     const inspections = await inspectCommands(tx, ownerActor, compiled.commands, compiled.batch, auditRecords, internalActor);
-    const reviewWithoutHash = buildReview({ intent: envelope.review.intent, requestedOperationCount: operations.length, commandCount: compiled.commands.length, explicitIds: compiled.explicitIds, records: auditRecords });
+    const reviewWithoutHash = buildReview({ intent: envelope.review.intent, requestedOperationCount: operations.length, commandCount: compiled.commands.length, explicitIds: compiled.explicitIds, records: auditRecords, inspections });
     if (!reviewWithoutHash.entities.length) throw new DomainError('NO_CHANGES', '按原来的修改重新计算后，没有需要确认的变化', 409);
     const preconditions = { revisionMode: compiled.batch?.revisionMode ?? null, baseTaskRevisions: compiled.batch?.baseTaskRevisions ?? {}, inspections: inspections.map((item) => item.preconditions), actor: ownerActor, initiator: internalActor, audit: { conversationId: approval.conversationId } };
     const previewHash = previewHashOf(compiled.commands, preconditions, reviewWithoutHash);

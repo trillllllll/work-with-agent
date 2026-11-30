@@ -5,7 +5,7 @@ import { prisma } from '../infrastructure/prisma.js';
 import { DomainError } from '../domain/task.js';
 import { recordChange, type MutationContext } from './workspace-store.js';
 import { assertOwner, assertTopicAccess, type Actor } from './security.js';
-import { registerCommandHandler, registerEvidenceValidator, runSerializedCommand, type Command } from './commands.js';
+import { registerCommandHandler, registerEvidenceValidator, type Command } from './commands.js';
 import { registerUndoHandler, type UndoRecord } from './undo-registry.js';
 import { jsonSchema } from './command-catalog.js';
 import { knowledgeHash, knowledgeStorageRoot, readKnowledgeBlob, storeKnowledgeBlob } from './knowledge-blobs.js';
@@ -15,13 +15,16 @@ import { afterMaterialVersion, applyTaskPointer, createMaterialFromUpload, impor
 import { versionContent, versionFormat, versionProjection } from './resources/version.js';
 import { recordReferences, referencesForVersion } from './resources/service.js';
 import { indexCurrentVersion } from './library/links.js';
+import { LEGACY_EXCERPT_PREFIX, identityAllowsMemory, parseLegacyExcerptId, readMessageEvidence, verifyLegacyExcerpt } from './conversation-evidence.js';
 
 export { knowledgeHash, knowledgeStorageRoot };
 
 export type KnowledgeDb = Prisma.TransactionClient;
 export const knowledgeNow = () => new Date().toISOString();
-export const evidenceSchema = z.object({ type: z.enum(['material', 'memory', 'task']), id: z.string().min(1), revision: z.number().int().positive(), hash: z.string().optional() }).strict();
-export type EvidenceRef = z.infer<typeof evidenceSchema>;
+// 'message' cites one original work-assistant chat message (see conversation-evidence.ts).
+const versionedEvidence = z.object({ type: z.enum(['material', 'memory', 'task']), id: z.string().min(1), revision: z.number().int().positive(), hash: z.string().optional() }).strict();
+export const evidenceSchema = z.union([versionedEvidence, versionedEvidence.extend({ type: z.literal('message'), revision: z.literal(1), hash: z.string().regex(/^[a-f0-9]{64}$/) })]);
+export type EvidenceRef = { type: z.infer<typeof evidenceSchema>['type']; id: string; revision: number; hash?: string };
 export type KnowledgeSource = EvidenceRef & { title: string; content: string };
 export type KnowledgeSnapshot = { topicId: string | null; sources: KnowledgeSource[]; capturedAt: string; truncated: boolean };
 const titleSchema = z.string().trim().min(1).max(300);
@@ -145,7 +148,7 @@ function versionReadCapability(kind: string, version: { format: string | null; s
   return { format, schemaVersion: version.schemaVersion, readOnlyProjection: format === 'richdoc-v1' };
 }
 
-export async function knowledgeSource(tx: KnowledgeDb, actor: Actor, ref: Pick<EvidenceRef, 'type' | 'id'>): Promise<KnowledgeSource & { topicId: string | null; unavailable?: boolean; status?: string }> {
+export async function knowledgeSource(tx: KnowledgeDb, actor: Actor, ref: Pick<EvidenceRef, 'type' | 'id'>): Promise<KnowledgeSource & { topicId: string | null; unavailable?: boolean; status?: string; conversationId?: string }> {
   if (ref.type === 'material') {
     const material = await readableMaterial(tx, actor, ref.id);
     if (!material) throw knowledgeFailure('NOT_FOUND', '来源材料不存在', 404);
@@ -159,6 +162,15 @@ export async function knowledgeSource(tx: KnowledgeDb, actor: Actor, ref: Pick<E
     await checkKnowledgeScope(tx, actor, memory.topicId);
     return { type: 'memory', id: memory.id, topicId: memory.topicId, revision: memory.revision, hash: knowledgeHash(memory.content), title: memory.title, content: memory.content, unavailable: memory.status !== 'active' };
   }
+  if (ref.type === 'message') {
+    // Messages of other identities look the same as missing ones. The message body is only used for
+    // hashing here; takeKnowledgeSnapshot never selects 'message', so callers outside the review path
+    // (including connections) get health and titles, not chat text.
+    const message = await readMessageEvidence(tx, ref.id);
+    if (!message) throw knowledgeFailure('NOT_FOUND', '来源消息不存在', 404);
+    await checkKnowledgeScope(tx, actor, message.topicId);
+    return { type: 'message', id: message.id, topicId: message.topicId, revision: 1, hash: message.hash, title: message.role === 'user' ? '会话消息 · 用户' : '会话消息 · 助手', content: message.content, unavailable: message.unavailable, conversationId: message.conversationId };
+  }
   const task = await tx.task.findUnique({ where: { id: ref.id } });
   if (!task) throw knowledgeFailure('NOT_FOUND', '来源任务不存在', 404);
   await checkKnowledgeScope(tx, actor, task.topicId);
@@ -166,14 +178,51 @@ export async function knowledgeSource(tx: KnowledgeDb, actor: Actor, ref: Pick<E
   return { type: 'task', id: task.id, topicId: task.topicId, revision: task.revision, hash: knowledgeHash(content), title: task.title, content, status: task.status, unavailable: Boolean(task.deletedAt) };
 }
 
-type EvidenceSummary = { type: EvidenceRef['type']; id: string; revision: number; title?: string; topicId?: string | null; topicName?: string | null; status?: string; unavailable?: boolean };
+/** Read exactly the cited body; never return neighboring chat messages. Older material references
+ * keep their pinned version when their original messages can no longer be verified. */
+export async function readChatCitation(tx: KnowledgeDb, actor: Actor, ref: EvidenceRef, topicId: string | null | undefined) {
+  assertOwner(actor);
+  if (ref.type === 'message') {
+    const source = await knowledgeSource(tx, actor, ref);
+    if (source.topicId !== topicId) throw knowledgeFailure('SOURCE_SCOPE_MISMATCH', '证据必须属于同一范围', 403);
+    if (source.unavailable || ref.revision !== source.revision || ref.hash !== source.hash) throw knowledgeFailure('SOURCE_STALE', '来源已变化或不可用，请重新核对后提交');
+    return source.content;
+  }
+  if (ref.type !== 'material' || !ref.id.startsWith(LEGACY_EXCERPT_PREFIX)) throw knowledgeFailure('NOT_FOUND', '来源材料不存在', 404);
+  const material = await readableMaterial(tx, actor, ref.id);
+  if (topicId !== undefined && material.topicId !== topicId) throw knowledgeFailure('SOURCE_SCOPE_MISMATCH', '证据必须属于同一范围', 403);
+  const parsed = parseLegacyExcerptId(ref.id);
+  const turn = parsed && await tx.autoMemoryTurn.findUnique({ where: { id: parsed.turnId } });
+  if (turn && (turn.topicId !== material.topicId || !await identityAllowsMemory(tx, turn.conversationId))) throw knowledgeFailure('NOT_FOUND', '来源消息不存在', 404);
+  const version = await tx.materialVersion.findUnique({ where: { materialId_revision: { materialId: ref.id, revision: ref.revision } } });
+  if (!version) throw knowledgeFailure('NOT_FOUND', '来源材料不存在', 404);
+  if (ref.hash && ref.hash !== version.contentHash) throw knowledgeFailure('SOURCE_STALE', '来源已变化或不可用，请重新核对后提交');
+  if (ref.revision === 1) {
+    const legacy = await verifyLegacyExcerpt(tx, ref.id);
+    if (legacy.ok) return legacy.originalText;
+  }
+  return versionProjection(material.kind, version);
+}
+
+/** conversationId/messageIds point a reviewer at the original chat: set for 'message' refs, and for
+ * retired background excerpts only when the excerpt is verified to equal its original messages. */
+export type EvidenceSummary = { hash?: string; type: EvidenceRef['type']; id: string; revision: number; title?: string; topicId?: string | null; topicName?: string | null; status?: string; unavailable?: boolean; conversationId?: string; messageIds?: string[]; excerpt?: string };
 async function summarizeKnowledgeEvidence(tx: KnowledgeDb, actor: Actor, refs: EvidenceRef[], tolerant: boolean): Promise<EvidenceSummary[]> {
   const summaries: EvidenceSummary[] = [];
   for (const ref of refs) {
     try {
       const source = await knowledgeSource(tx, actor, ref);
-      const summary: EvidenceSummary = { type: source.type, id: source.id, revision: source.revision, title: source.title, topicId: source.topicId, topicName: null };
+      const summary: EvidenceSummary = { type: source.type, id: source.id, revision: ref.revision, ...(ref.hash ? { hash: ref.hash } : {}), title: source.title, topicId: source.topicId, topicName: null };
       if (source.type === 'task' && source.status) summary.status = source.status;
+      if (source.type === 'message' && source.conversationId) {
+        Object.assign(summary, { conversationId: source.conversationId, messageIds: [source.id] });
+        // The reviewer needs the cited words; external connections only get the reference.
+        if (actor.kind !== 'connection') summary.excerpt = Array.from(source.content.replace(/\s+/g, ' ').trim()).slice(0, 200).join('');
+      }
+      if (source.type === 'material' && source.id.startsWith(LEGACY_EXCERPT_PREFIX)) {
+        const legacy = await verifyLegacyExcerpt(tx, source.id);
+        if (legacy.ok) Object.assign(summary, { conversationId: legacy.conversationId, messageIds: legacy.messageIds });
+      }
       if (source.unavailable) summary.unavailable = true;
       summaries.push(summary);
     } catch (error) {
@@ -198,22 +247,23 @@ export async function validateKnowledgeEvidence(tx: KnowledgeDb, actor: Actor, r
     if (current.unavailable || current.revision !== ref.revision || (ref.hash && current.hash !== ref.hash)) throw knowledgeFailure('SOURCE_STALE', '来源已变化或不可用，请重新核对后提交');
     if (ref.type === 'memory') {
       const memory = await tx.memory.findUniqueOrThrow({ where: { id: ref.id } });
-      if (await evidenceHealth(tx, actor, readEvidence(memory.evidence), new Set([ref.id])) !== 'current') throw knowledgeFailure('SOURCE_STALE', '引用的记忆需要复核');
+      if (await evidenceHealth(tx, actor, readEvidence(memory.evidence), memory.topicId, new Set([ref.id])) !== 'current') throw knowledgeFailure('SOURCE_STALE', '引用的记忆需要复核');
     }
     rows.push({ type: current.type, id: current.id, revision: current.revision, hash: current.hash, topicId: current.topicId });
   }
   return rows.sort((a, b) => `${a.type}:${a.id}`.localeCompare(`${b.type}:${b.id}`));
 }
 
-async function evidenceHealth(tx: KnowledgeDb, actor: Actor, evidence: EvidenceRef[], seen = new Set<string>()): Promise<string> {
+async function evidenceHealth(tx: KnowledgeDb, actor: Actor, evidence: EvidenceRef[], topicId: string | null, seen = new Set<string>()): Promise<string> {
   for (const ref of evidence) {
     try {
       const source = await knowledgeSource(tx, actor, ref);
+      if (ref.type === 'message' && (!ref.hash || source.topicId !== topicId)) return 'needs_review';
       if (source.unavailable || source.revision !== ref.revision || (ref.hash && source.hash !== ref.hash)) return 'needs_review';
       if (ref.type === 'memory') {
         if (seen.has(ref.id) || seen.size > 32) return 'needs_review';
         const memory = await tx.memory.findUniqueOrThrow({ where: { id: ref.id } });
-        const nested = await evidenceHealth(tx, actor, readEvidence(memory.evidence), new Set([...seen, ref.id]));
+        const nested = await evidenceHealth(tx, actor, readEvidence(memory.evidence), memory.topicId, new Set([...seen, ref.id]));
         if (nested !== 'current') return nested;
       }
     } catch { return 'source_unavailable'; }
@@ -244,7 +294,7 @@ export async function takeKnowledgeSnapshot(actor: Actor, input: { topicId: stri
       if (source.unavailable) { if (requested) throw knowledgeFailure('SOURCE_UNAVAILABLE', '选择的来源已归档或失效'); continue; }
       if (type === 'memory') {
         const memory = await tx.memory.findUniqueOrThrow({ where: { id } });
-        if (await evidenceHealth(tx, actor, readEvidence(memory.evidence)) !== 'current') { if (requested) throw knowledgeFailure('SOURCE_STALE', '选择的记忆需要复核'); continue; }
+        if (await evidenceHealth(tx, actor, readEvidence(memory.evidence), memory.topicId) !== 'current') { if (requested) throw knowledgeFailure('SOURCE_STALE', '选择的记忆需要复核'); continue; }
       }
       if (remaining <= 0) { truncated = true; continue; }
       const content = source.content.slice(0, Math.min(12_000, remaining));
@@ -305,7 +355,10 @@ async function inspectKnowledgeCommand(tx: KnowledgeDb, actor: Actor, command: C
   if (actor.kind !== 'user' && evidence.length === 0) throw knowledgeFailure('EVIDENCE_REQUIRED', 'AI 记忆候选必须引用原始来源', 400);
   if (evidence.some((ref) => ref.type === 'memory' && ref.id === existing?.id)) throw knowledgeFailure('CYCLIC_EVIDENCE', '记忆不能引用自身作为依据', 400);
   // A retirement preserves its historical references even if a source is no longer available.
-  const evidenceState = command.kind === 'memory.retire' ? [] : await validateKnowledgeEvidence(tx, actor, evidence, topicId);
+  const evidenceToValidate = command.kind === 'memory.retire'
+    ? (data.evidence ?? []).filter(ref => ref.type === 'message')
+    : evidence;
+  const evidenceState = await validateKnowledgeEvidence(tx, actor, evidenceToValidate, topicId);
   const evidenceSummaries = await summarizeKnowledgeEvidence(tx, actor, evidence, command.kind === 'memory.retire');
   return { preconditions: { memoryId: existing?.id ?? null, revision: existing?.revision ?? null, topicRevision: topic?.revision ?? null, evidence: evidenceState }, preview: { kind: command.kind, title: data.title ?? existing?.title, content: data.content ?? existing?.content, evidence, reason: data.reason, evidenceSummaries } };
 }
@@ -366,20 +419,6 @@ async function executeKnowledgeCommand(tx: KnowledgeDb, actor: Actor, command: C
   const evidence = data.evidence ?? (existing ? readEvidence(existing.evidence) : []);
   const labels = data.labels ?? (existing ? readLabels(existing.labels) : []);
   return persistMemory(tx, actor, command, context, { existing, topicId: existing ? existing.topicId : 'topicId' in data ? data.topicId : null, title: data.title ?? existing!.title, content: data.content ?? existing!.content, kind: data.kind ?? existing!.kind, status: ('status' in data && data.status) || existing?.status || 'active', evidence, reason: data.reason, importance: data.importance ?? existing?.importance ?? 3, labels, origin: memoryOrigin(actor, data.origin, existing?.origin) });
-}
-
-/** Private archive of one completed built-in chat excerpt. Callers cannot choose an arbitrary id. */
-export async function createAutoChatMaterial(spec: { materialId: string; topicId: string | null; title: string; content: string; metadata: Record<string, unknown> }) {
-  assertDocumentWritable();
-  if (!spec.materialId.startsWith('auto-chat:')) throw knowledgeFailure('INVALID_CONTENT', '自动聊天摘录标识无效', 400);
-  const actor: Actor = { id: 'auto-memory-archive', kind: 'internal', topicIds: spec.topicId ? [spec.topicId] : [], includeInbox: spec.topicId === null, autoActions: [], revision: 1 };
-  const existing = await prisma.material.findUnique({ where: { id: spec.materialId } });
-  if (existing) return existing;
-  return runSerializedCommand((tx) => executeKnowledgeCommand(tx, actor, {
-    kind: 'material.create',
-    entityId: spec.materialId,
-    input: { topicId: spec.topicId, kind: 'thread', title: spec.title, content: spec.content, metadata: spec.metadata },
-  }, { source: 'agent', actor, entityId: spec.materialId }));
 }
 
 export function registerKnowledgeCommands() {
@@ -451,7 +490,10 @@ export class KnowledgeService {
     const since = normalizedSince(options.since);
     const direction = options.dir === 'asc' ? 'asc' as const : 'desc' as const;
     const orderBy = options.sort === 'title' ? [{ title: direction }, { id: 'asc' as const }] : options.sort === 'kind' ? [{ kind: direction }, { id: 'asc' as const }] : [{ updatedAt: direction }, { id: 'asc' as const }];
-    const where = { topicId, sourceTaskId: null, ...(options.taskId ? { taskId: options.taskId } : options.linked === 'task' ? { taskId: { not: null } } : {}), ...(options.kind ? { kind: options.kind } : {}), ...(since ? { createdAt: { gte: since } } : {}), ...(options.archived === 'only' ? { archivedAt: { not: null } } : options.includeArchived ? {} : { archivedAt: null }) };
+    // Retired background excerpts hidden by the legacy-excerpt migration stay readable by id and through
+    // evidence; the full listing (includeArchived, used by export) still returns them.
+    const hideLegacy = options.includeArchived ? {} : { NOT: { managed: true, id: { startsWith: LEGACY_EXCERPT_PREFIX } } };
+    const where = { topicId, sourceTaskId: null, ...hideLegacy, ...(options.taskId ? { taskId: options.taskId } : options.linked === 'task' ? { taskId: { not: null } } : {}), ...(options.kind ? { kind: options.kind } : {}), ...(since ? { createdAt: { gte: since } } : {}), ...(options.archived === 'only' ? { archivedAt: { not: null } } : options.includeArchived ? {} : { archivedAt: null }) };
     const [rows, total] = await Promise.all([prisma.material.findMany({ where, orderBy, take: limit, skip: offset }), prisma.material.count({ where })]);
     const items = await withCurrentFiles(actor, rows);
     return { items, total, nextCursor: offset + items.length < total ? offset + items.length : null, hasMore: offset + items.length < total };
@@ -486,7 +528,7 @@ export class KnowledgeService {
     const matched = terms.length ? ordered.filter((row) => terms.every((term) => normalize(`${row.title}\n${row.content}\n${readLabels(row.labels).join(' ')}`).includes(term))) : ordered;
     const records = matched.slice(offset, offset + limit);
     const items = [];
-    for (const row of records) { const evidence = readEvidence(row.evidence); items.push({ ...row, labels: readLabels(row.labels), evidence, health: await evidenceHealth(prisma, actor, evidence) }); }
+    for (const row of records) { const evidence = readEvidence(row.evidence); items.push({ ...row, labels: readLabels(row.labels), evidence, health: await evidenceHealth(prisma, actor, evidence, row.topicId) }); }
     return { items, total: matched.length, nextCursor: offset + records.length < matched.length ? offset + records.length : null, hasMore: offset + records.length < matched.length };
   }
   async memory(actor: Actor, id: string) {
@@ -495,7 +537,7 @@ export class KnowledgeService {
     await checkKnowledgeScope(prisma, actor, row.topicId);
     const evidence = readEvidence(row.evidence);
     const versions = await prisma.memoryVersion.findMany({ where: { memoryId: id }, orderBy: { revision: 'desc' } });
-    return { ...row, labels: readLabels(row.labels), evidence, health: await evidenceHealth(prisma, actor, evidence), versions: versions.map((item) => ({ ...item, labels: readLabels(item.labels), evidence: readEvidence(item.evidence) })) };
+    return { ...row, labels: readLabels(row.labels), evidence, health: await evidenceHealth(prisma, actor, evidence, row.topicId), versions: versions.map((item) => ({ ...item, labels: readLabels(item.labels), evidence: readEvidence(item.evidence) })) };
   }
   async briefNotes(actor: Actor, topicId: string | null) {
     await checkKnowledgeScope(prisma, actor, topicId);
@@ -543,7 +585,7 @@ export class KnowledgeService {
     }
     const memories = await prisma.memory.findMany({ where: { topicId: input.topicId, ...(input.includeHistory ? {} : { status: 'active' }) }, include: { versions: true } });
     for (const memory of memories) {
-      const health = await evidenceHealth(prisma, actor, readEvidence(memory.evidence));
+      const health = await evidenceHealth(prisma, actor, readEvidence(memory.evidence), memory.topicId);
       if (!input.includeHistory && health !== 'current') continue;
       for (const version of memory.versions) {
         if (!input.includeHistory && version.revision !== memory.revision) continue;

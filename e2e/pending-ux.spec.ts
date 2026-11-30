@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test, expect, type APIRequestContext, type Page } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 
@@ -70,6 +71,21 @@ test('记忆提案显示类型、标签和依据，页面没有对象原文', as
   await expect(card).toContainText('依据清单');
   await expect(card).toContainText('待办');
   await expect(page.getByRole('main')).not.toContainText('[object Object]');
+});
+
+test('从记忆提议打开原消息，能读到摘要之后的正文', async ({ page, request }) => {
+  const topic = await owner(request, '/api/topics', { name: '原消息清单' });
+  const conversation = await e2eDatabase.conversation.create({ data: { identityId: 'work' } });
+  const content = '合成依据。'.repeat(60) + '\n原文结尾';
+  const message = await e2eDatabase.message.create({ data: { conversationId: conversation.id, role: 'user', content, status: 'completed' } });
+  await e2eDatabase.autoMemoryTurn.create({ data: { id: message.id, conversationId: conversation.id, userMessageId: message.id, topicId: topic.id, status: 'completed', createdAt: message.createdAt } });
+  const access = await link(request, '提议来源', [topic.id]);
+  const hash = createHash('sha256').update(JSON.stringify({ role: 'user', content })).digest('hex');
+  await submit(access.token, [{ kind: 'memory.create', input: { topicId: topic.id, title: '可核对的决定', content: '等待确认', evidence: [{ type: 'message', id: message.id, revision: 1, hash }] } }]);
+  await openProposals(page);
+  const popup = page.waitForEvent('popup');
+  await cards(page).getByRole('link', { name: '查看依据原文' }).click();
+  await expect((await popup).locator('body')).toHaveText(content);
 });
 
 test('派发学习来源显示技能名', async ({ page }) => {

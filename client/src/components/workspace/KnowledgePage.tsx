@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
 import { BodyText } from '@/components/shared/BodyText.js';
 import type { KnowledgeSection } from '@/hooks/useHashRoute.js';
+import { ChatEvidenceLink } from './ChatEvidenceLink.js';
 import { ContextPicker, type Evidence } from './ContextPicker.js';
 import { KnowledgeGraph } from './KnowledgeGraph.js';
 import { KnowledgeTree } from './KnowledgeTree.js';
@@ -30,7 +31,7 @@ import { asLabels, MemorySummary, memoryKindKeys, originKeys, relativeTime, Star
 import './work-context.css';
 
 type PageResult<T> = { items: T[]; total: number; nextCursor: number | null };
-type Resource = { id: string; title: string; kind: string; revision: number; content?: string; uri?: string; health?: string; status?: string; evidence?: Evidence[]; archivedAt?: string | null; versions?: any[]; importance?: number; labels?: string[]; origin?: string; createdAt?: string; updatedAt?: string };
+type Resource = { topicId?: string | null; id: string; title: string; kind: string; revision: number; content?: string; uri?: string; health?: string; status?: string; evidence?: Evidence[]; archivedAt?: string | null; versions?: any[]; importance?: number; labels?: string[]; origin?: string; createdAt?: string; updatedAt?: string };
 type ResourceEditing = { id: string; resource?: Resource; draft: MemoryEditorDraft };
 type BriefDraft = { notes: string; revision: number };
 type KnowledgeTab = KnowledgeSection;
@@ -551,7 +552,7 @@ function ProposalCard({ topicId, proposal }: { topicId: string; proposal: Propos
       <div className="ctx-proposal-more">
         {bodyText && <BodyText text={String(input.content ?? '')} className="ctx-body" />}
         {reasonText && <p className="ctx-muted">{t('page.proposal.reasonLine', { reason: reasonText })}</p>}
-        {evidence.map((ref) => <p key={`${ref.type}:${ref.id}:${ref.revision}`} className="ctx-muted">{t('page.evidence', { type: ref.type, id: ref.id, revision: ref.revision })}</p>)}
+        {evidence.map((ref) => <p key={`${ref.type}:${ref.id}:${ref.revision}`} className="ctx-muted">{t('page.evidence', { type: ref.type, id: ref.id, revision: ref.revision })}<ChatEvidenceLink citation={{ ...ref, topicId: topicId || null }} /></p>)}
         {!evidence.length && <p className="ctx-muted">{t('page.proposal.noEvidence')}</p>}
       </div>
     </Disclosure>
@@ -595,10 +596,10 @@ function MemoryReading({ item, resource, openEditor, showTitle = false }: { item
     </div>
     <Disclosure>
       <DisclosureTrigger>{t('page.memory.historyDetails')}</DisclosureTrigger>
-      {resource.evidence?.map((ref) => <p key={`${ref.type}:${ref.id}`} className="ctx-muted">{t('page.evidence', { type: ref.type, id: ref.id, revision: ref.revision })}</p>)}
+      {resource.evidence?.map((ref) => <p key={`${ref.type}:${ref.id}`} className="ctx-muted">{t('page.evidence', { type: ref.type, id: ref.id, revision: ref.revision })}<ChatEvidenceLink citation={{ ...ref, topicId: resource.topicId }} /></p>)}
       {resource.versions?.map((version) => {
         const reason = version.reason ?? t('page.memory.savedOriginal');
-        return <div key={version.revision} className="mt-3 border-t pt-2"><p className="ctx-muted">{version.importance ? t('page.memory.versionWithImportance', { revision: version.revision, reason, importance: version.importance }) : t('page.memory.version', { revision: version.revision, reason })}</p><BodyText text={version.content} className="ctx-body" /></div>;
+        return <div key={version.revision} className="mt-3 border-t pt-2"><p className="ctx-muted">{version.importance ? t('page.memory.versionWithImportance', { revision: version.revision, reason, importance: version.importance }) : t('page.memory.version', { revision: version.revision, reason })}</p><BodyText text={version.content} className="ctx-body" />{(version.evidence as Evidence[] | undefined)?.map(ref => <ChatEvidenceLink key={ref.id} citation={{ ...ref, topicId: resource.topicId }} />)}</div>;
       })}
     </Disclosure>
   </>;

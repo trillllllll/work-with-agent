@@ -1,3 +1,5 @@
+import { messageRef } from './application/conversation-evidence.js';
+import { beginAutoMemoryTurn } from './application/auto-memory-chat.js';
 import { withTestToolLoading } from './agent/test-model-tools.js';
 import { describe, expect, it, vi } from 'vitest';
 import { prisma } from './infrastructure/prisma.js';
@@ -105,10 +107,11 @@ describe('repreview and adjustment', () => {
     expect(await prisma.changeRecord.count({ where: { proposalId: f.envelope.proposalId } })).toBe(0);
   });
 
-  it('compiles memory evidence and chat excerpts using the existing transaction connection', async () => {
+  it('compiles task and original-message evidence using the existing transaction connection', async () => {
     const task = await prisma.task.create({ data: { title: '事务证据', createdAt: now(), updatedAt: now() } });
     const conversation = await prisma.conversation.create({ data: { createdAt: now(), updatedAt: now() } });
-    await prisma.message.create({ data: { conversationId: conversation.id, role: 'user', content: '事务中的聊天事实', status: 'completed', createdAt: now() } });
+    const user = await prisma.message.create({ data: { conversationId: conversation.id, role: 'user', content: '事务中的聊天事实', status: 'completed', createdAt: now() } });
+    await beginAutoMemoryTurn({ conversationId: conversation.id, userMessageId: user.id, topicId: null, createdAt: now() });
     const memory = await prisma.memory.create({ data: { kind: 'fact', title: '旧标题', content: '旧事实', createdAt: now(), updatedAt: now() } });
     try {
       const cases: Array<Extract<ChangeOperation, { family: 'memory' }>['args']> = [
@@ -120,10 +123,13 @@ describe('repreview and adjustment', () => {
       for (const args of cases) {
         const compiled = await prisma.$transaction((tx) => compileChangeOperations([{ family: 'memory', args }], { conversationId: conversation.id, topicId: null }, tx));
         expect(compiled.commands.some((command) => command.kind.startsWith('memory.'))).toBe(true);
-        expect(compiled.commands.some((command) => command.kind === 'material.create')).toBe(!('evidence' in args));
+        expect(compiled.commands).toHaveLength(1);
+        if ('evidence' in args) expect(compiled.commands[0].input.evidence).toMatchObject([{ type: 'task', id: task.id }]);
+        else expect(compiled.commands[0].input.evidence).toEqual([messageRef(user)]);
       }
       expect((await prisma.memory.findUniqueOrThrow({ where: { id: memory.id } })).content).toBe('旧事实');
     } finally {
+      await prisma.autoMemoryTurn.delete({ where: { id: user.id } });
       await prisma.memory.delete({ where: { id: memory.id } });
       await prisma.message.deleteMany({ where: { conversationId: conversation.id } });
       await prisma.conversation.delete({ where: { id: conversation.id } });

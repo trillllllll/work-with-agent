@@ -1,7 +1,6 @@
 import { prisma } from '../infrastructure/prisma.js';
-import { DomainError } from '../domain/task.js';
-import { createAutoChatMaterial } from './knowledge.js';
-import { readJson, splitCodePoints, SOURCE_PART_CHARS } from './auto-memory-types.js';
+import { DIRECT_TURN_COMPLETE } from './conversation-evidence.js';
+import { readJson } from './auto-memory-types.js';
 import type { Db } from './workspace-store.js';
 
 export async function beginAutoMemoryTurn(input: { conversationId: string; userMessageId: string; topicId: string | null; createdAt: string }, tx: Db | typeof prisma = prisma) {
@@ -31,81 +30,27 @@ export async function appendAutoMemoryAssistant(userMessageId: string, assistant
 }
 
 export async function completeAutoMemoryTurn(userMessageId: string, completedAt: string) {
-  await prisma.autoMemoryTurn.updateMany({ where: { id: userMessageId, status: 'collecting' }, data: { status: 'completed', completedAt } });
+  await prisma.autoMemoryTurn.updateMany({ where: { id: userMessageId, status: 'collecting' }, data: { status: DIRECT_TURN_COMPLETE, completedAt } });
 }
 
 export async function failAutoMemoryTurn(userMessageId: string, completedAt: string) {
   await prisma.autoMemoryTurn.updateMany({ where: { id: userMessageId, status: 'collecting' }, data: { status: 'failed', completedAt } });
 }
 
-/** Leftover collecting rows belong to a process that did not finish the turn.
- * A run that is still queued, running, waiting, or paused keeps its turn. */
-export async function failCollectingTurns(completedAt: string) {
-  const active = await prisma.agentRun.findMany({ where: { state: { in: ['queued', 'running', 'waiting_approval', 'paused'] } }, select: { sourceUserMessageId: true } });
-  const keep = active.map((run) => run.sourceUserMessageId);
-  await prisma.autoMemoryTurn.updateMany({ where: { status: 'collecting', ...(keep.length ? { id: { notIn: keep } } : {}) }, data: { status: 'failed', completedAt } });
-}
-
-function excerptText(user: string, assistants: string[]) {
-  const parts = [`用户\n\n${user}`];
-  for (const content of assistants) parts.push(`助手\n\n${content}`);
-  return parts.join('\n\n');
-}
-
-/** Archive completed turns that do not yet have excerpt materials. Idempotent for the same turn. */
-export async function archiveCompletedTurns() {
-  const turns = await prisma.autoMemoryTurn.findMany({ where: { status: 'completed', materialIds: '[]' }, orderBy: { createdAt: 'asc' } });
-  for (const turn of turns) {
-    const user = await prisma.message.findUnique({ where: { id: turn.userMessageId } });
-    if (!user || user.role !== 'user') {
-      await prisma.autoMemoryTurn.update({ where: { id: turn.id }, data: { status: 'failed' } });
-      continue;
-    }
-    const assistantIds = readJson<string[]>(turn.assistantMessageIds, []);
-    const assistants: string[] = [];
-    const messageIds = [user.id];
-    for (const id of assistantIds) {
-      const message = await prisma.message.findUnique({ where: { id } });
-      if (!message || message.role !== 'assistant' || message.status !== 'completed') continue;
-      assistants.push(message.content);
-      messageIds.push(message.id);
-    }
-    const text = excerptText(user.content, assistants);
-    if (!text.trim()) {
-      await prisma.autoMemoryTurn.update({ where: { id: turn.id }, data: { status: 'failed' } });
-      continue;
-    }
-    const segments = splitCodePoints(text, SOURCE_PART_CHARS);
-    const materialIds: string[] = [];
-    try {
-      for (let part = 0; part < segments.length; part += 1) {
-        const materialId = `auto-chat:${turn.userMessageId}:${part}`;
-        await createAutoChatMaterial({
-          materialId,
-          topicId: turn.topicId,
-          title: `聊天摘录 · ${turn.userMessageId} · ${part + 1}`,
-          content: segments[part],
-          metadata: {
-            provider: 'builtin',
-            sessionId: turn.conversationId,
-            messageIds,
-            completeness: 'excerpt',
-            autoMemoryTurnId: turn.id,
-            part,
-            partCount: segments.length,
-          },
-        });
-        materialIds.push(materialId);
-      }
-    } catch (error) {
-      if (error instanceof DomainError && error.code === 'TOPIC_ARCHIVED') continue;
-      throw error;
-    }
-    const saved = await prisma.autoMemoryTurn.updateMany({ where: { id: turn.id, materialIds: '[]' }, data: { materialIds: JSON.stringify(materialIds) } });
-    if (!saved.count) {
-      const current = await prisma.autoMemoryTurn.findUnique({ where: { id: turn.id } });
-      const stored = current ? readJson<string[]>(current.materialIds, []) : [];
-      if (stored.length && stored.every((id) => materialIds.includes(id))) continue;
-    }
+/** A run may have committed its completion immediately before the process stopped.
+ * Recover that turn, preserve resumable runs, and fail only abandoned turns. */
+export async function recoverCollectingTurns(at: string) {
+  const pending = await prisma.autoMemoryTurn.findMany({ where: { status: 'collecting' }, select: { id: true, userMessageId: true, conversationId: true } });
+  for (const turn of pending) {
+    await prisma.$transaction(async tx => {
+      const run = await tx.agentRun.findUnique({ where: { sourceUserMessageId: turn.userMessageId }, select: { state: true, completedAt: true, conversationId: true } });
+      const state = run?.conversationId === turn.conversationId ? run.state : undefined;
+      if (state && ['queued', 'running', 'waiting_approval', 'paused'].includes(state)) return;
+      await tx.autoMemoryTurn.updateMany({ where: { id: turn.id, status: 'collecting' }, data: { status: state === 'completed' ? DIRECT_TURN_COMPLETE : 'failed', completedAt: run?.completedAt ?? at } });
+    });
   }
 }
+
+// Completed turns are read directly as extraction sources (conversation-evidence.ts readTurnSource).
+// The background `auto-chat:` excerpt writer is retired; existing excerpts are left in place and
+// handled by legacy-chat-excerpts.ts. `materialIds` is only read now, to recognise those legacy turns.

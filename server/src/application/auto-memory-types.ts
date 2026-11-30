@@ -1,8 +1,9 @@
+import { DIRECT_TURN_COMPLETE } from './conversation-evidence.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { canonical } from './commands.js';
 import { jsonSchema } from './command-catalog.js';
-import { evidenceSchema, type EvidenceRef } from './knowledge.js';
+import type { EvidenceRef } from './knowledge.js';
 
 export const SCAN_INTERVAL_MS = 15_000;
 export const QUIET_PERIOD_MS = 60_000;
@@ -17,9 +18,11 @@ export const MEMORY_EXCERPT_CHARS = 360;
 export const MAX_CANDIDATES = 12;
 export const PAGE_SIZE = 50;
 
-export const AUTO_SOURCE_TYPES = ['material', 'task'] as const;
+/** 'turn' is one completed work-assistant turn (id = AutoMemoryTurn.id). It is never stored as memory
+ * evidence: citations of a turn are expanded to that turn's 'message' refs before a proposal is built. */
+export const AUTO_SOURCE_TYPES = ['material', 'task', 'turn'] as const;
 export const AUTO_JOB_STATUSES = ['queued', 'running', 'proposed', 'completed', 'failed', 'cancelled'] as const;
-export const AUTO_TURN_STATUSES = ['collecting', 'completed', 'failed'] as const;
+export const AUTO_TURN_STATUSES = ['collecting', 'completed', DIRECT_TURN_COMPLETE, 'failed'] as const;
 export const AUTO_MEMORY_KINDS = ['fact', 'decision', 'constraint', 'learning', 'question'] as const;
 
 export type AutoSourceType = (typeof AUTO_SOURCE_TYPES)[number];
@@ -94,7 +97,7 @@ export function sortLabels(labels: string[]) {
   return [...new Set(labels)].sort(unicodeCompare);
 }
 
-export function sortEvidence(evidence: EvidenceRef[]) {
+export function sortEvidence(evidence: Array<Pick<EvidenceRef, 'id' | 'revision' | 'hash'> & { type: string }>) {
   return [...evidence].sort((left, right) => {
     const type = unicodeCompare(left.type, right.type);
     if (type) return type;
@@ -104,6 +107,10 @@ export function sortEvidence(evidence: EvidenceRef[]) {
     return unicodeCompare(left.hash ?? '', right.hash ?? '');
   });
 }
+
+// The model cites frozen sources (type = sourceType). It may not cite raw messages directly.
+const modelEvidenceSchema = z.object({ type: z.enum(['material', 'memory', 'task', 'turn']), id: z.string().min(1), revision: z.number().int().positive(), hash: z.string().optional() }).strict();
+export type ModelEvidenceRef = z.infer<typeof modelEvidenceSchema>;
 
 const candidateSchema = z.object({
   action: z.enum(['create', 'update', 'retire']),
@@ -115,7 +122,7 @@ const candidateSchema = z.object({
   reason: z.string().min(1).max(1_000),
   importance: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
   labels: z.array(z.string().min(1).max(40)).max(20),
-  evidence: z.array(evidenceSchema).min(1),
+  evidence: z.array(modelEvidenceSchema).min(1),
 }).strict();
 
 export const autoMemoryOutputSchema = z.object({
@@ -147,6 +154,8 @@ export type FrozenSource = {
   title: string;
   text: string;
   pendingReason: string | null;
+  /** Only for sourceType 'turn': the original messages a citation of this source expands to. */
+  messageRefs?: Array<{ type: 'message'; id: string; revision: number; hash: string }>;
 };
 
 export type FrozenMemory = {

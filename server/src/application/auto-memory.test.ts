@@ -1,19 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import express from 'express';
+import ownerRequest from '../test-auth.js';
+import { app as ownerApp } from '../app.js';
+import { chatEvidenceUrl } from '../domain/chat-evidence.js';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ZodError } from 'zod';
 import { prisma } from '../infrastructure/prisma.js';
+import { commandsFor } from './agent-memory.js';
+import { readChatCitation } from './knowledge.js';
 import { CommandService } from './commands.js';
-import { KnowledgeService, knowledgeHash, registerKnowledgeCommands } from './knowledge.js';
+import { KnowledgeService, knowledgeHash, knowledgeSource, registerKnowledgeCommands } from './knowledge.js';
 import { registerGraphCommands } from './knowledge-graph.js';
 import { OrganizationService, type OrganizationModel } from './knowledge-organizations.js';
-import { ownerActor, type Actor } from './security.js';
+import { internalActor, ownerActor, type Actor } from './security.js';
 import { createKnowledgeRouter } from '../routes/knowledge.js';
 import { AutoMemoryCrash, AutoMemoryService, clearAutoMemory } from './auto-memory.js';
-import { appendAutoMemoryAssistant, archiveCompletedTurns, beginAutoMemoryTurn, completeAutoMemoryTurn, failAutoMemoryTurn } from './auto-memory-chat.js';
+import { appendAutoMemoryAssistant, beginAutoMemoryTurn, completeAutoMemoryTurn, failAutoMemoryTurn } from './auto-memory-chat.js';
 import { assertSingleMemoryScope } from './auto-memory-suggestions.js';
-import { AUTO_MEMORY_SYSTEM_PROMPT, scopeKey, type FrozenSnapshot } from './auto-memory-types.js';
+import { AUTO_MEMORY_SYSTEM_PROMPT, SOURCE_PART_CHARS, scopeKey, type FrozenSnapshot } from './auto-memory-types.js';
+import { CHAT_PART_CHARS, chatTurnText, messageRef, readTurnSource } from './conversation-evidence.js';
+import { applyLegacyExcerptMigration, revertLegacyExcerptMigration } from './legacy-chat-excerpts.js';
+import { LibraryService } from './library/service.js';
 import { clearLibraryData, clearLibraryTaxonomy } from './library/cleanup.js';
 import { rehearseAutoMemoryMigration } from './auto-memory-migration.js';
 import { readMemoryUsage } from './auto-memory-model.js';
@@ -95,6 +103,32 @@ const topic = async (name = '中文项目') => (await write('topic.create', { na
 async function approveExistingProposal(proposal: { id: string; revision: number }) {
   return commands.approve(ownerActor, proposal.id, { requestId: randomUUID(), expectedRevision: proposal.revision });
 }
+/** One synthetic assistant turn. `finish: 'none'` leaves it collecting; `runState` adds the owning run. */
+async function chatTurn(topicId: string | null, userText: string, assistantText: string, options: { conversationId?: string; identityId?: string; finish?: 'complete' | 'fail' | 'none'; runState?: string } = {}) {
+  const at = new Date(nowMs).toISOString();
+  const conversation = options.conversationId ? { id: options.conversationId } : await prisma.conversation.create({ data: { identityId: options.identityId ?? 'work', createdAt: at, updatedAt: at } });
+  const user = await prisma.message.create({ data: { conversationId: conversation.id, role: 'user', content: userText, status: 'completed', createdAt: at } });
+  await beginAutoMemoryTurn({ conversationId: conversation.id, userMessageId: user.id, topicId, createdAt: at });
+  await prisma.message.create({ data: { conversationId: conversation.id, role: 'tool', content: '工具原文不应进入来源', status: 'completed', createdAt: at } });
+  const assistant = await prisma.message.create({ data: { conversationId: conversation.id, role: 'assistant', content: assistantText, status: 'completed', createdAt: at } });
+  await appendAutoMemoryAssistant(user.id, assistant.id);
+  if (options.runState) await prisma.agentRun.create({ data: { conversationId: conversation.id, sourceUserMessageId: user.id, requestKey: randomUUID(), requestHash: 'synthetic', state: options.runState, contextJson: '{}', modelMessagesJson: '[]', cursorJson: '{}', createdAt: at, updatedAt: at } });
+  const finish = options.finish ?? 'complete';
+  if (finish === 'complete') await completeAutoMemoryTurn(user.id, at);
+  if (finish === 'fail') await failAutoMemoryTurn(user.id, at);
+  return { conversationId: conversation.id, user, assistant };
+}
+/** Recreates what the retired background writer stored for a one-part turn. */
+async function legacyExcerpt(turn: Awaited<ReturnType<typeof chatTurn>>, topicId: string | null) {
+  const at = new Date(nowMs).toISOString();
+  const id = `auto-chat:${turn.user.id}:0`;
+  const content = chatTurnText(turn.user.content, [turn.assistant.content]);
+  const metadata = { provider: 'builtin', sessionId: turn.conversationId, messageIds: [turn.user.id, turn.assistant.id], completeness: 'excerpt', autoMemoryTurnId: turn.user.id, part: 0, partCount: 1 };
+  await prisma.material.create({ data: { id, topicId, kind: 'thread', title: `聊天摘录 · ${turn.user.id} · 1`, createdAt: at, updatedAt: at, versions: { create: { revision: 1, content, contentHash: knowledgeHash(`${content}\0`), metadata: JSON.stringify(metadata), createdAt: at } } } });
+  await prisma.autoMemoryTurn.update({ where: { id: turn.user.id }, data: { status: 'completed', materialIds: JSON.stringify([id]) } });
+  return id;
+}
+type StoredPreview = Array<{ detail: { evidenceSummaries: Array<Record<string, unknown>> } }>;
 async function waitFor(check: () => boolean) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     if (check()) return;
@@ -724,48 +758,278 @@ describe('auto memory distillation', () => {
     ]) expect((await call).status).toBe(403);
   });
 
-  it('does not archive historical chats, failed turns, or the same turn twice, and keeps each turn in its own list', async () => {
-    const conversation = await prisma.conversation.create({ data: { createdAt: new Date(nowMs).toISOString(), updatedAt: new Date(nowMs).toISOString() } });
-    await prisma.message.create({ data: { conversationId: conversation.id, role: 'user', content: '历史里说过的话', status: 'completed', createdAt: new Date(nowMs).toISOString() } });
+  it('keeps chat chunking aligned with source chunking', () => {
+    expect(CHAT_PART_CHARS).toBe(SOURCE_PART_CHARS);
+  });
+
+  it('extracts a completed work turn without creating a chat excerpt and cites the original messages', async () => {
+    const topicId = await topic();
+    const answer = '好的，按 SQLite 处理。'.repeat(40) + '\n完整原文的结尾';
+    const turn = await chatTurn(topicId, '项目决定用 SQLite', answer);
     await service.scan();
-    expect(await prisma.autoMemoryTurn.count()).toBe(0);
-    expect(await prisma.material.count({ where: { id: { startsWith: 'auto-chat:' } } })).toBe(0);
+    expect(await prisma.material.count()).toBe(0);
+    expect((await prisma.autoMemoryTurn.findUniqueOrThrow({ where: { id: turn.user.id } })).materialIds).toBe('[]');
+    const rows = await prisma.autoMemorySource.findMany({ where: { scopeKey: scopeKey(topicId) } });
+    expect(rows.map((row) => [row.sourceType, row.sourceId])).toEqual([['turn', turn.user.id]]);
+    nowMs += 60_000;
+    await service.tick();
+    expect(model.calls).toHaveLength(1);
+    const sent = snapshotOf(model.calls[0]).sources[0];
+    expect(sent).toMatchObject({ sourceType: 'turn', sourceId: turn.user.id, revision: 1 });
+    expect(sent).not.toHaveProperty('messageRefs');
+    expect(sent.text).toBe(chatTurnText(turn.user.content, [answer]));
+    expect(sent.text).not.toContain('工具原文');
+    const proposal = (await service.proposals(topicId)).items[0];
+    const command = (proposal.commands as Array<{ input: { evidence: unknown[] } }>)[0];
+    expect(command.input.evidence).toEqual([messageRef(turn.user), messageRef(turn.assistant)]);
+    const summaries = (proposal.preview as StoredPreview)[0].detail.evidenceSummaries;
+    expect(summaries.find((item) => item.id === turn.user.id)).toMatchObject({ type: 'message', revision: 1, title: '会话消息 · 用户', topicId, conversationId: turn.conversationId, messageIds: [turn.user.id], excerpt: '项目决定用 SQLite' });
+    const href = chatEvidenceUrl({ ...messageRef(turn.assistant), topicId })!;
+    const full = await ownerRequest(ownerApp).get(href);
+    expect(full.status).toBe(200);
+    expect(full.headers['content-type']).toContain('text/plain');
+    expect(full.text).toBe(answer);
+    expect(JSON.stringify(summaries)).not.toContain('完整原文的结尾');
+    await approveExistingProposal(proposal);
+    const memory = await prisma.memory.findFirstOrThrow({ where: { topicId } });
+    expect((await knowledge.memory(ownerActor, memory.id)).health).toBe('current');
+    await service.scan();
+    nowMs += 60_000;
+    await service.tick();
+    expect(model.calls).toHaveLength(1);
+    expect(await prisma.material.count()).toBe(0);
+    await prisma.message.update({ where: { id: turn.assistant.id }, data: { content: '后来改过的回答' } });
+    expect((await knowledge.memory(ownerActor, memory.id)).health).toBe('needs_review');
+    await prisma.message.update({ where: { id: turn.assistant.id }, data: { content: turn.assistant.content } });
+    expect((await knowledge.memory(ownerActor, memory.id)).health).toBe('current');
+    await prisma.message.delete({ where: { id: turn.user.id } });
+    expect((await knowledge.memory(ownerActor, memory.id)).health).toBe('source_unavailable');
+  });
+
+  it('keeps one proposal when the same turn is extracted again', async () => {
+    const topicId = await topic();
+    await chatTurn(topicId, '每周一同步进度', '记下了');
+    await service.scan();
+    nowMs += 60_000;
+    await service.tick();
+    expect(model.calls).toHaveLength(1);
+    expect(await prisma.proposal.count()).toBe(1);
+    await prisma.autoMemorySource.updateMany({ where: { scopeKey: scopeKey(topicId) }, data: { processedHash: null } });
+    nowMs += 60_000;
+    await service.run(ownerActor, topicId, randomUUID());
+    expect(model.calls).toHaveLength(2);
+    expect(await prisma.proposal.count()).toBe(1);
+    expect((await service.proposals(topicId)).total).toBe(1);
+    expect(await prisma.material.count()).toBe(0);
+  });
+
+  it('skips failed, unfinished, cancelled and study turns', async () => {
+    const topicId = await topic();
+    const normal = await chatTurn(topicId, '正常的一轮', '正常回答');
+    const failed = await chatTurn(topicId, '失败的一轮', '半截回答', { finish: 'fail' });
+    const open = await chatTurn(topicId, '还没结束', '还在写', { finish: 'none', runState: 'running' });
+    const cancelled = await chatTurn(topicId, '取消的一轮', '被取消', { runState: 'cancelled' });
+    const study = await chatTurn(topicId, '学习身份的话', '学习回答', { identityId: 'study' });
+    const unknown = await chatTurn(topicId, '未知身份的话', '未知回答', { identityId: 'no-such-identity' });
+    await service.scan();
+    const rows = await prisma.autoMemorySource.findMany({ where: { scopeKey: scopeKey(topicId) } });
+    expect(rows.map((row) => row.sourceId)).toEqual([normal.user.id]);
+    for (const turn of [failed, open, cancelled, study, unknown]) expect(await readTurnSource(prisma, turn.user.id)).toBeNull();
+    for (const turn of [study, unknown]) {
+      await expect(knowledgeSource(prisma, ownerActor, { type: 'message', id: turn.user.id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    const tool = await prisma.message.findFirstOrThrow({ where: { conversationId: normal.conversationId, role: 'tool' } });
+    await expect(knowledgeSource(prisma, ownerActor, { type: 'message', id: tool.id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await service.tick();
+    expect((await prisma.autoMemoryTurn.findUniqueOrThrow({ where: { id: open.user.id } })).status).toBe('collecting');
+    await prisma.agentRun.updateMany({ where: { sourceUserMessageId: open.user.id }, data: { state: 'failed' } });
+    await service.prepareStartup();
+    expect((await prisma.autoMemoryTurn.findUniqueOrThrow({ where: { id: open.user.id } })).status).toBe('failed');
+    expect(await prisma.material.count()).toBe(0);
+  });
+
+  it('keeps each turn and its message evidence in its own list', async () => {
     const left = await topic('左清单');
     const right = await topic('右清单');
-    const userLeft = await prisma.message.create({ data: { conversationId: conversation.id, role: 'user', content: '左清单的决定', status: 'completed', createdAt: new Date(nowMs).toISOString() } });
-    const assistantLeft = await prisma.message.create({ data: { conversationId: conversation.id, role: 'assistant', content: '记下左清单', status: 'completed', createdAt: new Date(nowMs).toISOString() } });
-    await beginAutoMemoryTurn({ conversationId: conversation.id, userMessageId: userLeft.id, topicId: left, createdAt: new Date(nowMs).toISOString() });
-    await prisma.message.create({ data: { conversationId: conversation.id, role: 'tool', content: '工具原文不应进入摘录', status: 'completed', createdAt: new Date(nowMs).toISOString() } });
-    const userRight = await prisma.message.create({ data: { conversationId: conversation.id, role: 'user', content: '右清单的问题', status: 'completed', createdAt: new Date(nowMs).toISOString() } });
-    const assistantRight = await prisma.message.create({ data: { conversationId: conversation.id, role: 'assistant', content: '记下右清单', status: 'completed', createdAt: new Date(nowMs).toISOString() } });
-    await beginAutoMemoryTurn({ conversationId: conversation.id, userMessageId: userRight.id, topicId: right, createdAt: new Date(nowMs).toISOString() });
-    const failedUser = await prisma.message.create({ data: { conversationId: conversation.id, role: 'user', content: '失败的一轮', status: 'completed', createdAt: new Date(nowMs).toISOString() } });
-    await beginAutoMemoryTurn({ conversationId: conversation.id, userMessageId: failedUser.id, topicId: left, createdAt: new Date(nowMs).toISOString() });
-    await appendAutoMemoryAssistant(userLeft.id, assistantLeft.id);
-    await appendAutoMemoryAssistant(userRight.id, assistantRight.id);
-    await completeAutoMemoryTurn(userLeft.id, new Date(nowMs).toISOString());
-    await completeAutoMemoryTurn(userRight.id, new Date(nowMs).toISOString());
-    await failAutoMemoryTurn(failedUser.id, new Date(nowMs).toISOString());
+    const leftTurn = await chatTurn(left, '左清单的决定', '记下左清单');
+    const rightTurn = await chatTurn(right, '右清单的问题', '记下右清单');
     await service.scan();
-    await archiveCompletedTurns();
-    const excerpts = await prisma.material.findMany({ where: { id: { startsWith: 'auto-chat:' } }, include: { versions: true } });
-    expect(excerpts).toHaveLength(2);
-    expect(excerpts.map((row) => row.topicId).sort()).toEqual([left, right].sort());
-    const leftExcerpt = excerpts.find((row) => row.topicId === left)!;
-    expect(leftExcerpt.title).toBe(`聊天摘录 · ${userLeft.id} · 1`);
-    expect(leftExcerpt.versions[0].content).toContain('用户\n\n左清单的决定');
-    expect(leftExcerpt.versions[0].content).toContain('助手\n\n记下左清单');
-    expect(leftExcerpt.versions[0].content).not.toContain('工具原文');
-    expect(JSON.parse(leftExcerpt.versions[0].metadata)).toMatchObject({ provider: 'builtin', sessionId: conversation.id, completeness: 'excerpt', autoMemoryTurnId: userLeft.id });
-    await service.scan();
-    expect(await prisma.material.count({ where: { id: { startsWith: 'auto-chat:' } } })).toBe(2);
-    const collecting = await prisma.message.create({ data: { conversationId: conversation.id, role: 'user', content: '还没结束', status: 'completed', createdAt: new Date(nowMs).toISOString() } });
-    await beginAutoMemoryTurn({ conversationId: conversation.id, userMessageId: collecting.id, topicId: left, createdAt: new Date(nowMs).toISOString() });
+    expect((await prisma.autoMemorySource.findMany({ where: { scopeKey: scopeKey(left) } })).map((row) => row.sourceId)).toEqual([leftTurn.user.id]);
+    expect((await prisma.autoMemorySource.findMany({ where: { scopeKey: scopeKey(right) } })).map((row) => row.sourceId)).toEqual([rightTurn.user.id]);
+    const rightOnly: Actor = { id: 'connection:right', kind: 'connection', connectionId: 'right', topicIds: [right], includeInbox: false, autoActions: [], revision: 1 };
+    await expect(knowledgeSource(prisma, rightOnly, { type: 'message', id: leftTurn.user.id })).rejects.toMatchObject({ code: 'SCOPE_DENIED' });
+    await expect(commands.submit(ownerActor, { requestId: randomUUID(), commands: [{ kind: 'memory.create', input: { topicId: right, title: '跨清单', content: '不行', evidence: [messageRef(leftTurn.user)] } }] })).rejects.toMatchObject({ code: 'SOURCE_SCOPE_MISMATCH' });
+    expect(() => assertSingleMemoryScope([{ kind: 'memory.create', input: { topicId: right, title: '跨清单', content: '不行', evidence: [messageRef(leftTurn.user)] } }], left)).toThrow(DomainError);
+    expect(await prisma.memory.count()).toBe(0);
+  });
+
+  it('pins a late proposal to its initiating turn after a new turn in another list', async () => {
+    const left = await topic();
+    const right = await topic('下一轮清单');
+    const first = await chatTurn(left, '第一轮的完整依据', '好');
+    nowMs += 1000;
+    const next = await chatTurn(right, '另一份清单的原文', '另一答复', { conversationId: first.conversationId });
+    const context = { conversationId: first.conversationId, sourceUserMessageId: first.user.id };
+    const args = { title: '第一轮事实', content: '来自第一轮' };
+    const [command] = await commandsFor('add', args, left, context);
+    expect(command.input.evidence).toEqual([messageRef(first.user)]);
+    await expect(commandsFor('add', { ...args, messageIds: [next.user.id] }, left, context)).rejects.toMatchObject({ code: 'SOURCE_SCOPE_MISMATCH' });
+    await expect(commandsFor('add', args, null, context)).rejects.toMatchObject({ code: 'SOURCE_SCOPE_MISMATCH' });
+    const study = await chatTurn(left, '学习专属原文', '学习答复', { identityId: 'study' });
+    await expect(commandsFor('add', args, left, { conversationId: study.conversationId, sourceUserMessageId: study.user.id })).rejects.toMatchObject({ code: 'INVALID_MESSAGES' });
+    expect(await prisma.material.count()).toBe(0);
+  });
+
+  it('keeps a waiting turn on restart and processes it once after completion', async () => {
+    const topicId = await topic();
+    const pending = await chatTurn(topicId, '等待审批', '稍后继续', { finish: 'none', runState: 'waiting_approval' });
+    await newService().prepareStartup();
     await service.tick();
-    expect((await prisma.autoMemoryTurn.findUniqueOrThrow({ where: { id: collecting.id } })).status).toBe('collecting');
-    await service.prepareStartup();
-    expect((await prisma.autoMemoryTurn.findUniqueOrThrow({ where: { id: collecting.id } })).status).toBe('failed');
-    expect(() => assertSingleMemoryScope([{ kind: 'memory.create', input: { topicId: right, title: '跨清单', content: '不行', evidence: [{ type: 'material', id: leftExcerpt.id, revision: 1 }] } }], left)).toThrow(DomainError);
+    expect(await prisma.autoMemorySource.count()).toBe(0);
+    await completeAutoMemoryTurn(pending.user.id, new Date(nowMs).toISOString());
+    await service.scan();
+    expect(await prisma.autoMemorySource.count()).toBe(0);
+    await prisma.agentRun.update({ where: { sourceUserMessageId: pending.user.id }, data: { state: 'completed' } });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const fresh = newService();
+      await fresh.prepareStartup();
+      await fresh.scan();
+      nowMs += 60_000;
+      await fresh.tick();
+    }
+    expect(model.calls).toHaveLength(1);
+    expect(await prisma.proposal.count()).toBe(1);
+    expect(await prisma.material.count()).toBe(0);
+  });
+
+  it('recovers a committed run when the process stopped before marking the turn complete', async () => {
+    const topicId = await topic();
+    const turn = await chatTurn(topicId, '已提交的轮次', '已完成的回复', { finish: 'none', runState: 'completed' });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const restarted = newService();
+      await restarted.prepareStartup();
+      await restarted.scan();
+      nowMs += 60_000;
+      await restarted.tick();
+    }
+    expect(model.calls).toHaveLength(1);
+    expect(snapshotOf(model.calls[0]).sources.map(row => row.sourceId)).toEqual([turn.user.id]);
+    expect(await prisma.material.count()).toBe(0);
+  });
+
+  it('keeps the pending legacy source and accepts its late approval across restarts', async () => {
+    const topicId = await topic();
+    const old = await chatTurn(topicId, '旧轮次待提炼', '旧答复');
+    const id = await legacyExcerpt(old, topicId);
+    const pending = await commands.submit(internalActor, { requestId: randomUUID(), commands: [
+      { kind: 'material.create', clientRef: 'old-thread', input: { kind: 'thread', title: '旧提议内的摘录', topicId, content: '旧提议的完整依据', metadata: { completeness: 'excerpt' } } },
+      { kind: 'memory.create', input: { topicId, title: '旧提议记忆', content: '旧结论', evidence: [{ type: 'material', id: { $ref: 'old-thread' }, revision: 1 }] } },
+    ] });
+    await service.scan();
+    const [initial] = await prisma.autoMemorySource.findMany();
+    expect(initial).toMatchObject({ sourceId: id, processedHash: null });
+    const dry = await applyLegacyExcerptMigration();
+    expect(dry).toMatchObject({ hide: 1, hidden: 0 });
+    expect(await applyLegacyExcerptMigration()).toEqual(dry);
+    await newService().prepareStartup();
+    nowMs += 60_000;
+    await newService().tick();
+    expect(snapshotOf(model.calls[0]).sources.map(row => row.sourceId)).toEqual([id]);
+    const fresh = await chatTurn(topicId, '新轮次', '新答复');
+    await service.scan();
+    nowMs += 60_000;
+    await newService().tick();
+    expect(snapshotOf(model.calls[1]).sources.map(row => row.sourceId)).toEqual([fresh.user.id]);
+    // Early direct-scan builds could create a cursor on a legacy 'completed' row before its late archive.
+    await legacyExcerpt(fresh, topicId);
+    for (let restart = 0; restart < 2; restart++) {
+      const restarted = newService();
+      await restarted.prepareStartup();
+      nowMs += 60_000;
+      await restarted.tick();
+    }
+    expect(model.calls).toHaveLength(2);
+    expect((await prisma.autoMemorySource.findMany({ where: { available: true } })).map(row => row.sourceId).sort()).toEqual([id, fresh.user.id].sort());
+    await approveExistingProposal({ id: pending.proposalId as string, revision: pending.proposalRevision as number });
+    const memory = await prisma.memory.findFirstOrThrow({ where: { title: '旧提议记忆' } });
+    const [evidence] = JSON.parse(memory.evidence);
+    expect((await knowledge.material(ownerActor, evidence.id)).versions[0].content).toBe('旧提议的完整依据');
+  });
+
+  it('rejects missing fingerprints, wrong scopes, external readers and ambiguous message owners', async () => {
+    const topicId = await topic();
+    const first = await chatTurn(topicId, '只引用这条', '同一回答');
+    const second = await chatTurn(null, '另一轮', '另一条回答', { conversationId: first.conversationId });
+    const ref = messageRef(first.user);
+    await expect(readChatCitation(prisma, ownerActor, ref, null)).rejects.toMatchObject({ code: 'SOURCE_SCOPE_MISMATCH' });
+    await expect(readChatCitation(prisma, internalActor, ref, topicId)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(write('memory.create', { topicId, title: '空指纹', content: '等待核对', evidence: [{ type: 'message', id: ref.id, revision: 1 }] })).rejects.toBeTruthy();
+    await prisma.autoMemoryTurn.update({ where: { id: second.user.id }, data: { assistantMessageIds: JSON.stringify([first.assistant.id]) } });
+    expect(await readTurnSource(prisma, first.user.id)).toBeNull();
+    expect(await readTurnSource(prisma, second.user.id)).toBeNull();
+    await expect(readChatCitation(prisma, ownerActor, messageRef(first.assistant), topicId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('hides verified legacy excerpts reversibly and keeps old evidence, pending proposals and cursors', async () => {
+    const topicId = await topic();
+    const exact = await chatTurn(topicId, '旧摘录里的决定', '旧回答');
+    const exactId = await legacyExcerpt(exact, topicId);
+    const edited = await chatTurn(topicId, '另一段旧对话', '后来会被改');
+    const editedId = await legacyExcerpt(edited, topicId);
+    const oldMemory = await write('memory.create', { topicId, title: '旧记忆', content: '旧摘录支持的事实', evidence: [{ type: 'material', id: exactId, revision: 1 }] });
+    await service.scan();
+    nowMs += 60_000;
+    await service.tick();
+    expect(model.calls).toHaveLength(1);
+    // Legacy turns stay material sources; their turns are not offered a second time.
+    expect((await prisma.autoMemorySource.findMany({ where: { scopeKey: scopeKey(topicId) } })).every((row) => row.sourceType === 'material')).toBe(true);
+    const pending = (await service.proposals(topicId)).items[0];
+    const cursorsOf = async () => (await prisma.autoMemorySource.findMany({ orderBy: { id: 'asc' } })).map((row) => [row.id, row.revision, row.observedHash, row.processedHash, row.available]);
+    const cursors = await cursorsOf();
+    await prisma.message.update({ where: { id: edited.assistant.id }, data: { content: '改过的原消息' } });
+
+    const dry = await applyLegacyExcerptMigration();
+    expect(dry).toMatchObject({ dryRun: true, hide: 1, keep: 1, alreadyHidden: 0, hidden: 0 });
+    expect(dry.decisions.find((item) => item.materialId === editedId)).toMatchObject({ action: 'keep', reason: '正文与原消息不一致' });
+    expect(dry.decisions.find((item) => item.materialId === exactId)).toMatchObject({ action: 'hide', conversationId: exact.conversationId, messageIds: [exact.user.id, exact.assistant.id] });
+    expect(await prisma.material.count({ where: { managed: true } })).toBe(0);
+
+    const applied = await applyLegacyExcerptMigration({ dryRun: false });
+    expect(applied).toMatchObject({ dryRun: false, hidden: 1, hiddenIds: [exactId], skipped: [] });
+    expect(await applyLegacyExcerptMigration({ dryRun: false })).toMatchObject({ hide: 0, keep: 1, alreadyHidden: 1, hidden: 0 });
+    expect((await prisma.material.findUniqueOrThrow({ where: { id: exactId } })).managed).toBe(true);
+    expect((await prisma.material.findUniqueOrThrow({ where: { id: editedId } })).managed).toBe(false);
+
+    expect((await knowledge.materials(ownerActor, topicId)).items.map((row) => row.id)).toEqual([editedId]);
+    expect((await knowledge.materials(ownerActor, topicId, { includeArchived: true })).items.map((row) => row.id).sort()).toEqual([exactId, editedId].sort());
+    expect((await new LibraryService().materials(ownerActor, {})).items.map((row) => row.id)).not.toContain(exactId);
+    expect((await knowledge.material(ownerActor, exactId)).versions[0].content).toContain('旧摘录里的决定');
+    expect((await knowledge.memory(ownerActor, oldMemory.id)).health).toBe('current');
+
+    const legacyRef = { type: 'material' as const, id: exactId, revision: 1 };
+    const oldBody = await ownerRequest(ownerApp).get(chatEvidenceUrl(legacyRef)!);
+    expect(oldBody.status).toBe(200);
+    expect(oldBody.text).toBe(chatTurnText(exact.user.content, [exact.assistant.content]));
+    expect(await readChatCitation(prisma, ownerActor, legacyRef, topicId)).toBe(chatTurnText(exact.user.content, [exact.assistant.content]));
+    expect(await readChatCitation(prisma, ownerActor, { ...legacyRef, id: editedId }, topicId)).toBe(chatTurnText(edited.user.content, [edited.assistant.content]));
+
+    const preview = await commands.preview(ownerActor, { commands: [{ kind: 'memory.create', input: { topicId, title: '复核旧依据', content: '旧摘录', evidence: [{ type: 'material', id: exactId, revision: 1 }, { type: 'material', id: editedId, revision: 1 }] } }] });
+    const summaries = (preview.preview as StoredPreview)[0].detail.evidenceSummaries;
+    expect(summaries.find((item) => item.id === exactId)).toMatchObject({ type: 'material', conversationId: exact.conversationId, messageIds: [exact.user.id, exact.assistant.id] });
+    expect(summaries.find((item) => item.id === editedId)).not.toHaveProperty('conversationId');
+
+    await service.scan();
+    nowMs += 60_000;
+    await service.tick();
+    expect(model.calls).toHaveLength(1);
+    expect(await cursorsOf()).toEqual(cursors);
+    const memoriesBefore = await prisma.memory.count();
+    await approveExistingProposal(pending);
+    expect(await prisma.memory.count()).toBe(memoriesBefore + 1);
+
+    expect(await revertLegacyExcerptMigration(applied.hiddenIds)).toEqual({ restored: 1 });
+    expect(await revertLegacyExcerptMigration(applied.hiddenIds)).toEqual({ restored: 0 });
+    expect((await knowledge.materials(ownerActor, topicId)).items.map((row) => row.id).sort()).toEqual([exactId, editedId].sort());
   });
 
   it('applies the auto-memory migration once and leaves existing business rows unchanged', async () => {
