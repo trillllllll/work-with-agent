@@ -1,0 +1,14 @@
+{
+  "name": "@dovun/memory-bench-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dovun 记忆评测台私有 HTTPS 网关：手机经认证、加密连接访问 Mac 上 loopback 的同一审核 API。默认关闭，无外部依赖。",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.mjs",
+    "start": "node src/cli.js"
+  }
+}

@@ -1,0 +1,9 @@
+# 真实网关配置、证书和私钥不进仓库。
+gateway.config.json
+*.local.json
+*.pem
+*.key
+*.crt
+*.p12
+*.mobileconfig
+tls/
