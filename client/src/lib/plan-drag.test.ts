@@ -153,7 +153,7 @@ describe('plan drag intent', () => {
     let horizontal = false;
     const intents = jitter.map((delta) => (horizontal = nextPlanDragIntent(horizontal, delta)));
     expect(flips(intents)).toBeLessThanOrEqual(1);
-    expect(intents.at(-1)).toBe(true);
+    expect(intents[intents.length - 1]).toBe(true);
   });
 
   it('enters like horizontalPlanDrag and leaves only on a clearly vertical or short drag', () => {
