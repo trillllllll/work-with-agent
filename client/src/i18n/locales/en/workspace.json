@@ -465,6 +465,16 @@
     "back": "Back to sessions",
     "conversation": "Conversation messages",
     "moreSessions": "Load more sessions",
+    "sessionList": "Sessions",
+    "collapseList": "Hide session list",
+    "expandList": "Show session list",
+    "pinned": "Pinned",
+    "sessionActionsFor": "Session actions: {{title}}",
+    "approvals": {
+      "count_one": "{{count}} session needs approval",
+      "count_other": "{{count}} sessions need approval",
+      "showAll": "Showing sessions that need approval · Show all"
+    },
     "moreHistory": "Load earlier messages",
     "settings": {
       "provider": "Model provider",

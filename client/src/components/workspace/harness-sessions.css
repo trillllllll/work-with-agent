@@ -9,24 +9,74 @@
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   height: 100%;
 }
+.harness-workspace-panes [hidden] { display: none !important; }
+/* 宽度由 HarnessSessions 按主区自身宽度（ResizeObserver）判断，不看屏幕：宽时列表 340px 与对话并排，可收起。 */
+.harness-workspace-panes[data-layout='split'] { grid-template-columns: 340px minmax(0, 1fr); }
+.harness-workspace-panes[data-layout='split'][data-list-collapsed] { grid-template-columns: minmax(0, 1fr); }
+.harness-workspace-panes[data-layout='split'] .harness-list-pane { border-right: 1px solid var(--workspace-divider); }
 
-.harness-workspace-panes[data-session-open='true'] .harness-list-pane,
-.harness-workspace-panes[data-session-open='false'] .harness-detail-pane { display: none; }
+/* 列表：顶部（页签、标题、工具栏）固定，只有会话行滚动。单列时内容居中限宽，与原独立页一致。 */
+.harness-list-pane { display: flex; flex-direction: column; background: var(--background); }
+.harness-list-top { flex: none; padding: 12px 12px 4px; }
+.harness-list-top > [role='tablist'] { padding-inline: 2px; }
+.harness-list-header { height: 48px; padding-inline: 2px 0; }
+.harness-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px; }
+.harness-list-select { width: auto; min-width: 9.5em; }
+.harness-list-views { display: flex; flex-wrap: wrap; gap: 2px; }
+.harness-list-attention { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 40px; margin-top: 6px; padding: 0 10px; font-size: 13px; }
+.harness-list-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px max(24px, env(safe-area-inset-bottom)); }
+.harness-workspace-panes[data-layout='single'] :is(.harness-list-top, .harness-list-scroll > *) { width: 100%; max-width: 760px; margin-inline: auto; }
+.harness-workspace-panes[data-layout='single'] .harness-list-top { padding-inline: clamp(14px, 4cqi, 22px); }
+.harness-workspace-panes[data-layout='single'] .harness-list-scroll { padding-inline: clamp(6px, 4cqi, 14px); }
 
-:root .dovun-main .harness-workspace .harness-list-pane > .harness-session-page {
-  padding: 20px clamp(14px, 4cqi, 22px) max(76px, env(safe-area-inset-bottom));
-}
-.harness-session-page > header { margin-block: 15px; }
 .harness-session-group + .harness-session-group { border-top: 1px solid var(--workspace-divider); }
+.harness-section-head {
+  display: flex; width: 100%; min-height: 32px; align-items: center; gap: 6px;
+  padding: 12px 8px 4px; font-size: 12px; font-weight: 500; text-align: left;
+}
+.harness-section-title { margin: 0; font-size: inherit; font-weight: inherit; }
+.harness-section-chevron { color: var(--muted-foreground); transition: transform 120ms ease; }
+.harness-section-head[aria-expanded='false'] .harness-section-chevron { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .harness-section-chevron { transition: none; } }
+
+/* 行高固定：状态出现或消失、未读、时间变化都不改变行高和左右列宽。 */
+.harness-session-section-rows { display: flex; flex-direction: column; }
+.harness-session-row { position: relative; }
+.harness-session-row-open.workspace-row {
+  display: flex; width: 100%; height: 58px; align-items: center; gap: 10px;
+  padding: 8px 40px 8px 8px; border-bottom: 0; border-radius: 10px; text-align: left;
+}
+/* 选中只换底色，不用左侧彩条（只作用于会话行，不改公共 workspace-row）。 */
+.harness-session-row-open.workspace-row[data-selected] { background: var(--workbench-selected); box-shadow: none; }
+.harness-session-row-lead { display: flex; width: 16px; flex: none; justify-content: center; }
+.harness-session-row-main { display: grid; min-width: 0; flex: 1; gap: 3px; }
+.harness-session-row-line { display: flex; min-width: 0; align-items: baseline; gap: 8px; }
+.harness-session-row-pin { margin-inline-end: -4px; }
+.harness-session-row-title { min-width: 0; flex: 1; overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.harness-session-row-title[data-unread] { font-weight: 650; }
+.harness-session-row-time { flex: none; min-width: 3.4em; color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.harness-session-row-sub { color: var(--muted-foreground); font-size: 12px; }
+.harness-session-row-status { flex: none; }
+.harness-session-row-meta { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.harness-session-row-unread { display: flex; width: 3.4em; flex: none; justify-content: flex-end; align-self: center; }
+
+/* 次要操作收进行尾「…」：悬停、聚焦、选中或菜单打开时出现；触屏一直显示。位置固定，不挤标题。 */
+.harness-session-row-more { position: absolute; top: 50%; right: 4px; translate: 0 -50%; opacity: 0; }
+.harness-session-row:hover .harness-session-row-more, .harness-session-row:focus-within .harness-session-row-more,
+.harness-session-row[data-selected] .harness-session-row-more, .harness-session-row-more[data-state='open'] { opacity: 1; }
+@media (hover: none) {
+  .harness-session-row-more { opacity: 1; min-width: 44px; min-height: 44px; }
+  .harness-session-row-open.workspace-row { padding-right: 48px; }
+}
+
+.harness-detail-empty { position: relative; display: flex; height: 100%; align-items: center; justify-content: center; color: var(--muted-foreground); font-size: 14px; }
+.harness-detail-empty-expand { position: absolute; top: 10px; left: 8px; }
 
 .harness-thread.dovun-assistant .assistant-header {
   height: calc(var(--assistant-header-height) + env(safe-area-inset-top));
   padding-top: env(safe-area-inset-top);
 }
 .harness-thread .assistant-thread .assistant-message { margin-top: 0; }
-
-/* 只有应用侧栏一层：打开会话时对话占满主区，没有会话时列表整页居中显示，任何宽度都不并排。 */
-.harness-list-pane > .harness-session-page { max-width: 760px; margin-inline: auto; }
 
 /* 头部（共用 ConversationShell 的 PanelHeader）：标题是最近会话切换器，右侧放状态、权限·模型胶囊和更多操作。 */
 /* 左侧不再用负外边距外扩：左边紧挨返回键，外扩会让两者的点击和 hover 区域重叠。副标题补同样的内边距保持文字对齐。 */
