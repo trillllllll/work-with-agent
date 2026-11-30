@@ -151,13 +151,13 @@ export function ProposalsPage() {
   const tabLabel = (id: StatusTab) => id === 'pending' ? pendingLabel : t(`status.${id}`);
   return (
     <section className={cn('workspace-page mx-auto max-w-4xl space-y-5 p-5 sm:p-7', barVisible && 'workspace-page-with-actions')}>
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
         <div className="min-w-0 space-y-1">
           <h1 className="text-2xl font-semibold">{t('title')}</h1>
           <p className="text-sm text-muted-foreground">{view.mode === 'single' ? t('scope.singleHint') : view.mode === 'all' ? t('scope.allHint') : t('scope.memoryHint')}</p>
         </div>
         {view.mode === 'single' ? null : (
-          <Surface as="div" tone="input" role="tablist" aria-label={t('statusAria')} className="glass-control inline-flex flex-wrap rounded-lg p-1">
+          <Surface as="div" tone="input" role="tablist" aria-label={t('statusAria')} className="glass-control col-span-2 row-start-2 inline-flex w-fit flex-wrap rounded-lg p-1">
             {statuses.map((id) => (
               <Button variant="tab" size="bare" key={id} type="button" role="tab" aria-selected={status === id} aria-pressed={status === id} className="px-3 py-1.5 text-sm" onClick={() => selectStatus(id)}>
                 {tabLabel(id)}
@@ -165,6 +165,8 @@ export function ProposalsPage() {
             ))}
           </Surface>
         )}
+        {/* Pagination integration point: pass the paged choices, counts, effective value and change handler here. */}
+        {listed.length ? <ProposalFilters types={typeOptions} sources={sourceOptions} value={effective} onChange={setFilter} /> : null}
       </header>
       {view.mode === 'memory' ? null : (
         <Button type="button" variant="link" size="bare" className="text-sm" onClick={() => openView({})}>{t('scope.backToMemory')}</Button>
@@ -176,7 +178,6 @@ export function ProposalsPage() {
         </Surface>
       ) : null}
       {query.error ? <p role="alert" className="text-sm">{query.error.message}</p> : null}
-      {listed.length ? <ProposalFilters types={typeOptions} sources={sourceOptions} value={effective} onChange={setFilter} /> : null}
       {capped ? <p className="text-sm text-muted-foreground">{t('capped')}</p> : null}
       <BulkBar groups={chosen.length} items={chosenItems} running={bulkRunning} result={bulkResult} onClear={() => { setSelected([]); setBulkResult(null); }} onApprove={() => { void runBulk('approve'); }} onReject={() => { void runBulk('reject'); }} />
       {query.isLoading && !listed.length ? <p className="text-sm">{t('loading')}</p> : null}

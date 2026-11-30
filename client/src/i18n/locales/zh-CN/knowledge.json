@@ -333,6 +333,7 @@
     "search": {
       "label": "搜索上下文",
       "placeholder": "查找任务、材料与记忆",
+      "currentOnly": "仅当前内容",
       "includeHistory": "包含历史与归档",
       "retry": "重试",
       "noMatch": "没有找到匹配的内容。",

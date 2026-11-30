@@ -1,4 +1,4 @@
-import { NativeSelect } from '@/components/ui/native-select.js';
+import { GroupedFilterMenu } from '@/components/ui/filter-menu.js';
 import { Surface } from '@/components/ui/surface.js';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,6 +40,7 @@ function coverage(batch: ReviewBatch, locale: string, label: (from: string, thro
 export type RunningRuleRow = { id: string; name: string; startedAt: string };
 
 type ReviewRecordListProps = {
+  filterTarget?: HTMLElement | null;
   rules: ReviewRule[];
   batches: ReviewBatch[];
   ruleId: string;
@@ -49,7 +50,7 @@ type ReviewRecordListProps = {
   onOpen: (batchId: string) => void;
 };
 
-export function ReviewRecordList({ rules, batches, ruleId, selectedId, runningRules, onRuleChange, onOpen }: ReviewRecordListProps) {
+export function ReviewRecordList({ filterTarget, rules, batches, ruleId, selectedId, runningRules, onRuleChange, onOpen }: ReviewRecordListProps) {
   const { t } = useTranslation('workspace');
   const locale = intlLocale();
   const [attention, setAttention] = useState(false);
@@ -67,16 +68,14 @@ export function ReviewRecordList({ rules, batches, ruleId, selectedId, runningRu
   const empty = placeholders.length === 0 && rows.length === 0;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex gap-1 rounded-lg border p-1" role="group" aria-label={t('reviews.recordsFilterAria')}>
-          <Button type="button" size="sm" variant={attention ? 'ghost' : 'secondary'} aria-pressed={!attention} onClick={() => setAttention(false)}>{t('reviews.filterAll')}</Button>
-          <Button type="button" size="sm" variant={attention ? 'secondary' : 'ghost'} aria-pressed={attention} onClick={() => setAttention(true)}>{t('reviews.filterAttention')}</Button>
-        </div>
-        <NativeSelect className="glass-control h-8 max-w-full min-w-0 flex-1 rounded-lg px-2 text-sm sm:max-w-56 sm:flex-none" aria-label={t('reviews.ruleFilterAria')} value={activeRule} onChange={(event) => onRuleChange(event.target.value || null)}>
-          <option value="">{t('reviews.allRules')}</option>
-          {rules.map((rule) => <option key={rule.id} value={rule.id}>{rule.name}</option>)}
-        </NativeSelect>
-      </div>
+      <GroupedFilterMenu target={filterTarget} groups={[
+        { title: t('reviews.recordsFilterAria'), value: attention ? 'attention' : 'all', clearValue: 'all',
+          options: [{ value: 'all', label: t('reviews.filterAll') }, { value: 'attention', label: t('reviews.filterAttention') }],
+          onChange: value => setAttention(value === 'attention') },
+        { title: t('reviews.ruleFilterAria'), value: activeRule, clearValue: '',
+          options: [{ value: '', label: t('reviews.allRules') }, ...rules.map(rule => ({ value: rule.id, label: rule.name }))],
+          onChange: value => onRuleChange(value || null) },
+      ]} onClear={() => { setAttention(false); onRuleChange(null); }} />
       <Surface as="div" tone="subtle" className="overflow-hidden rounded-xl">
         {placeholders.map((rule) => (
           <div key={`running-${rule.id}`} aria-busy="true" className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3 first:border-t-0">

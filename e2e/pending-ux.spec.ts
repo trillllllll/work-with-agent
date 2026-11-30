@@ -242,7 +242,7 @@ test('侧栏和更多页显示待确认数量', async ({ page, request, isMobile
   }
 });
 
-test('类型和来源筛选只留下对应卡片', async ({ page, request, isMobile }) => {
+test('类型和来源筛选只留下对应卡片', async ({ page, request }) => {
   const topic = await owner(request, '/api/topics', { name: '筛选清单' });
   const task = await owner(request, '/api/tasks', { title: '筛选用任务', topicId: topic.id });
   const taskLink = await link(request, '任务连接', [topic.id]);
@@ -263,24 +263,24 @@ test('类型和来源筛选只留下对应卡片', async ({ page, request, isMob
   await page.goto('/#/proposals');
   await expect(cards(page)).toHaveCount(1);
   await expect(cards(page)).toContainText('要不要分页');
+  await page.locator('main header').getByRole('button', { name: /^更多/ }).click();
   await expect(page.getByRole('group', { name: '按类型' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '查看全部提议', exact: true }).click();
   await expect(page).toHaveURL(/scope=all/);
   await expect(cards(page)).toHaveCount(2);
   const types = page.getByRole('group', { name: '按类型' });
-  await types.getByRole('button', { name: '记忆 1', exact: true }).click();
+  await page.locator('main header').getByRole('button', { name: /^更多/ }).click();
+  await types.getByRole('menuitemradio', { name: '记忆 1', exact: true }).click();
   await expect(cards(page)).toHaveCount(1);
   await expect(cards(page).getByRole('heading', { name: '保存记忆', exact: true })).toBeVisible();
   await expect(cards(page)).toContainText('要不要分页');
   await expect(cards(page).getByRole('heading', { name: '修改任务「筛选用任务」', exact: true })).toHaveCount(0);
-  await types.getByRole('button', { name: '全部 2', exact: true }).click();
+  await page.locator('main header').getByRole('button', { name: /^更多/ }).click();
+  await types.getByRole('menuitemradio', { name: '全部 2', exact: true }).click();
   await expect(cards(page)).toHaveCount(2);
-  if (isMobile) {
-    await page.getByRole('combobox', { name: '来源' }).click();
-    await page.getByRole('option', { name: '任务连接 1', exact: true }).click();
-  } else {
-    await page.getByRole('group', { name: '按来源' }).getByRole('button', { name: '任务连接 1', exact: true }).click();
-  }
+  await page.locator('main header').getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('group', { name: '按来源' }).getByRole('menuitemradio', { name: '任务连接 1', exact: true }).click();
   await expect(cards(page)).toHaveCount(1);
   await expect(cards(page).getByRole('heading', { name: '修改任务「筛选用任务」', exact: true })).toBeVisible();
   await expect(cards(page)).not.toContainText('要不要分页');

@@ -242,7 +242,8 @@ test('失效清单导致失败，移除后才能保存，需处理只剩这一�
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(JSON.parse((await e2eDatabase.reviewRule.findUniqueOrThrow({ where: { id: failed.id } })).topicIds) as string[]).not.toContain(topic.id);
 
-  await page.getByRole('group', { name: '记录筛选', exact: true }).getByRole('button', { name: '需处理', exact: true }).click();
+  await page.locator('header').filter({ has: page.getByRole('heading', { level: 1 }) }).locator('.task-filter-more').click();
+  await page.getByRole('group', { name: '记录筛选', exact: true }).getByRole('menuitemradio', { name: '需处理', exact: true }).click();
   const list = records.locator('.glass-subtle');
   await expect(list.getByRole('button')).toHaveCount(1);
   await expect(list.getByRole('button')).toContainText('失败');

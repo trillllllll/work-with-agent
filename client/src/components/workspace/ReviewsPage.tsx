@@ -37,6 +37,7 @@ export function ReviewsPage({ topics }: { topics: Topic[] }) {
   const batches = useQuery({ queryKey: ['review-batches'], queryFn: () => api<ReviewBatch[]>('/api/v1/reviews/batches'), refetchInterval: 30_000 });
   const archivedQuery = useQuery({ queryKey: ['topics', 'archived'], queryFn: () => api<Topic[]>('/api/topics?archived=true') });
   const { missing: modelMissing } = useBuiltinModelState();
+  const [filterTarget, setFilterTarget] = useState<HTMLDivElement | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [conflict, setConflict] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ReviewRule | null>(null);
@@ -153,7 +154,7 @@ export function ReviewsPage({ topics }: { topics: Topic[] }) {
   return (
     <section className="workspace-page mx-auto max-w-4xl space-y-6 p-5 sm:p-7">
       <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-semibold">{t('reviews.title')}</h1>
         </div>
         <Button type="button" className="shrink-0" aria-label={t('reviews.new')} onClick={() => openCreate()}>
@@ -161,6 +162,7 @@ export function ReviewsPage({ topics }: { topics: Topic[] }) {
           <span className="sm:hidden">{t('reviews.newShort')}</span>
           <span className="hidden sm:inline">{t('reviews.new')}</span>
         </Button>
+        <div ref={setFilterTarget} className="min-w-0 empty:hidden" />
       </header>
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <Clock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
@@ -210,7 +212,7 @@ export function ReviewsPage({ topics }: { topics: Topic[] }) {
                 <h2 className="text-sm font-semibold">{t('reviews.recordsHeading')}</h2>
                 <span className="text-xs text-muted-foreground">{t('reviews.recordsLimit')}</span>
               </div>
-              <ReviewRecordList rules={ruleList} batches={batchList} ruleId={query.rule ?? ''} selectedId={batchId} runningRules={runningRules} onRuleChange={(ruleId) => setQuery({ rule: ruleId })} onOpen={(id) => setQuery({ batch: id })} />
+              <ReviewRecordList filterTarget={filterTarget} rules={ruleList} batches={batchList} ruleId={query.rule ?? ''} selectedId={batchId} runningRules={runningRules} onRuleChange={(ruleId) => setQuery({ rule: ruleId })} onOpen={(id) => setQuery({ batch: id })} />
             </section>
           )}
         </>

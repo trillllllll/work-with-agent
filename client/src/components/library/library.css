@@ -118,8 +118,6 @@ label.library-btn {
 .library-folder-button { display: none; }
 
 /* The find row and the selection bar share one slot: multi-select swaps one for the other. */
-.library-findbar-tools { display: flex; min-width: 0; flex: none; align-items: center; gap: 8px; }
-
 .library-selectbar-count {
   min-width: 0;
   flex: 1;
@@ -130,6 +128,8 @@ label.library-btn {
 
 .library-filter-pop {
   display: grid;
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
   width: min(320px, calc(100vw - 32px));
   gap: 12px;
   padding: 12px;

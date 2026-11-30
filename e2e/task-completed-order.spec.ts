@@ -430,13 +430,14 @@ test.describe('已完成子任务保持缩进并混排', () => {
     test.setTimeout(90_000);
     const { B } = seeded;
     const moves = watchMoves(page);
-    await page.getByRole('button', { name: '筛选', exact: true }).click();
-    await page.getByRole('combobox', { name: '筛选完成状态', exact: true }).selectOption('open');
+    await page.locator('.dovun-page-header').getByRole('button', { name: /^更多/ }).click();
+    await page.getByRole('menuitemradio', { name: '未完成', exact: true }).click();
     await expect(page.getByText('筛选期间不能手动排序；清除筛选后可调整完整列表。', { exact: true })).toBeVisible();
     await expect(page.locator('.task-drag-handle')).toHaveCount(0);
     await expect(page.getByTestId(`task-row-${B.id}`)).toHaveCount(0);
     await page.getByRole('button', { name: '清除筛选', exact: true }).click();
-    await page.getByRole('combobox', { name: '任务排序', exact: true }).selectOption('date');
+    await page.locator('.dovun-page-header').getByRole('button', { name: /^更多/ }).click();
+    await page.getByRole('menuitemradio', { name: '按安排日期', exact: true }).click();
     await expect(page.getByText('切换为手动排序后，可调整任务位置。', { exact: true })).toBeVisible();
     await expect(page.locator('.task-drag-handle')).toHaveCount(0);
 

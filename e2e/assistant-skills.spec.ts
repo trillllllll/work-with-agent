@@ -152,12 +152,14 @@ test('skills page: toggle, delete and restore, import SKILL.md, and the More pag
   await page.getByRole('dialog').getByRole('button', { name: '确认' }).click();
   await expect(page.getByTestId('skill-row')).toHaveCount(0);
   expect(await skills(request)).toHaveLength(0);
-  await page.getByLabel('技能状态').selectOption('deleted');
+  await page.locator('header').filter({ has: page.getByRole('heading', {level: 1, name:'技能'}) }).getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('group', {name:'技能状态'}).getByRole('menuitemradio', { name: '已删除', exact: true }).click();
   await selectSkill(page, '页面技能');
   await page.getByTestId('skill-detail').getByRole('button', { name: '恢复', exact: true }).click();
   await expect(page.getByText('技能已恢复')).toBeVisible();
   if (isMobile && await page.getByRole('button', { name: '返回列表' }).isVisible()) await page.getByRole('button', { name: '返回列表' }).click();
-  await page.getByLabel('技能状态').selectOption('all');
+  await page.locator('header').filter({ has: page.getByRole('heading', {level: 1, name:'技能'}) }).getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('group', {name:'技能状态'}).getByRole('menuitemradio', { name: '全部', exact: true }).click();
   await expect(page.getByTestId('skill-row').filter({ hasText: '页面技能' })).toBeVisible();
 
   const input = page.getByTestId('skill-import-input');

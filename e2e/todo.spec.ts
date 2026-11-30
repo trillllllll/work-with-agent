@@ -211,8 +211,8 @@ test.describe('无需模型的基础 Todo（桌面与移动）', () => {
     await expect.poll(async () => (await task(request, second.id)).title).toBe('第二条已编辑');
     await page.reload();
     await expect(page.getByTestId('task-list').locator('article').first()).toHaveAttribute('data-testid', `task-row-${second.id}`);
-    await page.getByRole('button', { name: '筛选', exact: true }).click();
-    await page.getByRole('combobox', { name: '筛选完成状态', exact: true }).selectOption('open');
+    await page.locator('.dovun-page-header').getByRole('button', { name: /^更多/ }).click();
+    await page.getByRole('menuitemradio', { name: '未完成', exact: true }).click();
     await expect(page.getByRole('button', { name: '上移任务：第二条已编辑', exact: true })).toBeHidden();
   });
 
@@ -249,8 +249,8 @@ test.describe('无需模型的基础 Todo（桌面与移动）', () => {
     await expect(detail.getByLabel('详情', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '关闭工作侧栏', exact: true }).click();
     await expect(detail).toBeHidden();
-    await page.getByRole('button', { name: '筛选', exact: true }).click();
-    await page.getByRole('combobox', { name: '筛选完成状态', exact: true }).selectOption('open');
+    await page.locator('.dovun-page-header').getByRole('button', { name: /^更多/ }).click();
+    await page.getByRole('menuitemradio', { name: '未完成', exact: true }).click();
     await expect(page.locator('.task-drag-handle')).toHaveCount(0);
   });
 
@@ -804,8 +804,8 @@ test.describe('无需模型的基础 Todo（桌面与移动）', () => {
     if ((page.viewportSize()?.width ?? 1280) >= 1024) await expect(page.getByRole('button', { name: '收集箱', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId(`task-row-${inboxTask.id}`)).toBeVisible();
     await expect(page.getByTestId(`task-row-${topicTask.id}`)).toHaveCount(0);
-    await page.getByRole('button', { name: '筛选', exact: true }).click();
-    await page.getByRole('combobox', { name: '筛选标签', exact: true }).selectOption(tag.id);
+    await page.locator('.dovun-page-header').getByRole('button', { name: /^更多/ }).click();
+    await page.getByRole('menuitemradio', { name: '跨类标签', exact: true }).click();
     await expect(page.getByTestId(`task-row-${inboxTask.id}`)).toBeVisible();
     await expect(page.getByTestId(`task-row-${topicTask.id}`)).toHaveCount(0);
 

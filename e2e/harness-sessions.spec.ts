@@ -605,7 +605,8 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await phoneDialog.getByRole('button', { name: '取消' }).tap();
     await expect(phoneDialog).toBeHidden();
 
-    await phone.getByRole('button', { name: '选择项目', exact: true }).tap();
+    await phone.locator('.harness-session-page header').getByRole('button', { name: /^更多/ }).tap();
+    await phone.getByRole('menuitem', { name: '选择项目', exact: true }).tap();
     const projectPicker = phone.getByRole('dialog');
     await projectPicker.getByRole('button', { name: '测试电脑', exact: true }).tap();
     const pathInput = projectPicker.getByRole('textbox', { name: '电脑上的目录' });
@@ -631,7 +632,7 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await projectPicker.getByRole('button', { name: '添加此目录' }).tap();
     await trust.getByRole('button', { name: '信任并添加', exact: true }).tap();
     await expect(projectPicker).toBeHidden();
-    await expect(phone.getByRole('button', { name: '选择项目', exact: true })).toContainText('手机自选项目');
+    await expect(phone.locator('.harness-session-page header').getByRole('button', { name: /^更多/ })).toHaveAccessibleName(/手机自选项目/);
     await phone.reload();
     await expect(phone.getByText('「手机自选项目」还没有 Codex 会话。')).toBeVisible();
     const savedId = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('project');
@@ -763,7 +764,8 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await projectPicker.getByRole('button', { name: /^会话测试项目.*测试电脑/ }).tap();
     await expect(phoneChat).toBeHidden();
     await expect(phone.getByText('「会话测试项目」还没有 Codex 会话。')).toBeVisible();
-    await phone.getByRole('button', { name: '选择项目', exact: true }).tap();
+    await phone.locator('.harness-session-page header').getByRole('button', { name: /^更多/ }).tap();
+    await phone.getByRole('menuitem', { name: '选择项目', exact: true }).tap();
     await projectPicker.getByRole('button', { name: /^手机自选项目.*测试电脑/ }).tap();
     await phone.getByRole('button', { name: /电脑发出的第一条消息/ }).tap();
     await expect(input).toHaveValue('刷新后保留的草稿');

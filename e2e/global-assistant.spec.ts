@@ -159,7 +159,8 @@ test('desktop widths and theme remain usable with current content visible', asyn
 test('knowledge scope and actual memory filters reach the request', async ({ page, isMobile }) => {
   await e2eDatabase.memory.create({ data: { kind: 'fact', title: '之前的决定', content: '历史样本', status: 'retired', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } });
   await page.goto('/#/knowledge/memories?topicId=inbox');
-  await page.getByRole('group', { name: '记忆状态' }).getByRole('button', { name: '历史', exact: true }).click();
+  await page.getByTestId('context-toolbar').getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('group', { name: '记忆状态' }).getByRole('menuitemradio', { name: '历史', exact: true }).click();
   await page.getByRole('textbox', { name: '搜索记忆', exact: true }).fill('之前的决定');
   await page.waitForTimeout(450);
   await open(page);

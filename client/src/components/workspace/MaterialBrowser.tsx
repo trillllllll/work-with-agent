@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
-import { NativeSelect } from '@/components/ui/native-select.js';
+import { GroupedFilterMenu } from '@/components/ui/filter-menu.js';
 import { TableRow } from '@/components/ui/table-row.js';
 import { api } from '@/lib/api.js';
 import { materialTypeLabel, startOfLocalWeek } from '@/lib/attachment-title.js';
@@ -18,7 +18,7 @@ type View = 'all' | 'week' | 'linked' | 'archived';
 type Sort = 'title' | 'kind' | 'updatedAt';
 
 /** Keeps the list context; all document editing and reading has one destination. */
-export function MaterialBrowser({ topicId, taskId, onCreate, onEdit, children }: { topicId: string | null; taskId?: string; onCreate: () => void; onEdit: (resource: MaterialRow) => void; children?: ReactNode }) {
+export function MaterialBrowser({ filterTarget, menuActions, topicId, taskId, onCreate, onEdit, children }: { filterTarget?: HTMLElement | null; menuActions?: ReactNode; topicId: string | null; taskId?: string; onCreate: () => void; onEdit: (resource: MaterialRow) => void; children?: ReactNode }) {
   const { t } = useTranslation('workspace');
   const client = useQueryClient();
   const file = useRef<HTMLInputElement>(null);
@@ -48,8 +48,12 @@ export function MaterialBrowser({ topicId, taskId, onCreate, onEdit, children }:
   return <div className="min-w-0 space-y-3">
     <div className="ctx-sheet-bar">
       <div role="group" aria-label={t('materials.navAria')} className="ctx-actions">{(['all', 'week', 'linked', 'archived'] as View[]).filter((value) => value !== 'linked' || !taskId).map((value) => <Button variant="outline" key={value} type="button" className="ctx-btn" aria-pressed={view === value} onClick={() => { setView(value); setCursor(0); }}>{t(`materials.views.${value}`)}</Button>)}</div>
-      <NativeSelect aria-label={t('materials.kindFilterAria')} className="ctx-select" value={kind} onChange={(event) => { setKind(event.target.value); setCursor(0); }}><option value="">{t('materials.allKinds')}</option>{materialKinds.map((value) => <option key={value} value={value}>{kindLabel(value)}</option>)}</NativeSelect>
-      <div className="ctx-sheet-end"><Input ref={file} className="sr-only" type="file" multiple aria-label={t('materials.importAria')} onChange={(event) => { void upload([...event.target.files ?? []].map((item) => ({ file: item, relativePath: item.name }))); event.target.value = ''; }} /><Button variant="outline" className="ctx-btn" onClick={onCreate}>{t('library:document.new')}</Button><Button className="ctx-btn ctx-btn-primary" disabled={importing} onClick={() => file.current?.click()}>{t('materials.import')}</Button></div>
+      <div className="ctx-sheet-end"><Input ref={file} className="sr-only" type="file" multiple aria-label={t('materials.importAria')} onChange={(event) => { void upload([...event.target.files ?? []].map((item) => ({ file: item, relativePath: item.name }))); event.target.value = ''; }} /><Button variant="outline" className="ctx-btn" onClick={onCreate}>{t('library:document.new')}</Button><Button className="ctx-btn ctx-btn-primary" disabled={importing} onClick={() => file.current?.click()}>{t('materials.import')}</Button>
+        <GroupedFilterMenu target={filterTarget} groups={[{ title: t('materials.kindFilterAria'), value: kind, clearValue: '',
+          options: [{ value: '', label: t('materials.allKinds') }, ...materialKinds.map(value => ({ value, label: kindLabel(value) }))],
+          onChange: value => { setKind(value); setCursor(0); },
+        }]} onClear={() => { setKind(''); setCursor(0); }}>{menuActions}</GroupedFilterMenu>
+      </div>
     </div>
     {children}
     {query.error && <p role="alert" className="ctx-error">{query.error.message}</p>}
