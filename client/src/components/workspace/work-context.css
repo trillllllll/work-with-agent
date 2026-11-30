@@ -32,6 +32,56 @@
 .work-context-main { width: 100%; max-width: 1120px; min-width: 0; margin: 0 auto; }
 .work-context-embed { background: transparent; min-height: 0; }
 
+/* Page header: title / list switcher on the left; search and the single "more" menu on the right. */
+.ctx-head { gap: 8px; min-height: 48px; margin-bottom: 16px; }
+.ctx-title-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ctx-title-sep { flex: none; color: var(--ctx-muted); font-size: 20px; line-height: 1; }
+.work-context .ctx-list-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  padding-inline: 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.ctx-list-trigger-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-list-trigger svg { flex: none; width: 16px; height: 16px; color: var(--ctx-muted); }
+.ctx-list-menu { max-height: min(24rem, 60dvh); overflow-y: auto; }
+.ctx-menu { min-width: 12rem; }
+.ctx-menu-label { color: var(--ctx-muted); font-size: 12px; font-weight: 500; }
+.work-context .ctx-icon-btn { flex: none; width: 40px; height: 40px; }
+.work-context .ctx-icon-btn-sm { width: 32px; height: 32px; }
+
+.ctx-search { position: relative; display: inline-flex; align-items: center; flex: 0 1 240px; min-width: 0; }
+.ctx-search-icon { position: absolute; left: 12px; width: 16px; height: 16px; color: var(--ctx-muted); pointer-events: none; }
+.work-context .ctx-search input { width: 100%; height: 40px; padding-left: 36px; padding-right: 40px; }
+.work-context .ctx-search-clear { position: absolute; right: 4px; }
+.ctx-head [data-slot='panel-header-main'] > .ctx-search { display: flex; width: 100%; }
+
+.ctx-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ctx-text) 10%, transparent);
+  color: var(--ctx-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-foot { margin: 16px 0 0; color: var(--ctx-muted); font-size: 12px; line-height: 18px; }
+.ctx-foot-link { margin-left: 8px; color: var(--ctx-text); text-decoration: underline; text-underline-offset: 3px; }
+.ctx-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; cursor: pointer; }
+
 .ctx-status {
   display: flex;
   align-items: flex-start;
@@ -203,6 +253,33 @@
 }
 .ctx-proposal-more { margin-top: 8px; }
 
+/* Brief column and review rail are separated by a plain column rule, not an accent stripe. */
+.ctx-brief-col { border-right: 1px solid var(--ctx-border); }
+.ctx-rail-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 16px 16px 4px; }
+.ctx-rail-title { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 14px; line-height: 22px; font-weight: 600; }
+.ctx-rail-title .ctx-count { color: var(--ctx-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.ctx-auto { padding: 4px 16px 12px; }
+.ctx-auto-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ctx-auto-text { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--ctx-muted); font-size: 12px; line-height: 18px; }
+.ctx-warning-text { color: var(--ctx-warning-text); }
+.ctx-rail-list > .ctx-muted:first-child { padding-top: 12px; border-top: 1px solid var(--ctx-border); }
+
+.work-context .ctx-proposal-sum { display: block; width: 100%; min-height: 0; padding: 0; text-align: left; }
+.ctx-proposal-sum .ctx-proposal-kind { display: block; }
+.ctx-proposal-actions { margin-top: 8px; }
+
+.ctx-brief-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ctx-brief-meta { margin: 0; }
+.ctx-pinned { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--ctx-border); }
+.ctx-pinned > .ctx-field { margin: 8px 0; }
+.ctx-pinned-read { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ctx-pinned-copy { min-width: 0; }
+.ctx-pinned-title { margin: 0 0 4px; font-size: 13px; line-height: 20px; font-weight: 600; }
+
+.ctx-mem-search { flex: 1 1 14rem; min-width: 0; max-width: 24rem; }
+.ctx-detail-title { margin: 0 0 8px; font-size: 18px; line-height: 26px; font-weight: 600; overflow-wrap: anywhere; }
+.ctx-mem-detail-page { padding: 0; }
+
 .ctx-sheet-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .ctx-sheet-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .ctx-sheet-bar .ctx-select { width: auto; min-width: 8rem; }
@@ -247,10 +324,33 @@
 @container work (max-width: 720px) {
   .ctx-desk,
   .ctx-memory-split { display: flex; flex-direction: column; }
-  .ctx-rail { order: -1; max-height: none; border-bottom: 1px solid var(--ctx-border); }
-  .ctx-rail-list { max-height: 22rem; }
+  /* Phones read the progress body first; the review queue follows in DOM order, under a top rule. */
+  .ctx-rail { order: 0; max-height: none; border-top: 1px solid var(--ctx-border); border-bottom: 0; }
+  .ctx-rail-list { max-height: none; overflow: visible; }
   .ctx-brief-col { border-right: 0; }
   .ctx-mem-list { max-height: 20rem; border-right: 0; border-bottom: 1px solid var(--ctx-border); }
+}
+
+/* Phone header (Demo): one natural row of title / list switcher, then search and "more";
+   every tappable control in the page is at least 44px. Kept last so it wins over the base rules above. */
+@container work (max-width: 479px) {
+  .work-context-frame { padding-bottom: 88px; }
+  .ctx-head { min-height: 44px; margin-bottom: 12px; }
+  .ctx-title-row { align-items: center; gap: 2px; }
+  .work-context .ctx-head .ctx-title-row h1.ctx-title { flex: none; font-size: 17px; line-height: 24px; letter-spacing: 0.02em; }
+  .ctx-title-sep { margin: 0 2px; font-size: 16px; }
+  .work-context .ctx-list-trigger { height: 44px; padding-inline: 6px; font-size: 17px; line-height: 24px; }
+  .work-context .ctx-icon-btn,
+  .work-context .ctx-icon-btn-sm { width: 44px; height: 44px; }
+  .work-context .ctx-search { flex-basis: 100%; }
+  .work-context .ctx-search input { height: 44px; font-size: 16px; }
+  .work-context .ctx-search-clear { width: 44px; height: 44px; right: 0; }
+  .work-context [data-size='sm'],
+  .work-context input[data-slot='input'] { min-height: 44px; }
+  .ctx-proposal-actions > [data-slot='button'] { flex: 1 1 auto; }
+  .ctx-mem-search { flex-basis: 100%; max-width: none; }
+  .ctx-sheet-end { width: 100%; margin-left: 0; }
+  .ctx-sheet-end > [data-slot='button'] { flex: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

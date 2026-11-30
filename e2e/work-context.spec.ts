@@ -55,22 +55,49 @@ async function proposeMemory(request: APIRequestContext, topicId: string | null,
   return { proposalId, material };
 }
 
+/** Wait until finite open/close animations (menus, drawers, theme transitions) have settled. Infinite ones such as spinners are ignored. */
+async function settle(page: Page) {
+  await page.waitForFunction(() => document.getAnimations().every((animation) => {
+    const iterations = animation.effect?.getComputedTiming().iterations;
+    return iterations === Infinity || animation.playState !== 'running';
+  }));
+}
+
 async function shot(page: Page, projectName: string, name: string) {
   if (projectName !== 'chromium') return;
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '主导航', exact: true })).toHaveCount(0);
+  await settle(page);
   await page.screenshot({ path: `test-results/work-context/${name}.png`, fullPage: false });
 }
 
+/**
+ * Switch the theme through the real UI only. Desktop (≥1024px) uses the sidebar's 切换主题 menu.
+ * Phones have no sidebar, so open the 主导航 drawer, use the 切换主题 menu in its header, then close the drawer.
+ * If the entry is unreachable the locator assertions fail; there is no localStorage fallback.
+ */
 async function setTheme(page: Page, theme: 'light' | 'dark') {
-  const toggle = page.getByRole('button', { name: '切换主题', exact: true });
-  if (await toggle.isVisible().catch(() => false)) {
-    await toggle.click();
-    await page.getByRole('menuitem', { name: theme === 'dark' ? '深色' : '浅色', exact: true }).click();
-    return;
+  const desktop = await page.evaluate(() => window.matchMedia('(min-width: 1024px)').matches);
+  const drawer = page.getByRole('dialog', { name: '主导航', exact: true });
+  let scope = page.locator('body');
+  if (!desktop) {
+    await page.getByRole('button', { name: '主导航', exact: true }).click();
+    await expect(drawer).toBeVisible();
+    await settle(page);
+    scope = drawer;
   }
-  await page.evaluate((value) => {
-    localStorage.setItem('dovun.theme', value);
-    document.documentElement.classList.toggle('dark', value === 'dark');
-  }, theme);
+  const toggle = scope.getByRole('button', { name: '切换主题', exact: true });
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  await page.getByRole('menuitem', { name: theme === 'dark' ? '深色' : '浅色', exact: true }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  if (!desktop) {
+    await drawer.getByRole('button', { name: '返回页面', exact: true }).click();
+    await expect(drawer).toHaveCount(0);
+  }
+  if (theme === 'dark') await expect(page.locator('html')).toHaveClass(/(^|\s)dark(\s|$)/);
+  else await expect(page.locator('html')).not.toHaveClass(/(^|\s)dark(\s|$)/);
+  await settle(page);
 }
 
 test('工作上下文默认显示当前进展，建议不会直接变成记忆', async ({ page, request }, testInfo) => {
@@ -81,10 +108,27 @@ test('工作上下文默认显示当前进展，建议不会直接变成记忆',
 
   await expect(page.getByRole('heading', { name: '工作上下文', exact: true })).toBeVisible();
   const tabs = page.getByTestId('context-tabs');
-  await expect(tabs.getByRole('tab')).toHaveText(['当前进展', '参考资料', '长期记忆']);
-  await expect(tabs.getByRole('tab', { name: '当前进展', exact: true })).toHaveAttribute('aria-selected', 'true');
+  // The pending badge is part of the 当前进展 tab's text, so assert names, the badge number and its description separately.
+  const tabList = tabs.getByRole('tab');
+  await expect(tabList).toHaveCount(3);
+  await expect(tabList.nth(0)).toHaveAccessibleName('当前进展');
+  await expect(tabList.nth(1)).toHaveAccessibleName('参考资料');
+  await expect(tabList.nth(2)).toHaveAccessibleName('长期记忆');
+  const briefTab = tabs.getByRole('tab', { name: '当前进展', exact: true });
+  await expect(briefTab).toHaveAttribute('aria-selected', 'true');
+  // beforeEach resets the database, so the only pending proposal is the one created above.
+  const badge = briefTab.locator('.ctx-tab-count');
+  await expect(badge).toHaveText('1');
+  await expect(briefTab).toHaveAccessibleDescription('1 条待确认');
+  await expect(tabs.getByRole('tab', { name: '参考资料', exact: true }).locator('.ctx-tab-count')).toHaveCount(0);
   await expect(page.getByTestId('context-auto-status')).toBeVisible();
-  await expect(page.getByText('资料、任务和本应用聊天发生变化后自动整理，建议确认后生效。', { exact: true })).toBeVisible();
+  // The auto-extraction explanation moved into the status line's tooltip; the rail shows only the state.
+  await expect(page.getByTestId('context-auto-status').locator('p').first()).toHaveAttribute('title', '资料、任务和本应用聊天发生变化后自动整理，建议确认后生效。');
+  // The header keeps one visible tool row: the search field and a single "more" menu.
+  const toolbar = page.getByTestId('context-toolbar');
+  await expect(toolbar.getByRole('searchbox', { name: '搜索上下文', exact: true })).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: '更多', exact: true })).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: '查看方式', exact: true })).toHaveCount(0);
   const wideBrief = await page.getByTestId('context-brief').boundingBox();
   const wideRail = await page.getByTestId('context-rail').boundingBox();
   expect(wideBrief && wideRail).toBeTruthy();
@@ -120,11 +164,32 @@ test('工作上下文默认显示当前进展，建议不会直接变成记忆',
   const narrowBrief = await page.getByTestId('context-brief').boundingBox();
   const narrowRail = await page.getByTestId('context-rail').boundingBox();
   expect(narrowBrief && narrowRail).toBeTruthy();
-  expect(narrowRail!.y + narrowRail!.height).toBeLessThanOrEqual(narrowBrief!.y + 2);
+  // Phones read the progress body first; the 待确认 queue follows below it in one column.
+  expect(narrowBrief!.y + narrowBrief!.height).toBeLessThanOrEqual(narrowRail!.y + 2);
+  expect(Math.abs(narrowRail!.x - narrowBrief!.x)).toBeLessThanOrEqual(2);
   expect(await root.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  // The phone header keeps title and list switcher on one row, with 44px tap targets.
+  const narrowTitle = await page.getByRole('heading', { name: '工作上下文', exact: true }).boundingBox();
+  const narrowSwitcher = await toolbar.getByRole('button', { name: /^所属清单：/ }).boundingBox();
+  expect(narrowTitle && narrowSwitcher).toBeTruthy();
+  expect(Math.abs((narrowSwitcher!.y + narrowSwitcher!.height / 2) - (narrowTitle!.y + narrowTitle!.height / 2))).toBeLessThanOrEqual(4);
+  expect(narrowSwitcher!.height).toBeGreaterThanOrEqual(44);
+  for (const name of ['搜索上下文', '更多']) {
+    const box = await toolbar.getByRole('button', { name, exact: true }).boundingBox();
+    expect(box, name).toBeTruthy();
+    expect(box!.height, name).toBeGreaterThanOrEqual(44);
+    expect(box!.width, name).toBeGreaterThanOrEqual(44);
+  }
+  // Phones collapse the header search into an icon that opens a full-width search row.
+  await expect(toolbar.getByRole('searchbox', { name: '搜索上下文', exact: true })).toHaveCount(0);
+  await toolbar.getByRole('button', { name: '搜索上下文', exact: true }).click();
+  await expect(toolbar.getByRole('searchbox', { name: '搜索上下文', exact: true })).toBeFocused();
+  await toolbar.getByRole('button', { name: '退出搜索', exact: true }).click();
+  await expect(toolbar.getByRole('button', { name: '搜索上下文', exact: true })).toBeVisible();
   await setTheme(page, 'light');
   await shot(page, testInfo.project.name, '390-light-tabs');
-  await page.evaluate(() => document.documentElement.classList.add('dark'));
+  // Phones reach the theme menu only through the 主导航 drawer; this is a real tap path, not a class toggle.
+  await setTheme(page, 'dark');
   // 暗色 --background 令牌当前为 #1e242b（瓷蓝灰调色板）。
   await expect(root).toHaveCSS('background-color', 'rgb(30, 36, 43)');
   await shot(page, testInfo.project.name, '390-dark-tabs');
@@ -132,6 +197,7 @@ test('工作上下文默认显示当前进展，建议不会直接变成记忆',
   await page.setViewportSize({ width: 1440, height: 1000 });
   await tabs.getByRole('tab', { name: '当前进展', exact: true }).click();
   await expect(page.getByTestId(`context-proposal-${proposalId}`)).toBeVisible();
+  // Viewing, theme and viewport changes must not write the memory; the confirm path is covered by 「确认建议后刷新进展和记忆」.
   expect(await e2eDatabase.memory.count({ where: { topicId: null } })).toBe(0);
 
   await page.goto('/#/library');
@@ -141,8 +207,9 @@ test('工作上下文默认显示当前进展，建议不会直接变成记忆',
 test('旧路由、范围和标签在刷新、后退、前进后保持', async ({ page, request }) => {
   const topicId = await project(request, '范围清单');
   await page.goto(`/#/knowledge/brief?topicId=${topicId}`);
-  const scope = page.getByLabel('所属清单', { exact: true });
-  await expect(scope).toHaveValue(topicId);
+  // The list switcher is a menu button next to the title; its accessible name carries the current list.
+  const scope = page.getByTestId('context-toolbar').getByRole('button', { name: '所属清单：范围清单，切换清单', exact: true });
+  await expect(scope).toBeVisible();
   await page.getByTestId('context-toolbar').getByRole('button', { name: '更多', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: '导出当前范围', exact: true })).toHaveAttribute('href', new RegExp(`/api/v1/knowledge/export\\?topicId=${topicId}`));
   await page.keyboard.press('Escape');
@@ -151,17 +218,18 @@ test('旧路由、范围和标签在刷新、后退、前进后保持', async ({
   await expect(page).toHaveURL(new RegExp(`#/knowledge/materials\\?topicId=${topicId}$`));
   await page.reload();
   await expect(page.getByRole('tab', { name: '参考资料', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(scope).toHaveValue(topicId);
+  await expect(scope).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('tab', { name: '当前进展', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(scope).toHaveValue(topicId);
+  await expect(scope).toBeVisible();
   await page.goForward();
   await expect(page.getByRole('tab', { name: '参考资料', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   await page.goto('/#/knowledge/memories?topicId=inbox');
   await expect(page.getByTestId('context-memory-empty')).toBeVisible();
   await page.goto('/#/knowledge/search?topicId=inbox');
-  await expect(page.getByLabel('搜索上下文', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: '搜索上下文', exact: true })).toBeVisible();
+  await expect(page.getByTestId('context-tabs')).toHaveCount(0);
   await page.goto('/#/knowledge/tree?topicId=inbox');
   await expect(page.getByRole('navigation', { name: '知识树', exact: true })).toBeVisible();
   await page.goto('/#/knowledge/graph?topicId=inbox');
@@ -170,7 +238,7 @@ test('旧路由、范围和标签在刷新、后退、前进后保持', async ({
   await expect(page.getByRole('tab', { name: '当前进展', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.goto('/#/knowledge/brief?topicId=missing-topic');
   await expect(page.getByRole('alert')).toHaveText('这个清单不存在。');
-  await expect(page.getByLabel('所属清单', { exact: true })).toHaveValue('missing-topic');
+  await expect(page.getByTestId('context-toolbar').getByRole('button', { name: '所属清单：未知清单，切换清单', exact: true })).toBeVisible();
   await expect(page.getByTestId('context-auto-status')).toHaveCount(0);
 });
 
@@ -197,7 +265,7 @@ test('搜索无命中、历史筛选和请求失败使用不同文案', async ({
   await page.getByRole('button', { name: '设为历史', exact: true }).click();
   await expect(page.getByText('当前没有活跃记忆。', { exact: true })).toBeVisible();
   await expect(page.getByTestId('context-memory-empty')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '历史', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: '记忆状态', exact: true })).toHaveValue('active');
   await shot(page, testInfo.project.name, '1440-dark-memory-filtered');
   await page.getByRole('button', { name: '查看历史', exact: true }).click();
   await expect(page.getByRole('button', { name: /已经确认的事实/ })).toBeVisible();
@@ -258,7 +326,8 @@ test('中文组词期间不搜索，后返回的其他清单不会覆盖当前�
   });
   await page.reload();
   await expect.poll(() => held).toBe(true);
-  await page.getByLabel('所属清单', { exact: true }).selectOption(topicB);
+  await page.getByTestId('context-toolbar').getByRole('button', { name: '所属清单：清单甲，切换清单', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: '清单乙', exact: true }).click();
   await expect(page.getByRole('button', { name: /乙清单独有记忆/ })).toBeVisible();
   release();
   await expect(page.getByRole('button', { name: /乙清单独有记忆/ })).toBeVisible();
@@ -306,13 +375,16 @@ test('键盘可以切换标签、关闭菜单，并在关闭编辑后回到触�
   await page.keyboard.press('ArrowLeft');
   await expect(page.getByRole('tab', { name: '当前进展', exact: true })).toHaveAttribute('aria-selected', 'true');
 
-  const view = page.getByRole('button', { name: '查看方式', exact: true });
-  await view.focus();
+  // View switching, extraction history, AI organizing and export live in the single "more" menu.
+  const more = page.getByTestId('context-toolbar').getByRole('button', { name: '更多', exact: true });
+  await more.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('menuitem', { name: '关系图', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: '关系图', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: '提取记录', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'AI 辅助整理…', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('menuitem', { name: '关系图', exact: true })).toHaveCount(0);
-  await expect(view).toBeFocused();
+  await expect(page.getByRole('menuitemradio', { name: '关系图', exact: true })).toHaveCount(0);
+  await expect(more).toBeFocused();
 
   const edit = page.getByTestId(`context-proposal-${proposalId}`).getByRole('button', { name: '编辑后确认', exact: true });
   await edit.focus();
