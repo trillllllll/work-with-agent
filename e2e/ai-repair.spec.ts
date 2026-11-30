@@ -124,7 +124,7 @@ test('待确认页的调整打开所属会话', async ({ page, isMobile, request
   await page.goto('/#/inbox');
   await ask(page, '请生成调整样本');
   await expect(page.getByTestId('approval-card')).toHaveCount(1);
-  await page.goto('/#/proposals');
+  await page.goto('/#/proposals?scope=all');
   await page.getByRole('main').getByRole('button', { name: '调整方案', exact: true }).click();
   await expect(page.getByRole('textbox', { name: composerBox })).toBeFocused();
   await expect(page.getByText('正在调整：修改 1 个任务')).toBeVisible();

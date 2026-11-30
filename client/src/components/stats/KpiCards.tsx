@@ -60,7 +60,7 @@ export function KpiCards({ data, quiet, nav }: { data: StatsOverview; quiet?: bo
       value: quiet || !ai ? dash : percentText(ai.proposals.adoptionRate.value),
       hint: quiet || !ai ? t('kpi.none') : t('kpi.adoptionDetail', { executed: ai.proposals.executed.value, decided, pending: ai.proposals.pending }),
       delta: quiet || !ai ? null : { current: ai.proposals.adoptionRate.value, previous: ai.proposals.adoptionRate.previous },
-      hash: '#/proposals',
+      hash: '#/proposals?scope=all',
     },
     {
       id: 'dispatch',

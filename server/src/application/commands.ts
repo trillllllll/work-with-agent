@@ -459,6 +459,37 @@ function batchPreconditions(value: string): { revisionMode: 'batch-base-v1'; cha
   } catch { /* Older rows stay on the stepwise path. */ }
   return null;
 }
+export type ProposalScope = 'memory';
+function proposalScope(value: unknown): ProposalScope | undefined {
+  if (value === undefined || value === 'all') return undefined;
+  if (value === 'memory') return 'memory';
+  throw new DomainError('VALIDATION_ERROR', 'scope 只能是 memory 或 all', 400);
+}
+type StoredCommand = { kind: string; entityId?: unknown; input?: { kind?: unknown; evidence?: unknown } };
+function citedMaterialIds(commands: StoredCommand[]): Set<string> {
+  const cited = new Set<string>();
+  for (const command of commands) {
+    if (!command.kind.startsWith('memory.') || !Array.isArray(command.input?.evidence)) continue;
+    for (const ref of command.input.evidence as Array<{ type?: unknown; id?: unknown }>) if (ref && ref.type === 'material' && typeof ref.id === 'string') cited.add(ref.id);
+  }
+  return cited;
+}
+/**
+ * True when a proposal only changes long-term memory. Every command is memory.*, with one
+ * exception: the chat-excerpt material (`kind: 'thread'`) that the assistant creates as evidence
+ * for a memory in the same proposal (see agent-memory.ts `withThread`). Any other material,
+ * task, skill or unknown command makes the proposal mixed. Empty or unreadable lists are not memory-only.
+ */
+export function isMemoryOnlyProposal(commands: string): boolean {
+  let parsed: unknown;
+  try { parsed = JSON.parse(commands); } catch { return false; }
+  if (!Array.isArray(parsed) || !parsed.length) return false;
+  if (!parsed.every((item) => Boolean(item) && typeof item === 'object' && typeof (item as { kind?: unknown }).kind === 'string')) return false;
+  const rows = parsed as StoredCommand[];
+  if (!rows.some((row) => row.kind.startsWith('memory.'))) return false;
+  const cited = citedMaterialIds(rows);
+  return rows.every((row) => row.kind.startsWith('memory.') || (row.kind === 'material.create' && row.input?.kind === 'thread' && typeof row.entityId === 'string' && cited.has(row.entityId)));
+}
 export class CommandService {
   async preview(actor: Actor, value: unknown) {
     const { commands: raw } = z.object({ commands: z.array(commandSchema).min(1).max(50) }).parse(value);
@@ -538,13 +569,25 @@ export class CommandService {
     }
     return { ...row, commands: JSON.parse(row.commands), preview, result: row.result ? JSON.parse(row.result) : null, preconditions: undefined, ...(batchCard ? { batchCard } : {}), ...(appChangeCard ? { appChangeCard } : {}) };
   }
-  async list(actor: Actor, status?: string) {
+  async list(actor: Actor, status?: string, scope?: ProposalScope) {
     const mapped = status === 'applied' ? 'executed' : status;
-    return Promise.all((await prisma.proposal.findMany({ where: { ...(actor.kind === 'user' ? {} : { actorId: actor.id }), ...(mapped ? { status: mapped } : {}) }, orderBy: { createdAt: 'desc' }, take: 100 })).map((row) => this.get(actor, row.id)));
+    const where = { ...(actor.kind === 'user' ? {} : { actorId: actor.id }), ...(mapped ? { status: mapped } : {}) };
+    if (scope !== 'memory') return Promise.all((await prisma.proposal.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100 })).map((row) => this.get(actor, row.id)));
+    // Scan in pages so the 100-row limit applies after the memory filter, not before it.
+    const ids: string[] = [];
+    for (let skip = 0; ids.length < 100; skip += 200) {
+      const page = await prisma.proposal.findMany({ where, select: { id: true, commands: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: 200 });
+      for (const row of page) if (ids.length < 100 && isMemoryOnlyProposal(row.commands)) ids.push(row.id);
+      if (page.length < 200) break;
+    }
+    return Promise.all(ids.map((id) => this.get(actor, id)));
   }
-  async count(actor: Actor) {
-    const pending = await prisma.proposal.count({ where: { status: 'pending', ...(actor.kind === 'user' ? {} : { actorId: actor.id }) } });
-    return { pending };
+  async count(actor: Actor, scope?: ProposalScope) {
+    const where = { status: 'pending', ...(actor.kind === 'user' ? {} : { actorId: actor.id }) };
+    if (scope !== 'memory') return { pending: await prisma.proposal.count({ where }) };
+    const rows = await prisma.proposal.findMany({ where, select: { commands: true } });
+    const pending = rows.filter((row) => isMemoryOnlyProposal(row.commands)).length;
+    return { pending, otherPending: rows.length - pending };
   }
   async edit(actor: Actor, id: string, value: unknown) {
     assertOwner(actor);
@@ -626,8 +669,8 @@ export const commandsRouter = Router();
 commandsRouter.get('/tools', (_req, res) => send(res, [...handlers].filter(([kind]) => !kind.startsWith('skill.')).map(([kind, handler]) => ({ kind, ownerOnly: handler.ownerOnly ?? false, forceProposal: handler.forceProposal ?? false, ...commandDescriptor(kind), ...(handler.inputSchema ? { input: handler.inputSchema } : {}), ...(handler.description ? { description: handler.description } : {}) }))));
 commandsRouter.post('/commands', async (req, res, next) => { try { send(res, await service.submit(getActor(req), req.body)); } catch (error) { next(error); } });
 commandsRouter.post('/commands/preview', async (req, res, next) => { try { send(res, await service.preview(getActor(req), req.body)); } catch (error) { next(error); } });
-commandsRouter.get('/proposals', async (req, res, next) => { try { send(res, await service.list(getActor(req), typeof req.query.status === 'string' ? req.query.status : undefined)); } catch (error) { next(error); } });
-commandsRouter.get('/proposals/count', async (req, res, next) => { try { send(res, await service.count(getActor(req))); } catch (error) { next(error); } });
+commandsRouter.get('/proposals', async (req, res, next) => { try { send(res, await service.list(getActor(req), typeof req.query.status === 'string' ? req.query.status : undefined, proposalScope(req.query.scope))); } catch (error) { next(error); } });
+commandsRouter.get('/proposals/count', async (req, res, next) => { try { send(res, await service.count(getActor(req), proposalScope(req.query.scope))); } catch (error) { next(error); } });
 commandsRouter.get('/proposals/:id', async (req, res, next) => { try { send(res, await service.get(getActor(req), String(req.params.id))); } catch (error) { next(error); } });
 commandsRouter.patch('/proposals/:id', async (req, res, next) => { try { send(res, await service.edit(getActor(req), String(req.params.id), req.body)); } catch (error) { next(error); } });
 commandsRouter.post('/proposals/:id/approve', async (req, res, next) => { try { send(res, await service.approve(getActor(req), String(req.params.id), req.body)); } catch (error) { next(error); } });

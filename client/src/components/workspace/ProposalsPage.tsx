@@ -9,7 +9,9 @@ import { json } from '@/lib/platform.js';
 import { analyzeProposal } from '@/lib/proposal-group.js';
 import type { ProposalKind } from '@/lib/proposal-fields.js';
 import { proposalSource, sourceGroupKey, type ConnectionName } from '@/lib/proposal-source.js';
-import { usePendingProposalCount } from '@/lib/use-pending-proposal-count.js';
+import { usePendingMemoryProposalCount, usePendingProposalCount } from '@/lib/use-pending-proposal-count.js';
+import { useHashRoute } from '@/hooks/useHashRoute.js';
+import { proposalsListPath, proposalsView } from '@/lib/proposals-view.js';
 import { cn } from '@/lib/utils.js';
 import { BulkBar } from './proposals/BulkBar.js';
 import { ChatProposalCards, isChatProposal } from './proposals/ChatProposalCards.js';
@@ -22,6 +24,7 @@ const statuses = ['pending', 'applied', 'rejected'] as const;
 type StatusTab = (typeof statuses)[number];
 const typeOrder: ProposalKind[] = ['task', 'memory', 'skill', 'other'];
 const emptySources = ['connection', 'autoMemory', 'organization', 'learning', 'assistant'] as const;
+const memoryEmptySources = ['assistant', 'autoMemory', 'organization', 'learning', 'connection'] as const;
 
 function selectable(proposal: Proposal) {
   return proposal.status === 'pending' && !isChatProposal(proposal);
@@ -37,9 +40,24 @@ export function ProposalsPage() {
   const [bulkResult, setBulkResult] = useState<{ ok: number; fail: number } | null>(null);
   const [bulkRunning, setBulkRunning] = useState(false);
   const [filter, setFilter] = useState<FilterValue>({ type: 'all', source: 'all' });
+  const { query: hashQuery, setQuery } = useHashRoute();
+  const view = proposalsView(hashQuery);
+  const memoryScope = view.mode === 'memory';
   usePageContext('proposals', { pageState: { status } });
-  const query = useQuery({ queryKey: ['proposals', status], queryFn: () => api<Proposal[]>(`/api/v1/proposals?status=${status}`) });
-  const pendingCount = usePendingProposalCount();
+  const query = useQuery({
+    queryKey: view.mode === 'single' ? ['proposals', 'one', view.id] : ['proposals', status, view.mode],
+    queryFn: async () => view.mode === 'single'
+      ? [await api<Proposal>(proposalsListPath(view, status))]
+      : api<Proposal[]>(proposalsListPath(view, status)),
+  });
+  const allCount = usePendingProposalCount();
+  const memoryCount = usePendingMemoryProposalCount();
+  const pendingCount = memoryScope ? memoryCount : allCount;
+  const otherPending = memoryCount.data?.otherPending ?? 0;
+  const openView = (next: { scope?: 'all' | null; id?: string | null }) => {
+    resetView();
+    setQuery({ scope: next.scope ?? null, id: next.id ?? null }, 'push');
+  };
   const topicsQuery = useQuery({ queryKey: ['topics'], queryFn: () => api<Topic[]>('/api/topics') });
   const connectionsQuery = useQuery({ queryKey: ['connections'], queryFn: () => api<ConnectionName[]>('/api/v1/connections') });
   const topics = topicsQuery.isSuccess && Array.isArray(topicsQuery.data) ? topicsQuery.data.map((topic) => ({ id: topic.id, name: topic.name, color: topic.color })) : undefined;
@@ -67,7 +85,7 @@ export function ProposalsPage() {
     current.label = row.sourceLabel;
     sourceCounts.set(row.sourceKey, current);
   }
-  const typeOptions = [
+  const typeOptions = view.mode !== 'all' ? [] : [
     { id: 'all', label: t('filter.all'), count: listed.length },
     ...typeOrder.filter((id) => (typeCounts.get(id) ?? 0) > 0).map((id) => ({ id, label: t(`type.${id}`), count: typeCounts.get(id) ?? 0 })),
   ];
@@ -76,7 +94,7 @@ export function ProposalsPage() {
     ...[...sourceCounts.entries()].filter(([, row]) => row.count > 0).map(([id, row]) => ({ id, label: row.label, count: row.count })),
   ];
   const effective: FilterValue = {
-    type: typeOptions.some((item) => item.id === filter.type) ? filter.type : 'all',
+    type: view.mode === 'all' && typeOptions.some((item) => item.id === filter.type) ? filter.type : 'all',
     source: sourceOptions.some((item) => item.id === filter.source) ? filter.source : 'all',
   };
   const filtered = annotated.filter((row) => (effective.type === 'all' || row.type === effective.type) && (effective.source === 'all' || row.sourceKey === effective.source));
@@ -84,15 +102,18 @@ export function ProposalsPage() {
   const chosenItems = chosen.reduce((sum, row) => sum + row.items, 0);
   const loaded = query.data?.length ?? 0;
   const pendingTotal = pendingCount.data?.pending;
-  const capped = query.isSuccess && (status === 'pending' ? typeof pendingTotal === 'number' && pendingTotal > loaded : loaded >= 100);
+  const capped = query.isSuccess && view.mode !== 'single' && (status === 'pending' ? typeof pendingTotal === 'number' && pendingTotal > loaded : loaded >= 100);
   const barVisible = chosen.length > 0 || bulkRunning || bulkResult !== null;
-  const selectStatus = (next: StatusTab) => {
-    setStatus(next);
+  function resetView() {
     setPinned([]);
     setSelected([]);
     setCardErrors({});
     setBulkResult(null);
     setFilter({ type: 'all', source: 'all' });
+  }
+  const selectStatus = (next: StatusTab) => {
+    setStatus(next);
+    resetView();
   };
   const clearError = (id: string) => setCardErrors((current) => {
     if (!(id in current)) return current;
@@ -131,30 +152,44 @@ export function ProposalsPage() {
   return (
     <section className={cn('workspace-page mx-auto max-w-4xl space-y-5 p-5 sm:p-7', barVisible && 'workspace-page-with-actions')}>
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{t('title')}</h1>
-        <Surface as="div" tone="input" role="tablist" aria-label={t('statusAria')} className="glass-control inline-flex flex-wrap rounded-lg p-1">
-          {statuses.map((id) => (
-            <Button variant="tab" size="bare" key={id} type="button" role="tab" aria-selected={status === id} aria-pressed={status === id} className="px-3 py-1.5 text-sm" onClick={() => selectStatus(id)}>
-              {tabLabel(id)}
-            </Button>
-          ))}
-        </Surface>
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-2xl font-semibold">{t('title')}</h1>
+          <p className="text-sm text-muted-foreground">{view.mode === 'single' ? t('scope.singleHint') : view.mode === 'all' ? t('scope.allHint') : t('scope.memoryHint')}</p>
+        </div>
+        {view.mode === 'single' ? null : (
+          <Surface as="div" tone="input" role="tablist" aria-label={t('statusAria')} className="glass-control inline-flex flex-wrap rounded-lg p-1">
+            {statuses.map((id) => (
+              <Button variant="tab" size="bare" key={id} type="button" role="tab" aria-selected={status === id} aria-pressed={status === id} className="px-3 py-1.5 text-sm" onClick={() => selectStatus(id)}>
+                {tabLabel(id)}
+              </Button>
+            ))}
+          </Surface>
+        )}
       </header>
+      {view.mode === 'memory' ? null : (
+        <Button type="button" variant="link" size="bare" className="text-sm" onClick={() => openView({})}>{t('scope.backToMemory')}</Button>
+      )}
+      {view.mode === 'memory' && otherPending > 0 ? (
+        <Surface as="div" tone="subtle" role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 text-sm">
+          <span className="text-muted-foreground">{t('scope.otherPending', { count: otherPending })}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => openView({ scope: 'all' })}>{t('scope.openAll')}</Button>
+        </Surface>
+      ) : null}
       {query.error ? <p role="alert" className="text-sm">{query.error.message}</p> : null}
       {listed.length ? <ProposalFilters types={typeOptions} sources={sourceOptions} value={effective} onChange={setFilter} /> : null}
       {capped ? <p className="text-sm text-muted-foreground">{t('capped')}</p> : null}
       <BulkBar groups={chosen.length} items={chosenItems} running={bulkRunning} result={bulkResult} onClear={() => { setSelected([]); setBulkResult(null); }} onApprove={() => { void runBulk('approve'); }} onReject={() => { void runBulk('reject'); }} />
       {query.isLoading && !listed.length ? <p className="text-sm">{t('loading')}</p> : null}
       {!query.isLoading && !query.error && !listed.length ? (
-        status === 'pending' ? (
+        status === 'pending' && view.mode !== 'single' ? (
           <Surface as="div" tone="sheet" className="rounded-xl px-4 py-8">
             <h2 className="text-base font-semibold">{t('empty.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">{t('empty.pending')}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{t(memoryScope ? 'empty.memoryPending' : 'empty.pending')}</p>
             <ul className="mt-4 space-y-3">
-              {emptySources.map((id) => (
+              {(memoryScope ? memoryEmptySources : emptySources).map((id) => (
                 <li key={id}>
                   <div className="text-sm font-medium">{t(`empty.sources.${id}`)}</div>
-                  <div className="text-xs text-muted-foreground">{t(`empty.sources.${id}Hint`)}</div>
+                  <div className="text-xs text-muted-foreground">{t(memoryScope ? `empty.memorySources.${id}Hint` : `empty.sources.${id}Hint`)}</div>
                 </li>
               ))}
             </ul>

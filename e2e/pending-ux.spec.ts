@@ -37,8 +37,9 @@ function cards(page: Page) {
   return page.getByTestId('proposal-card');
 }
 
+// These cases cover every proposal kind, so they open the full list instead of the memory-only default.
 async function openProposals(page: Page) {
-  await page.goto('/#/proposals');
+  await page.goto('/#/proposals?scope=all');
   await expect(page.getByRole('heading', { name: '待确认', exact: true })).toBeVisible();
 }
 
@@ -215,17 +216,24 @@ test('侧栏和更多页显示待确认数量', async ({ page, request, isMobile
   const second = await owner(request, '/api/tasks', { title: '数量乙' });
   await submit(access.token, [{ kind: 'task.update', targetId: first.id, expectedRevision: first.revision, input: { title: '数量甲新' } }]);
   await submit(access.token, [{ kind: 'task.update', targetId: second.id, expectedRevision: second.revision, input: { title: '数量乙新' } }]);
+  await submit(access.token, [{
+    kind: 'memory.create',
+    input: {
+      kind: 'constraint', title: '计数样本约定', content: '带来源的记忆建议。',
+      evidence: [{ type: 'task', id: first.id, revision: first.revision }],
+    },
+  }]);
   if (isMobile) {
     await page.goto('/#/more');
     const row = page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: '待确认', exact: true });
-    await expect(row.locator('[data-count]')).toHaveAttribute('data-count', '2');
+    await expect(row.locator('[data-count]')).toHaveAttribute('data-count', '1');
   } else {
     await page.goto('/#/inbox');
     // AI 协作 is a collapsible sidebar group; it starts closed outside its own pages.
     const group = page.getByRole('navigation', { name: '主导航' }).locator('details', { has: page.locator('summary', { hasText: 'AI 协作' }) });
     await group.locator('summary').click();
     const linkButton = group.getByRole('button', { name: '待确认', exact: true });
-    await expect(linkButton.locator('[data-count]')).toHaveAttribute('data-count', '2');
+    await expect(linkButton.locator('[data-count]')).toHaveAttribute('data-count', '1');
   }
 });
 
@@ -247,7 +255,12 @@ test('类型和来源筛选只留下对应卡片', async ({ page, request, isMob
       labels: ['筛选'],
     },
   }]);
-  await openProposals(page);
+  await page.goto('/#/proposals');
+  await expect(cards(page)).toHaveCount(1);
+  await expect(cards(page)).toContainText('要不要分页');
+  await expect(page.getByRole('group', { name: '按类型' })).toHaveCount(0);
+  await page.getByRole('button', { name: '查看全部提议', exact: true }).click();
+  await expect(page).toHaveURL(/scope=all/);
   await expect(cards(page)).toHaveCount(2);
   const types = page.getByRole('group', { name: '按类型' });
   await types.getByRole('button', { name: '记忆 1', exact: true }).click();

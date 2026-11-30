@@ -209,7 +209,7 @@ test('待确认页使用同一张卡片批准', async ({ page, request }) => {
   await ask(page, '整组确认k8s文档：请提出整组修改');
   await expect(page.getByTestId('approval-card')).toHaveAttribute('data-state', 'pending');
   await closeChat(page);
-  await page.goto('/#/proposals');
+  await page.goto('/#/proposals?scope=all');
   const card = page.getByRole('main').getByTestId('approval-card');
   await expect(card).toHaveCount(1);
   await expect(card.getByRole('button', { name: '保存并重新预览' })).toHaveCount(0);
@@ -255,7 +255,7 @@ test('窄屏和宽屏都不横向溢出，字段列随卡片内容宽度', async
   }
   await page.setViewportSize({ width: 1280, height: 800 });
   await closeChat(page);
-  await page.goto('/#/proposals');
+  await page.goto('/#/proposals?scope=all');
   const wide = page.getByRole('main').getByTestId('approval-card');
   await expect(wide).toHaveCount(1);
   await expect(wide).toBeVisible();

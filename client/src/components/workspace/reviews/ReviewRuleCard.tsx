@@ -130,7 +130,7 @@ export function ReviewRuleCard({ rule, topics, archivedTopics, archivedLoaded, l
                 <span className="text-xs text-muted-foreground">{stamp(latest.createdAt, locale)}</span>
                 {latest.counts && <span className="text-xs">{t('reviews.countsSummary', { added: latest.counts.added, completed: latest.counts.completed, overdue: latest.counts.overdue })}</span>}
                 <Button type="button" variant="link" size="sm" className="h-auto px-0" onClick={() => onView(latest)}>{t('reviews.viewReport')}</Button>
-                {latest.pendingProposalCount > 0 && <a className="text-xs underline underline-offset-4" href="#/proposals">{t('reviews.goConfirm', { count: latest.pendingProposalCount })}</a>}
+                {latest.pendingProposalCount > 0 && <a className="text-xs underline underline-offset-4" href="#/proposals?scope=all">{t('reviews.goConfirm', { count: latest.pendingProposalCount })}</a>}
               </>
             ) : <span className="text-muted-foreground">{t('reviews.neverRun')}</span>}
           </dd>

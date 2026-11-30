@@ -178,7 +178,24 @@
       "learningHint": "Memory and skill proposals",
       "assistant": "AI assistant",
       "assistantHint": "Changes the assistant proposes"
+    },
+    "memoryPending": "No long-term memory changes are waiting for you. Memory proposals show up here when they come from:",
+    "memorySources": {
+      "assistantHint": "Memories the assistant offers to save, revise, or archive",
+      "autoMemoryHint": "Memory candidates extracted from recent work",
+      "organizationHint": "Memory changes from knowledge organization and scheduled reviews",
+      "learningHint": "Memory proposals from dispatch learning",
+      "connectionHint": "Memory changes from AI connections"
     }
+  },
+  "scope": {
+    "memoryHint": "Long-term memory changes waiting for review: new, revised, archived, and crystallized memories.",
+    "allHint": "All proposals, including tasks, skills, and mixed changes. Each one is still confirmed or rejected as a whole.",
+    "singleHint": "One proposal opened from its source. Confirm or reject it here as a whole.",
+    "otherPending_one": "{{count}} more task, skill, or mixed proposal is not listed here. You can still review it from its chat card or source.",
+    "otherPending_other": "{{count}} more task, skill, or mixed proposals are not listed here. You can still review them from their chat cards or sources.",
+    "openAll": "View all proposals",
+    "backToMemory": "Back to memory review"
   },
   "fields": {
     "title": "Title",

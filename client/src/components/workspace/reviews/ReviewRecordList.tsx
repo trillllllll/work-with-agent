@@ -107,7 +107,7 @@ export function ReviewRecordList({ rules, batches, ruleId, selectedId, runningRu
                 )}
               </Button>
               {batch.pendingProposalCount > 0 && (
-                <a className="inline-block px-4 pb-3 text-xs underline underline-offset-4" href="#/proposals">{t('reviews.goConfirm', { count: batch.pendingProposalCount })}</a>
+                <a className="inline-block px-4 pb-3 text-xs underline underline-offset-4" href="#/proposals?scope=all">{t('reviews.goConfirm', { count: batch.pendingProposalCount })}</a>
               )}
             </div>
           );

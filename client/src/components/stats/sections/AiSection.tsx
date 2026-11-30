@@ -43,7 +43,7 @@ export function AiSection({ data, range, nav, onRetry }: { data: StatsAiSection 
         <Panel className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-medium">{t('ai.adoption')}</h3>
-            <Button variant="link" size="bare" type="button" className="text-sm text-muted-foreground underline-offset-4 hover:underline" onClick={() => nav.go('#/proposals')}>{t('ai.proposalsLink')}</Button>
+            <Button variant="link" size="bare" type="button" className="text-sm text-muted-foreground underline-offset-4 hover:underline" onClick={() => nav.go('#/proposals?scope=all')}>{t('ai.proposalsLink')}</Button>
           </div>
           {total === 0 ? <p className="text-sm text-muted-foreground">{t('section.noData')}</p> : (
             <div className="flex items-center gap-4">

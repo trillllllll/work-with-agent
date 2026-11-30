@@ -14,13 +14,15 @@ export function ProposalFilters({ types, sources, value, onChange }: { types: Fi
   const { t } = useTranslation('proposals');
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2" role="group" aria-label={t('filter.type')}>
-        {types.map((item) => (
-          <Button key={item.id} type="button" size="sm" variant={value.type === item.id ? 'default' : 'outline'} aria-pressed={value.type === item.id} onClick={() => onChange({ ...value, type: item.id as FilterValue['type'] })}>
-            {choiceLabel(item)}
-          </Button>
-        ))}
-      </div>
+      {types.length ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t('filter.type')}>
+          {types.map((item) => (
+            <Button key={item.id} type="button" size="sm" variant={value.type === item.id ? 'default' : 'outline'} aria-pressed={value.type === item.id} onClick={() => onChange({ ...value, type: item.id as FilterValue['type'] })}>
+              {choiceLabel(item)}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       <div className="hidden flex-wrap gap-2 sm:flex" role="group" aria-label={t('filter.source')}>
         {sources.map((item) => (
           <Button key={item.id} type="button" size="sm" variant={value.source === item.id ? 'default' : 'outline'} aria-pressed={value.source === item.id} onClick={() => onChange({ ...value, source: item.id })}>
