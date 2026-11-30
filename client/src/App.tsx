@@ -25,6 +25,7 @@ import { NavigationDrawerMotion } from './lib/navigation-drawer-motion.js';
 import { TaskSheetMotion, type TaskSheetSnap } from './lib/task-sheet-motion.js';
 import { useLocalDate, useTasks, useTodoActions } from './hooks/useTodo.js';
 import { useWorkspaceEvents } from './hooks/useWorkspaceEvents.js';
+import { consumePendingPushOpen, openOrchestrationFromPush, PUSH_OPEN_MESSAGE } from './lib/push-open.js';
 import { navigationItems } from './lib/navigation-items.js';
 import { lastHarnessSession, type HarnessSessionTarget } from './lib/harness-navigation.js';
 import { ConnectionsPage } from './components/workspace/ConnectionsPage.js';
@@ -636,6 +637,22 @@ function ScopedApp({scope}:{scope:string|undefined}) {
     window.addEventListener('dovun-open-task', handler);
     return () => window.removeEventListener('dovun-open-task', handler);
   }, []);
+  // 推送点击：冷开窗口读地址里的编排号，已开窗口读 Service Worker 留下的目标。
+  // 只由服务端生成的同源路径可进入，解析后仍走正常登录与任务权限。
+  useEffect(() => {
+    let alive = true;
+    const consume = () => {
+      const raw = consumePendingPushOpen();
+      if (!raw) return;
+      void openOrchestrationFromPush(raw).then((opened) => {
+        if (!opened && alive) navigate('runs');
+      }).catch(() => { if (alive) navigate('runs'); });
+    };
+    const onPush = () => consume();
+    window.addEventListener(PUSH_OPEN_MESSAGE, onPush);
+    consume();
+    return () => { alive = false; window.removeEventListener(PUSH_OPEN_MESSAGE, onPush); };
+  }, [navigate]);
   // 手机任务详情是底部抽屉：先露出 3/4，背后的列表与滚动位置不动；抽屉跟手拉到全屏或收回。
   const mobileSheet = !isDesktop && taskRail;
   const [sheetMotion] = useState(() => new TaskSheetMotion());

@@ -86,3 +86,24 @@ export async function sendTestPush(title: string, body: string) {
   if (!result.sent && !(await prisma.pushSubscription.count())) return { sent: 0, removed: result.removed, noSubscriptions: true };
   return { ...result, noSubscriptions: false };
 }
+
+/**
+ * A round just entered awaiting_acceptance. The lock-screen copy is intentionally generic:
+ * no task title, repository path, branch, model output or error text. The URL only carries
+ * the orchestration id inside the authenticated app so a tap can open that exact round.
+ * Best-effort: callers must not treat a failed send as a failed state transition.
+ */
+export async function sendOrchestrationAcceptancePush(orchestrationId: string) {
+  if (!orchestrationId) return { sent: 0, removed: 0 };
+  try {
+    return await sendPushToAll({
+      title: 'Dovun · 编排待验收',
+      body: '有一轮编排已完成，等待验收。',
+      url: `/#/runs?orchestration=${encodeURIComponent(orchestrationId)}`,
+      tag: `dovun-orchestration-awaiting-${orchestrationId}`,
+    });
+  } catch (error) {
+    console.warn('编排验收推送失败：', (error as Error).message);
+    return { sent: 0, removed: 0 };
+  }
+}

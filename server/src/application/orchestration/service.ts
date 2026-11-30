@@ -22,6 +22,7 @@ import { applyWorktreeJob } from './worktrees.js';
 import { aiHistory, orchestrationFeed } from './history.js';
 import { loadPriorRounds, priorRoundDigest, type DigestRound } from './digest.js';
 import { LEARNING_PAUSE_REASONS, recordLearningSignal } from './learning.js';
+import { sendOrchestrationAcceptancePush } from '../push-subscriptions.js';
 
 type Db = Prisma.TransactionClient;
 type Grant = { provider: 'codex' | 'claude'; maxParallel: number; allowShell: boolean; remote?: string };
@@ -31,6 +32,8 @@ type Snapshot = { main: { id: string; title: string; description: string }; subt
 const OPEN = ['draft', 'running', 'paused', 'awaiting_acceptance'];
 const MAX_CONTINUE = 2;
 const MAX_RATE_RETRIES = 3;
+/** Thrown inside the final transaction when a user cancelled or paused while review was running. */
+class FinalTransitionLost extends Error {}
 const tasks = new TaskService();
 const decode = <T>(value: string) => JSON.parse(value) as T;
 
@@ -767,13 +770,33 @@ async function runFinal(row: Orchestration, final: OrchestrationStep, steps: Orc
     await pauseOrchestration(row.id, 'final_unsatisfied', verdict!.comment);
     return;
   }
-  if (!await stepUpdate(final, { status: 'succeeded' })) return;
-  const current = await prisma.orchestration.findUniqueOrThrow({ where: { id: row.id } });
-  await prisma.$transaction(async (tx) => {
-    await setStatus(tx, current, 'awaiting_acceptance', { finalComment: verdict?.comment ?? '所有子任务已合入并通过核对（未配置主控模型，按规则判定）' });
+  const finalComment = verdict?.comment ?? '所有子任务已合入并通过核对（未配置主控模型，按规则判定）';
+  // reviewFinal can wait for a model. A user may cancel or pause during that wait. The step and
+  // the round status must move together, and only if this round is still running and its final
+  // step is still pending. Otherwise the old review must not overwrite that newer state.
+  const transitioned = await prisma.$transaction(async (tx) => {
+    const finalized = await tx.orchestrationStep.updateMany({
+      where: { id: final.id, status: 'pending' },
+      data: { status: 'succeeded', updatedAt: now() },
+    });
+    if (!finalized.count) return false;
+    const moved = await tx.orchestration.updateMany({
+      where: { id: row.id, status: 'running' },
+      data: { status: 'awaiting_acceptance', finalComment, revision: { increment: 1 }, updatedAt: now() },
+    });
+    // A cancel or pause won while review was waiting. Roll back the step change with the status.
+    if (!moved.count) throw new FinalTransitionLost();
     await appendOrchestrationEvent(tx, row.id, 'awaiting_acceptance', 'server', null, {});
+    return true;
+  }).catch((error) => {
+    if (error instanceof FinalTransitionLost) return false;
+    throw error;
   });
+  if (!transitioned) return;
   publishOrchestration({ orchestrationId: row.id, taskId: row.taskId, status: 'awaiting_acceptance' });
+  // Only a committed transition reaches this point, so SSE and push happen at most once per round.
+  // Fire-and-forget so a slow or rejected push endpoint cannot delay or change the orchestration.
+  void sendOrchestrationAcceptancePush(row.id).catch((error) => console.warn('编排验收推送失败：', (error as Error).message));
 }
 
 /** Called after a node reports; processing itself is idempotent and also driven by the periodic tick. */
