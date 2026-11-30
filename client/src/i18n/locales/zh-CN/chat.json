@@ -699,6 +699,7 @@
     "openNote": "看笔记",
     "askAssistant": "问助手",
     "askNode": "讲讲「{{title}}」",
+    "clearSelection": "取消选择",
     "shortcutHint": "点图里的知识点看详情。按 M 随时打开或收起主图。"
   },
   "figure": {

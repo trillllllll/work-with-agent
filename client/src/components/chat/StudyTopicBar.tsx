@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronDown, Ellipsis, Map as MapIcon, Plus } from 'lucide-react';
+import { Check, ChevronDown, Ellipsis, Map as MapIcon, Plus, X } from 'lucide-react';
 import { api } from '@/lib/api.js';
 import { askAssistant, contextLabel } from '@/lib/assistant-context.js';
 import { learningHash } from '@/lib/learning-navigation.js';
@@ -10,9 +10,9 @@ import { Button } from '@/components/ui/button.js';
 import { ActionMenu, ActionMenuItem } from '@/components/ui/action-menu.js';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
-import { LearningFigure } from '@/components/learning/LearningFigure.js';
+import { LearningFigureViewer } from '@/components/learning/LearningFigureViewer.js';
 import { MasteryBadge } from '@/components/learning/MasteryDisplay.js';
-import { flattenTree, type LearningMapAggregate, type LearningMapSummary } from '@/components/learning/learning-model.js';
+import { flattenTree, type LearningMapAggregate, type LearningMapSummary, type LearningNode } from '@/components/learning/learning-model.js';
 import { isFigureShortcut } from './study-shortcuts.js';
 import { LEARNING_FIGURE_EVENT, navigateLearning } from './learning-events.js';
 import { PanelHeader } from '@/components/ui/panel-header.js';
@@ -28,6 +28,7 @@ export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, o
   const [menu, setMenu] = useState(false);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState('');
+  const [fullscreen, setFullscreen] = useState(false);
   const figureButton = useRef<HTMLButtonElement>(null);
   const maps = useQuery({ queryKey: ['learning-maps', scope], queryFn: () => api<{ maps: LearningMapSummary[] }>('/api/v1/learning/maps') });
   const current = maps.data?.maps.find(map => map.id === topicId);
@@ -36,10 +37,12 @@ export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, o
   const figure = aggregate.data?.figure;
   const node = nodes.find(item => item.id === picked && item.kind === 'item');
   useEffect(() => {
-    const key = (event: KeyboardEvent) => { if (!current || !isFigureShortcut(event)) return; event.preventDefault(); setPicked(''); setOpen(value => !value); };
+    // M is ignored while the full view is open so it cannot close the sheet underneath.
+    const key = (event: KeyboardEvent) => { if (!current || fullscreen || !isFigureShortcut(event)) return; event.preventDefault(); setPicked(''); setOpen(value => !value); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [current]);
+  }, [current, fullscreen]);
+  useEffect(() => { if (!open) setFullscreen(false); }, [open]);
   useEffect(() => { setOpen(false); setPicked(''); }, [topicId]);
   useEffect(() => {
     const show = (event: Event) => {
@@ -57,6 +60,16 @@ export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, o
     askAssistant({ kind: 'draft', title: contextLabel(current.title), text: `${current.title}\n${current.goal}`, learningMapId: current.id, learningRevision: current.revision, unsaved: false }, { prompt: t(key) });
   };
   const missing = (figure?.missingNodeIds.length ?? 0) + (figure?.removedNodeIds.length ?? 0);
+  // Same card inline and docked in the full view; both actions leave the figure as before.
+  const detail = (item: LearningNode, inFullscreen: boolean) => <div className={inFullscreen ? 'space-y-2 rounded-lg p-3 text-sm' : 'mt-2 space-y-2 rounded-lg bg-muted/60 p-3 text-sm'} data-testid="figure-node-detail">
+    <div className="flex items-center gap-2"><strong className="min-w-0 flex-1 truncate">{item.title}</strong><MasteryBadge status={item.status} />
+      {inFullscreen && <Button variant="ghost" size="icon-sm" className="-my-1 pointer-coarse:size-11" aria-label={t('studyTopic.clearSelection')} title={t('studyTopic.clearSelection')} onClick={() => setPicked('')}><X /></Button>}</div>
+    <p className="line-clamp-2 text-xs text-muted-foreground">{item.detail.replace(/[#*`>_-]/g, '').trim().slice(0, 160) || t('studyTopic.noNote')}</p>
+    <div className="flex flex-wrap gap-2">
+      <Button size="sm" variant="outline" onClick={() => { setOpen(false); onOpenNode(learningHash({ mapId: topicId, nodeId: item.id })); }}>{t('studyTopic.openNote')}</Button>
+      <Button size="sm" variant="outline" onClick={() => { setOpen(false); onAsk(t('studyTopic.askNode', { title: item.title })); }}>{t('studyTopic.askAssistant')}</Button>
+    </div>
+  </div>;
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverAnchor asChild><div className="assistant-study-tools" role="group" aria-label={t('studyTopic.tools')} data-testid="study-topic-bar" data-chat-tools-region="study">
       <ActionMenu open={menu} onOpenChange={setMenu} trigger={<Button variant="ghost" size="sm" className="min-h-11 min-w-0 gap-1 px-2 font-medium" disabled={disabled} aria-label={t('studyTopic.switch')} title={t('studyTopic.switch')}>
@@ -89,15 +102,9 @@ export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, o
         : !figure ? <div className="space-y-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground"><p>{t('studyTopic.noFigure')}</p><Button size="sm" variant="outline" onClick={() => askFigure('figure.askDraw')}>{t('studyTopic.drawFigure')}</Button></div>
           : <>
             {figure.stale && <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-warning-bg/70 px-3 py-2 text-xs" role="status" data-testid="figure-stale"><span className="flex-1">{t('studyTopic.stale', { count: missing })}</span><Button size="xs" variant="outline" onClick={() => askFigure('figure.askUpdate')}>{t('studyTopic.updateFigure')}</Button></div>}
-            <LearningFigure svg={figure.svg} nodes={nodes} currentId={focusNodeId} selectedId={picked} onPick={setPicked} label={t('studyTopic.figureOf', { title: current?.title ?? '' })} />
-            {node ? <div className="mt-2 space-y-2 rounded-lg bg-muted/60 p-3 text-sm" data-testid="figure-node-detail">
-              <div className="flex items-center gap-2"><strong className="min-w-0 flex-1 truncate">{node.title}</strong><MasteryBadge status={node.status} /></div>
-              <p className="line-clamp-2 text-xs text-muted-foreground">{node.detail.replace(/[#*`>_-]/g, '').trim().slice(0, 160) || t('studyTopic.noNote')}</p>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={() => { setOpen(false); onOpenNode(learningHash({ mapId: topicId, nodeId: node.id })); }}>{t('studyTopic.openNote')}</Button>
-                <Button size="sm" variant="outline" onClick={() => { setOpen(false); onAsk(t('studyTopic.askNode', { title: node.title })); }}>{t('studyTopic.askAssistant')}</Button>
-              </div>
-            </div> : <p className="mt-2 text-[11px] text-muted-foreground">{t('studyTopic.shortcutHint')}</p>}
+            <LearningFigureViewer svg={figure.svg} nodes={nodes} currentId={focusNodeId} selectedId={picked} onPick={setPicked} label={t('studyTopic.figureOf', { title: current?.title ?? '' })}
+              onFullscreenChange={setFullscreen} fullscreenDetail={node && detail(node, true)} />
+            {node ? detail(node, false) : <p className="mt-2 text-[11px] text-muted-foreground">{t('studyTopic.shortcutHint')}</p>}
           </>}
     </PopoverContent>
   </Popover>;

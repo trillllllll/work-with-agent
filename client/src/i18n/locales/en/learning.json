@@ -341,6 +341,19 @@
     "update": "Ask assistant to update",
     "stale": "The topic structure has changed. Update the figure.",
     "drawPrompt": "Draw a learning figure for this topic showing the relationships between knowledge points.",
-    "updatePrompt": "Update the learning figure to match the current topic structure."
+    "updatePrompt": "Update the learning figure to match the current topic structure.",
+    "viewControls": "Figure view",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "moreView": "More view options",
+    "fit": "Fit to window",
+    "fullscreen": "Full view",
+    "exitFullscreen": "Exit full view",
+    "whole": "whole figure visible",
+    "partial": "partial view",
+    "fitted": "Fitted to window, whole figure visible, {{percent}}%",
+    "zoomed": "Zoom {{percent}}%",
+    "canvas": "{{title}}, {{state}}, {{percent}}%",
+    "canvasHelp": "Drag or use the arrow keys to pan. Pinch or Ctrl + scroll to zoom. Plus and minus keys zoom, 0 fits to window."
   }
 }

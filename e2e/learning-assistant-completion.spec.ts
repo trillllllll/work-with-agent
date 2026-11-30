@@ -183,6 +183,104 @@ test('a delayed topic selection cannot override a newer choice or an identity sw
   const work = await send(page, '继续工作'); expect(work.identityId).toBe('work'); expect(work.learningMapId).toBeUndefined();
 });
 
+async function seedWide(request: APIRequestContext) {
+  const title = `宽主图 ${randomUUID().slice(0, 8)}`;
+  const node = (ref: string, name: string) => ({ kind: 'learning.node.create', clientRef: ref, input: { mapId: { $ref: 'map' }, parentId: null, kind: 'item', title: name, detail: `${name}的合成笔记。`, status: 'learning', sortOrder: 0 } });
+  const shape = (id: string, x: number, name: string) => `<g data-node-id="${id}"><rect x="${x}" y="170" width="200" height="60"/><text x="${x + 20}" y="205">${name}</text></g>`;
+  const created = await write(request, '/api/v1/commands', { requestId: randomUUID(), commands: [
+    { kind: 'learning.map.create', clientRef: 'map', input: { title, goal: '验证主图缩放' } },
+    node('near', '近端知识点'), node('far', '远端知识点'),
+    { kind: 'learning.figure.save', input: { mapId: { $ref: 'map' }, nodeRefs: { near: { $ref: 'near' }, far: { $ref: 'far' } },
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 410">${shape('near', 40, '近端知识点')}${shape('far', 1040, '远端知识点')}</svg>` } },
+  ] });
+  return { mapId: created.results[0].id as string, farId: created.results[2].id as string, title };
+}
+
+test('the figure zooms, fits, opens a full view and restores the sheet view and selection', async ({ page, request, isMobile }) => {
+  const topic = await seedWide(request); const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await openStudy(page); await selectTopic(page, topic.title);
+  await page.getByTestId('study-topic-bar').getByRole('button', { name: /主图/ }).click();
+  const sheet = page.getByTestId('study-figure-sheet');
+  const inline = sheet.getByTestId('learning-figure-viewport');
+  const controls = sheet.getByRole('group', { name: '主图视图', exact: true });
+  await expect(controls.getByRole('button')).toHaveCount(3);
+  const zoomOut = controls.getByRole('button', { name: '缩小', exact: true }), zoomIn = controls.getByRole('button', { name: '放大', exact: true });
+  const more = controls.getByRole('button', { name: '更多视图操作', exact: true });
+  const zoom = async (viewport = inline) => Number(await viewport.getAttribute('data-zoom'));
+  const contained = (viewport = inline) => viewport.evaluate(element => {
+    const box = element.getBoundingClientRect(), svg = element.querySelector('svg')!.getBoundingClientRect();
+    return svg.left >= box.left - 1 && svg.right <= box.right + 1 && svg.top >= box.top - 1 && svg.bottom <= box.bottom + 1;
+  });
+
+  // Opening view: whole figure on a desktop sheet, a readable 45% on a phone (no unreadable thumbnail).
+  if (isMobile) {
+    await expect(inline).toHaveAttribute('data-zoom', '45');
+    await expect(inline).not.toHaveAttribute('data-fitted', /.*/);
+    expect(await inline.evaluate(element => getComputedStyle(element).touchAction)).toBe('pan-y');
+    for (const button of [zoomOut, zoomIn, more]) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+  } else {
+    await expect(inline).toHaveAttribute('data-fitted', '');
+    await expect(zoomOut).toHaveAttribute('aria-disabled', 'true');
+    expect(await contained()).toBe(true);
+  }
+  const controlsBox = (await controls.boundingBox())!, sheetBox = (await sheet.boundingBox())!;
+  expect(controlsBox.x + controlsBox.width).toBeLessThanOrEqual(sheetBox.x + sheetBox.width + 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+
+  // Zoom in / out by buttons and fit to window from the more menu.
+  const before = await zoom();
+  await zoomIn.click(); await expect.poll(() => zoom()).toBeGreaterThan(before);
+  await expect(zoomOut).toHaveAttribute('aria-disabled', 'false');
+  await zoomOut.click(); await expect.poll(() => zoom()).toBeLessThan(before + 1);
+  await more.click();
+  await page.getByRole('menuitemcheckbox', { name: '适应窗口', exact: true }).click();
+  await expect(inline).toHaveAttribute('data-fitted', '');
+  expect(await contained()).toBe(true);
+  await expect(more).toBeFocused();
+
+  // Keyboard: + zooms, 0 fits, Enter on a node selects it; the sheet keeps the detail card.
+  await inline.focus(); await page.keyboard.press('+');
+  await expect(inline).not.toHaveAttribute('data-fitted', /.*/);
+  await page.keyboard.press('0'); await expect(inline).toHaveAttribute('data-fitted', '');
+  await sheet.locator('[data-node-id]', { hasText: '远端知识点' }).focus(); await page.keyboard.press('Enter');
+  await expect(sheet.getByTestId('figure-node-detail')).toContainText('远端知识点');
+
+  // Remember a zoomed view, open the full view, change it there, and come back.
+  await zoomIn.click();
+  const saved = { zoom: await inline.getAttribute('data-zoom'), transform: await inline.locator('.learning-figure-layer').evaluate(element => (element as HTMLElement).style.transform) };
+  await more.click();
+  await page.getByRole('menuitem', { name: '全图展示', exact: true }).click();
+  const full = page.getByTestId('learning-figure-fullscreen');
+  await expect(full).toBeVisible();
+  const fullViewport = full.getByTestId('learning-figure-viewport');
+  await expect(fullViewport).toHaveAttribute('data-fitted', '');
+  await expect(fullViewport).toBeFocused();
+  expect(await contained(fullViewport)).toBe(true);
+  const fullBox = (await full.boundingBox())!, viewport = page.viewportSize()!;
+  expect(fullBox.width).toBeGreaterThanOrEqual(viewport.width - 1); expect(fullBox.height).toBeGreaterThanOrEqual(viewport.height - 1);
+  await expect(full.getByTestId('figure-node-detail')).toContainText('远端知识点');
+  await expect(full.locator('[data-node-id][aria-label^="远端知识点"] [data-figure-selected]')).toHaveCount(1);
+  await full.getByRole('button', { name: '放大', exact: true }).click();
+  await expect(fullViewport).not.toHaveAttribute('data-fitted', /.*/);
+  await page.keyboard.press('m');  // M must not close the sheet underneath the full view
+  await page.keyboard.press('Escape');
+  await expect(full).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await expect(inline).toHaveAttribute('data-zoom', saved.zoom!);
+  expect(await inline.locator('.learning-figure-layer').evaluate(element => (element as HTMLElement).style.transform)).toBe(saved.transform);
+  await expect(sheet.getByTestId('figure-node-detail')).toContainText('远端知识点');
+  await expect(more).toBeFocused();
+
+  // Learning actions still work from the full view: 看笔记 leaves both layers and opens the note.
+  await more.click();
+  await page.getByRole('menuitem', { name: '全图展示', exact: true }).click();
+  await full.getByTestId('figure-node-detail').getByRole('button', { name: '看笔记', exact: true }).click();
+  await expect(full).toHaveCount(0); await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`map=${topic.mapId}.*node=${topic.farId}`));
+  expect(errors).toEqual([]);
+});
+
 test('valid path and directly tagged shapes use saved mastery colours in both themes', async ({ page, request }) => {
   const shapes = ['<g data-node-id="closure"><path d="M20 20h200v60H20z" fill="red"/></g>', '<rect data-node-id="closure" x="20" y="20" width="200" height="60" fill="red"/>'];
   await openStudy(page);

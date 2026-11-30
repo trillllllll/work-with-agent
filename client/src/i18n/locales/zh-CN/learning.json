@@ -341,6 +341,19 @@
     "update": "让助手更新主图",
     "stale": "主题结构已变化，主图需要更新。",
     "drawPrompt": "给这个主题画一张学习主图，体现知识点之间的关系。",
-    "updatePrompt": "请按现有主题结构更新学习主图。"
+    "updatePrompt": "请按现有主题结构更新学习主图。",
+    "viewControls": "主图视图",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "moreView": "更多视图操作",
+    "fit": "适应窗口",
+    "fullscreen": "全图展示",
+    "exitFullscreen": "退出全图",
+    "whole": "整张图可见",
+    "partial": "部分视图",
+    "fitted": "已适应窗口，整张图可见，{{percent}}%",
+    "zoomed": "缩放 {{percent}}%",
+    "canvas": "{{title}}，{{state}}，{{percent}}%",
+    "canvasHelp": "拖动或方向键平移，双指或 Ctrl 加滚轮缩放，加号和减号键缩放，0 键适应窗口。"
   }
 }
