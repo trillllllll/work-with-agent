@@ -6,10 +6,10 @@ import { app } from '../app.js';
 import { prisma } from '../infrastructure/prisma.js';
 import { AgentService } from '../agent.js';
 import { ContextService } from '../application/conversation.js';
-import { archiveCompletedTurns } from '../application/auto-memory-chat.js';
+import { readTurnSource } from '../application/conversation-evidence.js';
 
 describe('rich reply downstream consumers', () => {
-  it('keeps one readable projection for model replay, saved conversations, auto-memory archives and compaction', async () => {
+  it('keeps one readable projection for model replay, saved conversations, auto-memory turn sources and compaction', async () => {
     // This consumer scans all completed turns; isolate it from unrelated suites' archived/deleted topics.
     await prisma.autoMemoryTurn.deleteMany();
     const conversation = await prisma.conversation.create({ data: {} });
@@ -42,13 +42,15 @@ describe('rich reply downstream consumers', () => {
     expect(saved.status, saved.text).toBe(200); expect(saved.body.data.status).toBe('applied');
     const material = await prisma.material.findUniqueOrThrow({ where: { id: saved.body.data.results[0].id } });
     assertProjection((await prisma.materialVersion.findUniqueOrThrow({ where: { materialId_revision: { materialId: material.id, revision: material.revision } } })).content);
-    await archiveCompletedTurns();
     const user = await prisma.message.findFirstOrThrow({ where: { conversationId: conversation.id, role: 'user', content: '请展示流程和模拟图表' } });
     const turn = await prisma.autoMemoryTurn.findUniqueOrThrow({ where: { id: user.id } });
-    expect(turn.status).toBe('completed');
-    const excerptIds = JSON.parse(turn.materialIds) as string[]; expect(excerptIds.length).toBeGreaterThan(0);
-    const excerpts = await prisma.materialVersion.findMany({ where: { materialId: { in: excerptIds }, revision: 1 }, orderBy: { materialId: 'asc' } });
-    assertProjection(excerpts.map((item) => item.content).join('\n'));
+    expect(turn.status).toBe('direct_completed');
+    // Auto-memory reads the turn itself; no background excerpt material is written.
+    expect(turn.materialIds).toBe('[]');
+    expect(await prisma.material.count({ where: { id: { startsWith: `auto-chat:${user.id}:` } } })).toBe(0);
+    const source = await readTurnSource(prisma, turn.id);
+    expect(source?.refs.map((ref) => ref.id)).toContain(reply.id);
+    assertProjection(source!.text);
     await prisma.message.createMany({ data: Array.from({ length: 18 }, (_, index) => ({ conversationId: conversation.id, role: index % 2 ? 'assistant' : 'user', content: `后续${index} ${'长文'.repeat(700)}`, createdAt: new Date(baseTime + 10000 + index).toISOString() })) });
     let summaryInput = '';
     const compacting = new ContextService({ complete: async (messages) => { summaryInput = String(messages[1].content); return { text: '已总结图文上下文' }; } });

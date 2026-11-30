@@ -93,7 +93,7 @@ async function orderTaskParentMoves(commands: Command[], db: Db): Promise<Comman
   return commands.map((command, index) => slots.has(index) ? ordered[cursor++]! : command);
 }
 
-export async function compileChangeOperations(operations: ChangeOperation[], context: { conversationId: string; topicId: string | null }, db: Db = prisma) {
+export async function compileChangeOperations(operations: ChangeOperation[], context: { conversationId: string; sourceUserMessageId?: string; topicId: string | null }, db: Db = prisma) {
   if (operations.some((operation) => operation.family === 'skill')) {
     if (operations.length !== 1 || operations[0]?.family !== 'skill') throw new DomainError('INVALID_BATCH', '技能修改必须单独提交，一份方案只能包含一条', 400);
     const command = operations[0].command;
@@ -106,7 +106,6 @@ export async function compileChangeOperations(operations: ChangeOperation[], con
   }
   const workspace = mergeWorkspace(operations).map((command) => validateWorkspace(command));
   const commands: Command[] = workspace.map((command) => ({ kind: command.kind, ...(command.targetId ? { targetId: command.targetId } : {}), ...(command.expectedRevision ? { expectedRevision: command.expectedRevision } : {}), ...(command.clientRef ? { clientRef: command.clientRef } : {}), input: command.input }));
-  let excerpt = 0;
   for (const operation of operations) {
     if (operation.family === 'library') {
       const invalid = validateLibraryArguments(operation.args);
@@ -118,9 +117,8 @@ export async function compileChangeOperations(operations: ChangeOperation[], con
     if (operation.family === 'memory') {
       const invalid = validateMemoryArguments(operation.args);
       if (invalid) throw new DomainError('INVALID_TOOL_ARGUMENTS', invalid, 400);
-      excerpt += 1;
       const topicId = targetTopicId(operation.args.target, context.topicId);
-      const compiled = await commandsFor(operation.args.action as 'add' | 'replace' | 'remove', operation.args, topicId, { conversationId: context.conversationId }, `chat-source-${excerpt}`, db);
+      const compiled = await commandsFor(operation.args.action as 'add' | 'replace' | 'remove', operation.args, topicId, context, db);
       commands.push(...compiled);
     }
     if (operation.family === 'learning') {
@@ -188,7 +186,7 @@ export async function prepareChanges(input: {
   catch (error) { fail(error); }
   if (codePoints(parsed!.summary) < 1 || codePoints(parsed!.summary) > 200) throw new DomainError('INVALID_TOOL_ARGUMENTS', 'summary 需要 1～200 个字符', 400);
   let compiled;
-  try { compiled = await compileChangeOperations(parsed!.operations, { conversationId: input.conversationId, topicId: input.topicId }); }
+  try { compiled = await compileChangeOperations(parsed!.operations, input); }
   catch (error) { fail(error); }
   const requestId = `builtin-proposal:${input.runId}:${input.assistantMessageId}:${input.toolCallId}`;
   const requestHash = createHash('sha256').update(canonical(parsed)).digest('hex');
@@ -201,7 +199,7 @@ export async function prepareChanges(input: {
     }
     const auditRecords: import('@prisma/client').ChangeRecord[] = [];
     const inspections = await inspectCommands(tx, ownerActor, compiled!.commands, compiled!.batch, auditRecords, internalActor);
-    const reviewWithoutHash = buildReview({ intent: parsed!.summary, requestedOperationCount: parsed!.operations.length, commandCount: compiled!.commands.length, explicitIds: compiled!.explicitIds, records: auditRecords });
+    const reviewWithoutHash = buildReview({ intent: parsed!.summary, requestedOperationCount: parsed!.operations.length, commandCount: compiled!.commands.length, explicitIds: compiled!.explicitIds, records: auditRecords, inspections });
     if (!reviewWithoutHash.entities.length) return { approvalId: null as string | null, proposalId: null as string | null, code: 'NO_CHANGES' as const };
     const preconditions = { revisionMode: compiled!.batch?.revisionMode ?? null, baseTaskRevisions: compiled!.batch?.baseTaskRevisions ?? {}, inspections: inspections.map((item) => item.preconditions), actor: ownerActor, initiator: internalActor, audit: { conversationId: input.conversationId } };
     const previewHash = previewHashOf(compiled!.commands, preconditions, reviewWithoutHash);

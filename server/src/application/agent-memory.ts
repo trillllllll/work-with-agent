@@ -5,6 +5,7 @@ import { memorySuggestionHooks } from './auto-memory-suggestions.js';
 import { CommandService, type Command } from './commands.js';
 import { knowledgeSource, readEvidence, readLabels, type EvidenceRef } from './knowledge.js';
 import { internalActor } from './security.js';
+import { MESSAGE_EVIDENCE_REVISION, readMessageEvidence, type MessageRef } from './conversation-evidence.js';
 import type { Db } from './workspace-store.js';
 
 const INBOX_WITH_TOPIC = 1400;
@@ -17,8 +18,6 @@ const SEARCH_CLIP = 240;
 const READ_CAP = 12_000;
 const SNIPPET_CLIP = 500;
 const SNIPPET_TOTAL = 4000;
-const MESSAGE_CLIP = 2000;
-const THREAD_CAP = 8000;
 const MEMORY_KINDS = ['fact', 'decision', 'constraint', 'learning', 'question'] as const;
 
 type MemoryKind = (typeof MEMORY_KINDS)[number];
@@ -26,7 +25,7 @@ type MemoryAction = 'add' | 'replace' | 'remove' | 'read' | 'search';
 type EvidenceInput = { type: 'material' | 'memory' | 'task'; id: string };
 type MemoryEntry = { id: string; revision: number; kind: string; title: string; content: string };
 type PackedMemory = { included: string[]; overflow: MemoryEntry[]; used: number; limit: number };
-export type AgentMemoryContext = { conversationId?: string; approvalId?: string; topicId?: string | null; identityId?: string };
+export type AgentMemoryContext = { conversationId?: string; sourceUserMessageId?: string; approvalId?: string; topicId?: string | null; identityId?: string };
 type ToolPayload = { success: boolean; data?: unknown; error?: string; code?: string };
 
 const failure = (code: string, message: string, status = 400) => new DomainError(code, message, status);
@@ -169,6 +168,7 @@ async function resolveEvidence(refs: EvidenceInput[], topicId: string | null, me
   const resolve = async (tx: Db) => {
     const resolved: EvidenceRef[] = [];
     for (const ref of refs) {
+      if (ref.type === 'memory') await requireMemory(ref.id, topicId, undefined, tx);
       const source = await knowledgeSource(tx, internalActor, ref);
       if (source.topicId !== topicId) throw failure('SOURCE_SCOPE_MISMATCH', '证据必须属于同一范围', 403);
       if (source.unavailable) throw failure('SOURCE_UNAVAILABLE', '来源已不可用', 409);
@@ -180,47 +180,33 @@ async function resolveEvidence(refs: EvidenceInput[], topicId: string | null, me
 }
 
 async function assertUnique(topicId: string | null, title: string, content: string, exceptId?: string, db: Db = prisma) {
-  const rows = await db.memory.findMany({ where: { topicId, status: 'active' }, select: { id: true, title: true, content: true } });
+  const rows = await db.memory.findMany({ where: { topicId, identityId: 'work', status: 'active' }, select: { id: true, title: true, content: true } });
   const duplicate = rows.find((row) => row.id !== exceptId && row.title.trim() === title && row.content.trim() === content);
   if (duplicate) throw failure('DUPLICATE_MEMORY', '完全相同的记忆已经存在', 409);
 }
 
-async function sourceMessages(conversationId: string | undefined, messageIds: string[] | undefined, db: Db = prisma) {
-  if (!conversationId) throw failure('INVALID_MESSAGES', '没有可引用的对话', 400);
-  const rows = await db.message.findMany({
-    where: { conversationId },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true, role: true, content: true },
-  });
-  if (messageIds?.length) {
-    const wanted = new Set(messageIds);
-    const selected = rows.filter((row) => wanted.has(row.id));
-    if (selected.length !== wanted.size) throw failure('INVALID_MESSAGES', '选择的消息不属于这段对话', 400);
-    return selected;
+async function conversationRefs(context: AgentMemoryContext, messageIds: string[] | undefined, topicId: string | null, db: Db) {
+  if (!context.conversationId) throw failure('INVALID_MESSAGES', '没有可引用的对话', 400);
+  let ids = messageIds?.length ? [...new Set(messageIds)] : context.sourceUserMessageId ? [context.sourceUserMessageId] : [];
+  if (!ids.length) {
+    const latest = await db.message.findFirst({ where: { conversationId: context.conversationId, role: 'user' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } });
+    if (latest) ids = [latest.id];
   }
-  let latest: (typeof rows)[number] | undefined;
-  for (const row of rows) if (row.role === 'user') latest = row;
-  if (!latest) throw failure('INVALID_MESSAGES', '这段对话没有可引用的用户消息', 400);
-  return [latest];
-}
-
-function threadBody(messages: Array<{ role: string; content: string }>) {
-  let used = 0;
-  const parts: string[] = [];
-  for (const message of messages) {
-    if (used >= THREAD_CAP) break;
-    const text = message.content.trim().slice(0, Math.min(MESSAGE_CLIP, THREAD_CAP - used));
-    if (!text) continue;
-    used += text.length;
-    parts.push(`## ${message.role}\n\n${text}`);
+  if (!ids.length) throw failure('INVALID_MESSAGES', '这段对话没有可引用的用户消息', 400);
+  const refs: MessageRef[] = [];
+  for (const id of ids) {
+    const source = await readMessageEvidence(db, id);
+    if (!source || source.conversationId !== context.conversationId) throw failure('INVALID_MESSAGES', '选择的消息不属于这段对话', 400);
+    if (source.unavailable || !source.content.trim()) throw failure('INVALID_MESSAGES', '没有可引用的聊天内容', 400);
+    if (source.topicId !== topicId) throw failure('SOURCE_SCOPE_MISMATCH', '证据必须属于同一范围', 403);
+    refs.push({ type: 'message', id, revision: MESSAGE_EVIDENCE_REVISION, hash: source.hash });
   }
-  if (!parts.length) throw failure('INVALID_MESSAGES', '没有可引用的聊天内容', 400);
-  return parts.join('\n\n');
+  return refs;
 }
 
 async function requireMemory(memoryId: string, topicId: string | null, expectedRevision?: number, db: Db = prisma) {
   const memory = await db.memory.findUnique({ where: { id: memoryId } });
-  if (!memory) throw failure('NOT_FOUND', '记忆不存在', 404);
+  if (!memory || memory.identityId !== 'work') throw failure('NOT_FOUND', '记忆不存在', 404);
   if (memory.topicId !== topicId) throw failure('MEMORY_SCOPE', '这条记忆不属于当前范围', 403);
   if (expectedRevision !== undefined && memory.revision !== expectedRevision) throw failure('VERSION_CONFLICT', '记忆版本不一致，请先 read 再修改', 409);
   return memory;
@@ -235,8 +221,8 @@ function optionalFields(args: Record<string, unknown>) {
   };
 }
 
-/** AI 不能提交空证据。没有可引用的任务、材料或记忆时，把聊天原文做成同一提议里的会话材料。 */
-export async function commandsFor(action: MemoryAction, args: Record<string, unknown>, topicId: string | null, context: AgentMemoryContext, excerptRef = 'chat-source', db: Db = prisma) {
+/** AI 不能提交空证据。没有普通证据时，引用同一范围的原始消息。 */
+export async function commandsFor(action: MemoryAction, args: Record<string, unknown>, topicId: string | null, context: AgentMemoryContext, db: Db = prisma) {
   const title = typeof args.title === 'string' ? args.title.trim() : '';
   const content = typeof args.content === 'string' ? args.content.trim() : '';
   const given = evidenceInputs(args.evidence);
@@ -245,8 +231,8 @@ export async function commandsFor(action: MemoryAction, args: Record<string, unk
     await assertUnique(topicId, title, content, undefined, db);
     const resolved = given.length ? await resolveEvidence(given, topicId, undefined, db) : [];
     const input = { topicId, title, content, origin: 'ai', reason: '来自全局聊天', ...optionalFields(args) };
-    if (resolved.length) return [{ kind: 'memory.create', input: { ...input, evidence: resolved } }];
-    return withThread(context, topicId, title, { kind: 'memory.create', input: { ...input, evidence: threadEvidence(excerptRef) } }, messageIds, excerptRef, db);
+    const evidence = resolved.length ? resolved : await conversationRefs(context, messageIds, topicId, db);
+    return [{ kind: 'memory.create', input: { ...input, evidence } }];
   }
   const memory = await requireMemory(String(args.memoryId), topicId, Number(args.expectedRevision), db);
   if (memory.status !== 'active') throw failure('MEMORY_RETIRED', '这条记忆已经退役', 409);
@@ -257,33 +243,13 @@ export async function commandsFor(action: MemoryAction, args: Record<string, unk
     const command: Command = { kind: 'memory.update', targetId: memory.id, expectedRevision: memory.revision, input };
     if (given.length) return [{ ...command, input: { ...input, evidence: await resolveEvidence(given, topicId, memory.id, db) } }];
     if (stored.length) return [command];
-    return withThread(context, topicId, title, { ...command, input: { ...input, evidence: threadEvidence(excerptRef) } }, messageIds, excerptRef, db);
+    return [{ ...command, input: { ...input, evidence: await conversationRefs(context, messageIds, topicId, db) } }];
   }
   const input = { title: memory.title, content: memory.content, origin: 'ai', reason: '退役不再进入上下文' };
   const command: Command = { kind: 'memory.retire', targetId: memory.id, expectedRevision: memory.revision, input };
   if (given.length) return [{ ...command, input: { ...input, evidence: await resolveEvidence(given, topicId, memory.id, db) } }];
   if (stored.length) return [command];
-  return withThread(context, topicId, memory.title, { ...command, input: { ...input, evidence: threadEvidence(excerptRef) } }, messageIds, excerptRef, db);
-}
-
-function threadEvidence(excerptRef: string) {
-  return [{ type: 'material' as const, id: { $ref: excerptRef }, revision: 1 }];
-}
-
-async function withThread(context: AgentMemoryContext, topicId: string | null, title: string, memory: Command, messageIds: string[] | undefined, excerptRef: string, db: Db) {
-  const messages = await sourceMessages(context.conversationId, messageIds, db);
-  const material: Command = {
-    kind: 'material.create',
-    clientRef: excerptRef,
-    input: {
-      topicId,
-      kind: 'thread',
-      title: clip(`聊天摘录：${title}`, 300),
-      content: threadBody(messages),
-      metadata: { provider: 'builtin', sessionId: context.conversationId, messageIds: messages.map((message) => message.id), completeness: 'excerpt' },
-    },
-  };
-  return [material, memory];
+  return [{ ...command, input: { ...input, evidence: await conversationRefs(context, messageIds, topicId, db) } }];
 }
 
 export async function submitMemoryProposal(args: Record<string, unknown>, context: AgentMemoryContext = {}) {
@@ -308,7 +274,7 @@ async function searchMemory(args: Record<string, unknown>, context: AgentMemoryC
   const raw = typeof args.q === 'string' ? args.q.trim() : '';
   const q = raw === '*' ? '' : raw.toLowerCase();
   const rows = await prisma.memory.findMany({
-    where: { topicId, status: 'active' },
+    where: { topicId, identityId: context.identityId ?? 'work', status: 'active' },
     orderBy: [{ importance: 'desc' }, { updatedAt: 'desc' }, { id: 'asc' }],
     select: { id: true, revision: true, kind: true, title: true, content: true },
   });

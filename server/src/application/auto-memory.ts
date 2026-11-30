@@ -5,7 +5,8 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { MemoryModelAdapter, type MemoryModel } from './auto-memory-model.js';
 import { DomainError } from '../domain/task.js';
 import { prisma } from '../infrastructure/prisma.js';
-import { archiveCompletedTurns, failCollectingTurns } from './auto-memory-chat.js';
+import { recoverCollectingTurns } from './auto-memory-chat.js';
+import { DIRECT_TURN_COMPLETE, hasTurnCursor, identityAllowsMemory, parseLegacyExcerptId, readTurnSource, turnOfMessage, type MessageRef } from './conversation-evidence.js';
 import {
   assertSingleMemoryScope,
   backfillSuggestionKeys,
@@ -49,7 +50,7 @@ import {
   type FrozenSource,
 } from './auto-memory-types.js';
 import { CommandService, canonical, type Command } from './commands.js';
-import { knowledgeHash, readLabels } from './knowledge.js';
+import { knowledgeHash, readLabels, type EvidenceRef } from './knowledge.js';
 import { assertOwner, type Actor } from './security.js';
 import { SettingsService } from './settings.js';
 
@@ -59,7 +60,9 @@ export class AutoMemoryCrash extends Error {
   constructor() { super('auto-memory crashed before proposals'); this.name = 'AutoMemoryCrash'; }
 }
 
-type Prepared = { part: number; partCount: number; text: string; observedHash: string; pendingReason: string | null; revision: number; evidenceHash: string; extractionHash: string | null; title: string };
+type Prepared = { part: number; partCount: number; text: string; observedHash: string; pendingReason: string | null; revision: number; evidenceHash: string; extractionHash: string | null; title: string; messageRefs?: MessageRef[] };
+/** memory.create/update accept at most 100 evidence refs. */
+const MAX_EVIDENCE_REFS = 100;
 
 export class AutoMemoryService {
   private tail: Promise<unknown> = Promise.resolve();
@@ -83,7 +86,7 @@ export class AutoMemoryService {
   }
 
   async prepareStartup() {
-    await failCollectingTurns(this.iso());
+    await recoverCollectingTurns(this.iso());
     await this.backfillOnce();
   }
 
@@ -95,10 +98,7 @@ export class AutoMemoryService {
   }
 
   async scan() {
-    return this.enqueue(async () => {
-      await archiveCompletedTurns();
-      await this.scanWithin();
-    });
+    return this.enqueue(() => this.scanWithin());
   }
 
   async tick(options: { forceScope?: string; ignoreQuiet?: boolean } = {}) {
@@ -269,9 +269,9 @@ export class AutoMemoryService {
     // Keep old identities as well, so moved/deleted sources are retired. Re-read
     // each source in its own transaction instead of trusting this enumeration.
     const current = await prisma.autoMemorySource.findMany({ where: { scopeKey: scope.id, available: true }, select: { sourceType: true, sourceId: true }, distinct: ['sourceType', 'sourceId'] });
-    const sources = new Map<string, { type: 'material' | 'task'; id: string }>();
+    const sources = new Map<string, { type: AutoSourceType; id: string }>();
     for (const row of current) {
-      if (row.sourceType === 'material' || row.sourceType === 'task') sources.set(`${row.sourceType}:${row.sourceId}`, { type: row.sourceType, id: row.sourceId });
+      if (isAutoSourceType(row.sourceType)) sources.set(`${row.sourceType}:${row.sourceId}`, { type: row.sourceType, id: row.sourceId });
     }
     let materialCursor: string | undefined;
     while (true) {
@@ -287,6 +287,15 @@ export class AutoMemoryService {
       if (tasks.length < PAGE_SIZE) break;
       taskCursor = tasks[tasks.length - 1].id;
     }
+    // Only the new completion marker can start a direct cursor. Existing cursors above
+    // are revalidated by readTurnSource, including those from before the marker existed.
+    let turnCursor: string | undefined;
+    while (true) {
+      const turns = await prisma.autoMemoryTurn.findMany({ where: { topicId, status: DIRECT_TURN_COMPLETE, ...(turnCursor ? { id: { gt: turnCursor } } : {}) }, orderBy: { id: 'asc' }, take: PAGE_SIZE, select: { id: true } });
+      for (const row of turns) sources.set(`turn:${row.id}`, { type: 'turn', id: row.id });
+      if (turns.length < PAGE_SIZE) break;
+      turnCursor = turns[turns.length - 1].id;
+    }
     for (const source of sources.values()) {
       await prisma.$transaction(async (tx) => {
         const fresh = await tx.autoMemoryScope.findUniqueOrThrow({ where: { id: scope.id } });
@@ -296,6 +305,8 @@ export class AutoMemoryService {
         if (source.type === 'material') {
           const material = await tx.material.findFirst({ where: { id: source.id, topicId, archivedAt: null } });
           if (material) parts = await this.prepareMaterial(tx, material);
+        } else if (source.type === 'turn') {
+          parts = await prepareTurn(tx, source.id, topicId);
         } else {
           const task = await tx.task.findFirst({ where: { id: source.id, topicId, deletedAt: null } });
           if (task) parts = prepareTask(task);
@@ -374,8 +385,28 @@ export class AutoMemoryService {
     return changed;
   }
 
-  private async prepareMaterial(tx: Db, material: { id: string; kind: string; title: string; revision: number }): Promise<Prepared[]> {
+  private async prepareMaterial(tx: Db, material: { id: string; topicId: string | null; kind: string; title: string; revision: number }): Promise<Prepared[]> {
     const version = await tx.materialVersion.findUnique({ where: { materialId_revision: { materialId: material.id, revision: material.revision } } });
+    const legacy = parseLegacyExcerptId(material.id);
+    if (legacy) {
+      const turn = await tx.autoMemoryTurn.findUnique({ where: { id: legacy.turnId } });
+      if (!turn || turn.topicId !== material.topicId || !await identityAllowsMemory(tx, turn.conversationId)) return [];
+      if (material.revision === 1) {
+        if (turn.status !== 'completed' || await hasTurnCursor(tx, turn.id)) return [];
+        // The old writer publishes this ordered list only after every part has committed.
+        const ids = readJson<unknown>(turn.materialIds, []);
+        const meta = readJson<Record<string, unknown> | null>(version?.metadata ?? '', null);
+        if (!Array.isArray(ids) || ids[legacy.part] !== material.id || ids.some((id, i) => id !== `auto-chat:${turn.id}:${i}`)) return [];
+        if (meta?.provider !== 'builtin' || meta.completeness !== 'excerpt' || meta.autoMemoryTurnId !== turn.id ||
+            meta.sessionId !== turn.conversationId || meta.part !== legacy.part || meta.partCount !== ids.length ||
+            !Array.isArray(meta.messageIds) || meta.messageIds[0] !== turn.userMessageId) return [];
+        if (ids.length > 1 && await tx.materialVersion.count({ where: {
+          materialId: { in: ids }, revision: 1, material: { topicId: turn.topicId, kind: 'thread' },
+        } }) !== ids.length) return [];
+      }
+    } else if (material.kind === 'thread' && material.revision === 1 && version && await manualCopyOfDirectTurn(tx, version.metadata, material.topicId)) {
+      return [];
+    }
     if (!version) return [pendingPart(material.revision, '', null, material.title, '缺少版本')];
     if (material.kind === 'attachment') {
       const extraction = await tx.materialExtraction.findUnique({ where: { materialId_revision: { materialId: material.id, revision: material.revision } } });
@@ -475,7 +506,8 @@ export class AutoMemoryService {
       await prisma.autoMemoryJob.update({ where: { id: claim.jobId }, data: { usageStatus: 'unavailable', ...(prepared ? { requestedModel: prepared.requestedModel, provider: prepared.provider } : {}) } });
       const result = await (prepared ?? this.deps.model).complete([
         { role: 'system', content: AUTO_MEMORY_SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify(claim.snapshot) },
+        // messageRefs stay server-side: the model cites the turn, never individual messages.
+        { role: 'user', content: JSON.stringify({ ...claim.snapshot, sources: claim.snapshot.sources.map(({ messageRefs: _refs, ...source }) => source) }) },
       ], AbortSignal.timeout(MODEL_TIMEOUT_MS));
       text = result.text;
       finishReason = result.finishReason ?? null;
@@ -526,7 +558,10 @@ export class AutoMemoryService {
     const seen = new Set<string>();
     let deduped = 0;
     for (const candidate of parsed.candidates) {
-      const identity = identityFromCommand(commandFor(candidate, claim.topicId), claim.scopeKey);
+      const command = commandFor(candidate, claim.topicId, claim.snapshot.sources);
+      // Citing many long turns can exceed the evidence cap; drop that candidate instead of failing the job.
+      if ((command.input.evidence as EvidenceRef[]).length > MAX_EVIDENCE_REFS) { deduped += 1; continue; }
+      const identity = identityFromCommand(command, claim.scopeKey);
       if (!identity) { deduped += 1; continue; }
       const key = suggestionKey(identity);
       if (seen.has(key)) { deduped += 1; continue; }
@@ -551,7 +586,7 @@ export class AutoMemoryService {
       try {
         const response = await this.commands.submit(autoActor(claim.jobId, claim.topicId), {
           requestId: `auto-memory:${claim.jobId}:${item.key}`,
-          commands: [commandFor(item.candidate, claim.topicId)],
+          commands: [commandFor(item.candidate, claim.topicId, claim.snapshot.sources)],
         }, {
           forceProposal: true,
           beforePersist: async (tx, commands) => {
@@ -651,6 +686,11 @@ export class AutoMemoryService {
       if (!item || item.observedHash !== observedHash) return null;
       return frozenFrom(material.id, 'material', item, scopeKey(material.topicId));
     }
+    if (sourceType === 'turn') {
+      const item = (await prepareTurn(tx, sourceId, topicId)).find((entry) => entry.part === part);
+      if (!item || item.observedHash !== observedHash) return null;
+      return frozenFrom(sourceId, 'turn', item, scopeKey(topicId));
+    }
     const task = await tx.task.findUnique({ where: { id: sourceId } });
     if (!task || task.deletedAt || task.topicId !== topicId) return null;
     const prepared = prepareTask(task);
@@ -660,7 +700,7 @@ export class AutoMemoryService {
   }
 
   private async freezeMemories(tx: Db, topicId: string | null) {
-    const where = { topicId, status: 'active' as const };
+    const where = { topicId, identityId: 'work', status: 'active' as const };
     const total = await tx.memory.count({ where });
     const rows = await tx.memory.findMany({ where, orderBy: [{ importance: 'desc' }, { updatedAt: 'desc' }, { id: 'asc' }], take: MEMORY_CONTEXT_LIMIT });
     return {
@@ -673,7 +713,7 @@ export class AutoMemoryService {
   }
 
   private async activeMemories(topicId: string | null): Promise<FrozenMemory[]> {
-    const rows = await prisma.memory.findMany({ where: { topicId, status: 'active' }, orderBy: [{ importance: 'desc' }, { updatedAt: 'desc' }, { id: 'asc' }] });
+    const rows = await prisma.memory.findMany({ where: { topicId, identityId: 'work', status: 'active' }, orderBy: [{ importance: 'desc' }, { updatedAt: 'desc' }, { id: 'asc' }] });
     return rows.map((memory) => ({ id: memory.id, revision: memory.revision, kind: memory.kind, title: memory.title, content: memory.content, truncated: false, importance: memory.importance, labels: readLabels(memory.labels), status: memory.status }));
   }
 
@@ -740,7 +780,33 @@ export class AutoMemoryService {
 }
 
 function isAutoSourceType(value: string): value is AutoSourceType {
-  return value === 'material' || value === 'task';
+  return value === 'material' || value === 'task' || value === 'turn';
+}
+
+/** One completed work-assistant turn, chunked like any other source. Revision stays 1; the
+ * evidence hash is the fingerprint of the turn's message refs, so any change to them re-opens it. */
+// A deliberate save remains a normal material. Skip its first automatic extraction only
+// when every cited message is already covered by the same readable direct turn in this list.
+async function manualCopyOfDirectTurn(tx: Db, metadata: string, topicId: string | null) {
+  const meta = readJson<Record<string, unknown> | null>(metadata, null);
+  if (meta?.provider !== 'builtin' || !['excerpt', 'full'].includes(String(meta.completeness)) || typeof meta.sessionId !== 'string' ||
+      !Array.isArray(meta.messageIds) || !meta.messageIds.length || !meta.messageIds.every(id => typeof id === 'string')) return false;
+  const first = await tx.message.findUnique({ where: { id: meta.messageIds[0] }, select: { id: true, conversationId: true, role: true } });
+  if (!first || first.conversationId !== meta.sessionId) return false;
+  const owner = await turnOfMessage(tx, first);
+  if (!owner || owner.topicId !== topicId) return false;
+  const source = await readTurnSource(tx, owner.id);
+  if (!source || source.pendingReason) return false;
+  const covered = new Set(source.refs.map(ref => ref.id));
+  return meta.messageIds.every(id => covered.has(id));
+}
+
+async function prepareTurn(tx: Db, turnId: string, topicId: string | null): Promise<Prepared[]> {
+  const turn = await readTurnSource(tx, turnId);
+  if (!turn || turn.topicId !== topicId) return [];
+  const title = '工作助手会话';
+  if (turn.pendingReason) return [{ ...pendingPart(1, turn.fingerprint, null, title, turn.pendingReason), messageRefs: turn.refs }];
+  return splitSource(turn.text, 1, turn.fingerprint, null, title).map((part) => ({ ...part, messageRefs: turn.refs }));
 }
 
 function isUnique(error: unknown) {
@@ -768,22 +834,45 @@ function prepareTask(task: { title: string; description: string | null; status: 
 }
 
 function frozenFrom(sourceId: string, sourceType: AutoSourceType, item: Prepared, key: string): FrozenSource {
-  return { rowId: autoSourceRowId(key, sourceType, sourceId, item.part), sourceType, sourceId, part: item.part, partCount: item.partCount, revision: item.revision, evidenceHash: item.evidenceHash, extractionHash: item.extractionHash, observedHash: item.observedHash, title: item.title, text: item.text, pendingReason: item.pendingReason };
+  return { rowId: autoSourceRowId(key, sourceType, sourceId, item.part), sourceType, sourceId, part: item.part, partCount: item.partCount, revision: item.revision, evidenceHash: item.evidenceHash, extractionHash: item.extractionHash, observedHash: item.observedHash, title: item.title, text: item.text, pendingReason: item.pendingReason, ...(item.messageRefs ? { messageRefs: item.messageRefs } : {}) };
 }
 
-function commandFor(candidate: AutoMemoryCandidate, topicId: string | null): Command {
+/** Stored evidence: a cited turn becomes its original message refs; other refs pass through. Deduplicated in first-seen order. */
+function storedEvidence(candidate: AutoMemoryCandidate, sources: FrozenSource[]): EvidenceRef[] {
+  const out: EvidenceRef[] = [];
+  const seen = new Set<string>();
+  const push = (ref: EvidenceRef) => {
+    const key = `${ref.type}:${ref.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(ref);
+  };
+  for (const ref of candidate.evidence) {
+    if (ref.type !== 'turn') { push({ type: ref.type, id: ref.id, revision: ref.revision, ...(ref.hash ? { hash: ref.hash } : {}) }); continue; }
+    // Every part of a turn carries the same refs; candidateEvidenceAllowed has already matched revision and hash.
+    const source = sources.find((item) => item.sourceType === 'turn' && item.sourceId === ref.id);
+    for (const message of source?.messageRefs ?? []) push(message);
+  }
+  return out;
+}
+
+function commandFor(candidate: AutoMemoryCandidate, topicId: string | null, sources: FrozenSource[]): Command {
+  const evidence = storedEvidence(candidate, sources);
   if (candidate.action === 'create') {
-    return { kind: 'memory.create', input: { topicId, kind: candidate.kind, title: candidate.title, content: candidate.content, evidence: candidate.evidence, reason: candidate.reason, importance: candidate.importance, labels: candidate.labels, origin: 'ai' } };
+    return { kind: 'memory.create', input: { topicId, kind: candidate.kind, title: candidate.title, content: candidate.content, evidence, reason: candidate.reason, importance: candidate.importance, labels: candidate.labels, origin: 'ai' } };
   }
   return {
     kind: candidate.action === 'retire' ? 'memory.retire' : 'memory.update',
     targetId: candidate.targetId ?? undefined,
     expectedRevision: candidate.expectedRevision ?? undefined,
-    input: { kind: candidate.kind, title: candidate.title, content: candidate.content, evidence: candidate.evidence, reason: candidate.reason, importance: candidate.importance, labels: candidate.labels, origin: 'ai', ...(candidate.action === 'retire' ? { status: 'retired' as const } : {}) },
+    input: { kind: candidate.kind, title: candidate.title, content: candidate.content, evidence, reason: candidate.reason, importance: candidate.importance, labels: candidate.labels, origin: 'ai', ...(candidate.action === 'retire' ? { status: 'retired' as const } : {}) },
   };
 }
 
 function candidateAllowed(candidate: AutoMemoryCandidate, snapshot: FrozenSnapshot) {
+  if (candidate.evidence.some(ref => ref.type === 'memory' && !snapshot.memories.some(memory => memory.id === ref.id && memory.revision === ref.revision))) return false;
+  const turnsResolved = candidate.evidence.every((ref) => ref.type !== 'turn' || snapshot.sources.some((source) => source.sourceType === 'turn' && source.sourceId === ref.id && source.messageRefs?.length));
+  if (!turnsResolved) return false;
   if (candidate.action === 'create') return candidate.targetId === null && candidate.expectedRevision === null && candidateEvidenceAllowed(candidate, snapshot.sources);
   const memory = snapshot.memories.find((item) => item.id === candidate.targetId);
   return Boolean(memory && memory.revision === candidate.expectedRevision && candidateEvidenceAllowed(candidate, snapshot.sources));

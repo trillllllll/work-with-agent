@@ -19,6 +19,7 @@ export type FieldDisplay = { kind: 'text'; text: string } | { kind: 'list'; item
 
 export type AffectedTask = { id: string; title: string; revision?: number; status?: string; topicId?: string | null };
 export type EvidenceSummary = {
+  hash?: string;
   type: string;
   id: string;
   revision: number;
@@ -27,6 +28,10 @@ export type EvidenceSummary = {
   topicName?: string | null;
   status?: string;
   unavailable?: boolean;
+  /** Original chat: set for 'message' refs and for verified retired chat excerpts. */
+  conversationId?: string;
+  messageIds?: string[];
+  excerpt?: string;
 };
 export type PreviewEntry = { detail: Record<string, unknown>; after?: unknown };
 
@@ -177,6 +182,7 @@ export function evidenceSummariesOf(detail: Record<string, unknown> | undefined)
     const row = asRecord(item);
     if (!row || typeof row.type !== 'string' || typeof row.id !== 'string') continue;
     summaries.push({
+      ...(typeof row.hash === 'string' ? { hash: row.hash } : {}),
       type: row.type,
       id: row.id,
       revision: typeof row.revision === 'number' ? row.revision : 0,
@@ -185,18 +191,21 @@ export function evidenceSummariesOf(detail: Record<string, unknown> | undefined)
       ...(typeof row.topicName === 'string' || row.topicName === null ? { topicName: row.topicName } : {}),
       ...(typeof row.status === 'string' ? { status: row.status } : {}),
       ...(row.unavailable === true ? { unavailable: true } : {}),
+      ...(typeof row.conversationId === 'string' ? { conversationId: row.conversationId } : {}),
+      ...(Array.isArray(row.messageIds) ? { messageIds: row.messageIds.filter((id): id is string => typeof id === 'string') } : {}),
+      ...(typeof row.excerpt === 'string' ? { excerpt: row.excerpt } : {}),
     });
   }
   return summaries;
 }
 
-export function legacyEvidence(value: unknown): Array<{ type: string; id: string; revision: number }> {
+export function legacyEvidence(value: unknown): EvidenceSummary[] {
   if (!Array.isArray(value)) return [];
-  const refs: Array<{ type: string; id: string; revision: number }> = [];
+  const refs: EvidenceSummary[] = [];
   for (const item of value) {
     const row = asRecord(item);
     if (!row || typeof row.type !== 'string' || typeof row.id !== 'string') continue;
-    refs.push({ type: row.type, id: row.id, revision: typeof row.revision === 'number' ? row.revision : 0 });
+    refs.push({ type: row.type, id: row.id, ...(typeof row.hash === 'string' ? { hash: row.hash } : {}), revision: typeof row.revision === 'number' ? row.revision : 0 });
   }
   return refs;
 }

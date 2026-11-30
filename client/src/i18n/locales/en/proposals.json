@@ -86,10 +86,13 @@
     "unavailable": "Source unavailable",
     "legacy": "{{type}} · version {{revision}}",
     "legacyHint": "Preview again to see details",
+    "readSource": "Read cited text",
+    "originalChat": "Matches {{count}} original chat messages",
     "type": {
       "task": "Task",
       "material": "Material",
-      "memory": "Memory"
+      "memory": "Memory",
+      "message": "Chat message"
     }
   },
   "impact": {

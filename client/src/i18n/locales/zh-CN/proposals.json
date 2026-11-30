@@ -86,10 +86,13 @@
     "unavailable": "来源不可用",
     "legacy": "{{type}} · 版本 {{revision}}",
     "legacyHint": "重新预览后显示详情",
+    "readSource": "查看依据原文",
+    "originalChat": "已核对原会话 {{count}} 条消息",
     "type": {
       "task": "任务",
       "material": "材料",
-      "memory": "记忆"
+      "memory": "记忆",
+      "message": "会话消息"
     }
   },
   "impact": {

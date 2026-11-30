@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import type { EvidenceSummary } from '../application/knowledge.js';
+import { chatEvidenceUrl } from '../domain/chat-evidence.js';
 import type { ChangeRecord } from '@prisma/client';
 import { canonical } from '../application/commands.js';
 import { isGroup } from '../application/workspace-store.js';
@@ -40,6 +42,7 @@ export type ReviewEntityChange = {
   origin: 'explicit' | 'related';
   revisionBefore: number | null;
   revisionAfter: number | null;
+  chatEvidence?: EvidenceSummary[];
   fields: Array<{ key: string; label: string; before: JsonValue; after: JsonValue; beforeText: string; afterText: string }>;
 };
 
@@ -189,7 +192,7 @@ function absorb(slots: Map<string, Slot>, record: ChangeRecord) {
   remember(slots, entityType, record.entityId, before, after);
 }
 
-export function buildReview(input: { intent: string; requestedOperationCount: number; commandCount: number; explicitIds: string[]; records: ChangeRecord[] }): Omit<ApprovalReview, 'previewHash'> & { previewHash?: string } {
+export function buildReview(input: { intent: string; requestedOperationCount: number; commandCount: number; explicitIds: string[]; records: ChangeRecord[]; inspections?: Array<{ preview: unknown }> }): Omit<ApprovalReview, 'previewHash'> & { previewHash?: string } {
   const slots = new Map<string, Slot>();
   for (const record of input.records) absorb(slots, record);
   const explicit = new Set(input.explicitIds);
@@ -209,6 +212,18 @@ export function buildReview(input: { intent: string; requestedOperationCount: nu
       revisionAfter: revisionOf(slot.after),
       fields,
     });
+  }
+  for (const item of input.inspections ?? []) {
+    const { detail, after } = item.preview as { detail?: { evidenceSummaries?: EvidenceSummary[] }; after?: { id?: string } };
+    const summaries = detail?.evidenceSummaries;
+    if (!Array.isArray(summaries)) continue;
+    const entity = entities.find(row => row.entityType === 'memory' && row.entityId === after?.id);
+    if (!entity) continue;
+    const citations = summaries.filter(ref => !ref.unavailable && chatEvidenceUrl(ref));
+    if (!citations.length) continue;
+    entity.chatEvidence = citations;
+    const field = entity.fields.find(row => row.key === 'evidence');
+    if (field) field.afterText = summaries.map(ref => [ref.title || ref.id, ref.excerpt].filter(Boolean).join(' · ')).join('\n');
   }
   const related = entities.filter((entity) => entity.origin === 'related');
   const explicitEntities = entities.filter((entity) => entity.origin === 'explicit');
