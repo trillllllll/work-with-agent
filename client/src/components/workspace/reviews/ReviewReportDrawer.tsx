@@ -92,7 +92,7 @@ export function ReviewReportDrawer({ open, batch, loading, missing, retrying, on
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t glass-divider px-5 py-4">
           {batch && batch.pendingProposalCount > 0 && (
             <Button type="button" variant="outline" size="sm" asChild>
-              <a href="#/proposals">{t('reviews.goConfirm', { count: batch.pendingProposalCount })}</a>
+              <a href="#/proposals?scope=all">{t('reviews.goConfirm', { count: batch.pendingProposalCount })}</a>
             </Button>
           )}
           <Button type="button" variant="outline" size="sm" disabled={!localized.trim()} onClick={copy}>{copied ? t('reviews.copied') : t('reviews.copy')}</Button>

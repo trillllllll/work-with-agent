@@ -23,7 +23,7 @@ test('用户会话和连接权限覆盖旧 REST，提议经确认后才修改任
   expect(first.data.status).toBe('pending_approval');
   expect((await connection(access.token, '/api/v1/commands', input)).data.proposalId).toBe(first.data.proposalId);
   expect((await e2eDatabase.task.findUniqueOrThrow({ where: { id: task.id } })).title).toBe('等待 AI 建议');
-  await page.goto('/#/proposals');
+  await page.goto(`/#/proposals?id=${encodeURIComponent(first.data.proposalId)}`);
   await expect(page.getByRole('heading', { name: '待确认', exact: true })).toBeVisible();
   await page.getByTestId('proposal-card').getByRole('button', { name: '确认', exact: true }).click();
   await expect.poll(async () => (await e2eDatabase.task.findUniqueOrThrow({ where: { id: task.id } })).title).toBe('经用户确认的任务');

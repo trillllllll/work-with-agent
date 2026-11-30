@@ -96,7 +96,7 @@ test('确认安排修改后留在原页面，刷新仍是已完成卡片', async
   });
   await expectDiffLayout(card);
   await card.screenshot({ path: '/tmp/wwa-approval-light.png' });
-  await page.goto('/#/proposals');
+  await page.goto('/#/proposals?scope=all');
   const wideCard = page.getByRole('main').getByTestId('approval-card');
   await expect(wideCard).toHaveCount(1);
   await expectDiffLayout(wideCard);

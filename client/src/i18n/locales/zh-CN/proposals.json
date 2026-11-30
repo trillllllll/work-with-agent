@@ -178,7 +178,23 @@
       "learningHint": "记忆和技能提案",
       "assistant": "AI 助手",
       "assistantHint": "助手提出的修改"
+    },
+    "memoryPending": "没有等你确认的长期记忆修改。下面这些来源提出记忆修改时会出现在这里：",
+    "memorySources": {
+      "assistantHint": "助手提议保存、修订或归档的记忆",
+      "autoMemoryHint": "提炼出的记忆候选",
+      "organizationHint": "知识整理和定时回顾提出的记忆修改",
+      "learningHint": "派发学习提出的记忆",
+      "connectionHint": "AI 连接提出的记忆修改"
     }
+  },
+  "scope": {
+    "memoryHint": "等你审核的长期记忆修改：新增、修订、归档和结晶。",
+    "allHint": "全部提议，包括任务、技能和混合修改。每条仍然整条确认或整条拒绝。",
+    "singleHint": "从原来源打开的单条提议，可在这里整条确认或拒绝。",
+    "otherPending": "另有 {{count}} 条任务、技能或混合提议不在这里列出，仍可从原来的对话卡片或来源审核。",
+    "openAll": "查看全部提议",
+    "backToMemory": "回到记忆待确认"
   },
   "fields": {
     "title": "标题",

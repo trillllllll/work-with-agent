@@ -303,7 +303,7 @@ test('有待确认建议时从记录跳到待确认', async ({ page, request }) 
   const link = recordsSection(page).getByRole('link', { name: '1 条建议待确认', exact: true });
   await expect(link).toBeVisible();
   await link.click();
-  await expect.poll(() => new URL(page.url()).hash).toBe('#/proposals');
+  await expect.poll(() => new URL(page.url()).hash).toBe('#/proposals?scope=all');
 });
 
 test('手机对话框和抽屉铺满视口，桌面抽屉不超过 520', async ({ page, request }, testInfo) => {

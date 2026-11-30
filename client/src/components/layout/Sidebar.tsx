@@ -6,7 +6,7 @@ import { ChevronRight, ChevronsUpDown, Plus } from 'lucide-react';
 import type { Topic, View } from '@/lib/api.js';
 import type { HarnessSessionTarget } from '@/lib/harness-navigation.js';
 import { harnessItem, navigationGroups, navigationItem } from '@/lib/navigation-items.js';
-import { usePendingProposalCount } from '@/lib/use-pending-proposal-count.js';
+import { usePendingMemoryProposalCount } from '@/lib/use-pending-proposal-count.js';
 import { TopicList } from '@/components/topics/TopicList.js';
 import { BrandMark } from '@/components/layout/BrandMark.js';
 import './sidebar-harness.css';
@@ -26,7 +26,7 @@ export function Sidebar({ compact, route, page, topics, topicsLoading, selectedT
   const { t } = useTranslation(['settings', 'app', 'workspace']);
   const recent = useRecentHarnessSessions();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const pending = usePendingProposalCount().data?.pending;
+  const pending = usePendingMemoryProposalCount().data?.pending;
   const link = (view: View) => {
     const { label, icon: Icon } = navigationItem(view);
     const isChat = view === 'chat';

@@ -7,7 +7,7 @@ import type { View } from '@/lib/api.js';
 import { harnessItem, navigationGroups, navigationItem } from '@/lib/navigation-items.js';
 import type { HarnessSessionTarget } from '@/lib/harness-navigation.js';
 import { HarnessRecentCard } from '@/components/workspace/HarnessRecentCard.js';
-import { usePendingProposalCount } from '@/lib/use-pending-proposal-count.js';
+import { usePendingMemoryProposalCount } from '@/lib/use-pending-proposal-count.js';
 import { NavCount } from '@/components/layout/NavCount.js';
 import { ThemeToggle } from '@/components/layout/ThemeToggle.js';
 import { cn } from '@/lib/utils.js';
@@ -21,7 +21,7 @@ type MorePageProps = {
 
 export function MorePage({ route, onNavigate, onOpenHarness }: MorePageProps) {
   const { t } = useTranslation('settings');
-  const pendingProposals = usePendingProposalCount().data?.pending;
+  const pendingProposals = usePendingMemoryProposalCount().data?.pending;
   const HarnessIcon = harnessItem.icon;
   return (
     <div className="workspace-page mx-auto w-full max-w-2xl p-4 pb-10 sm:p-6 lg:max-w-4xl">

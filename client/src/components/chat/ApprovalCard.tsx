@@ -5,6 +5,7 @@ import { ChevronDown, TriangleAlert } from 'lucide-react';
 import type { Approval } from '@/chat.js';
 import { api, toolLabels } from '@/lib/api.js';
 import { usePlatformAction } from '@/lib/platform.js';
+import { proposalHash } from '@/lib/proposals-view.js';
 import { cn } from '@/lib/utils.js';
 import { Button } from '@/components/ui/button.js';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.js';
@@ -58,7 +59,7 @@ export function ApprovalCard({ approval, pending, onApprove, onReject }: { appro
       ) : (
         params
       )}
-      {!approval.toolName.startsWith('execute_') && <Button className="mt-3" size="sm" variant="outline" disabled={busy || pending} onClick={() => void run(async () => { const result = await api(`/api/agent/approvals/${approval.approvalId}/preview`, { method: 'POST', body: '{}' }); window.location.hash = '/proposals'; return result; }, t('approval.checkImpact'))}>{t('approval.repreview')}</Button>}
+      {!approval.toolName.startsWith('execute_') && <Button className="mt-3" size="sm" variant="outline" disabled={busy || pending} onClick={() => void run(async () => { const result = await api<{ proposalId?: string }>(`/api/agent/approvals/${approval.approvalId}/preview`, { method: 'POST', body: '{}' }); window.location.hash = result?.proposalId ? proposalHash(result.proposalId) : '/proposals?scope=all'; return result; }, t('approval.checkImpact'))}>{t('approval.repreview')}</Button>}
       <div className="mt-3 flex justify-end gap-2 max-md:grid max-md:w-full max-md:grid-cols-2">
         <Button variant="outline" size="sm" disabled={pending} onClick={() => onReject(approval.approvalId)}>{t('actions.reject')}</Button>
         <Button size="sm" disabled={pending} onClick={() => onApprove(approval.approvalId)}>{t('approval.approve')}</Button>
