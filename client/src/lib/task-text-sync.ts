@@ -355,6 +355,12 @@ export class TaskTextSyncCoordinator {
       const waiters = this.compositionWaiters.get(taskId);
       this.compositionWaiters.delete(taskId);
       waiters?.forEach((resolve) => resolve());
+      // 组词期间到达的远端文字现在合并；有请求在途时 mergeExternal 会继续排队到回包之后。
+      const deferred = this.pendingExternal.get(taskId);
+      if (deferred) {
+        this.pendingExternal.delete(taskId);
+        this.mergeExternal(taskId, deferred);
+      }
       // 组词结束后安排防抖保存；编辑器的最终 onUserEdit 会再刷新计时。
       const record = this.records.get(this.key(taskId));
       if (record && !textEqual(record.draft, record.base)) this.scheduleSave(taskId, this.saveDelay(this.key(taskId)));
@@ -756,6 +762,13 @@ export class TaskTextSyncCoordinator {
       // 记录还没建立（IndexedDB 读取中）：先按 revision 记住最新的远端文字，openTask 完成时再合并。
       const queued = this.pendingOpenText.get(taskId);
       if (!queued || queued.revision < remote.revision) this.pendingOpenText.set(taskId, { revision: remote.revision, title: remote.title, description: remote.description });
+      return;
+    }
+    // 组词期间不改草稿：替换编辑器内容会打断输入法，组词结果也会盖在新基线上、绕过冲突判断。
+    // 记下最新远端文字，setComposing(false) 收到最终输入后再三方合并。
+    if (this.composing.has(taskId)) {
+      const queued = this.pendingExternal.get(taskId);
+      if (!queued || queued.revision <= remote.revision) this.pendingExternal.set(taskId, remote);
       return;
     }
     if (remote.revision < record.base.revision) {

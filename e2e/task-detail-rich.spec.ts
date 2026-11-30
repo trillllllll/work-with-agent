@@ -119,6 +119,9 @@ test('删除正文中的图片后，图片记录仍可访问直到任务永久�
   await page.getByTestId(`task-row-${task.id}`).getByRole('button', { name: '图片生命周期', exact: true }).click();
   const detail = page.getByRole('dialog', { name: '任务详情', exact: true });
   const body = detail.getByLabel('详情', { exact: true });
+  // 图片选择框和编辑器在可信文字到达（textReady）后才挂载；先等它们就绪，再从页面脚本里直接取选择框。
+  await expect(body).toHaveAttribute('contenteditable', 'true');
+  await expect(detail.getByLabel('选择图片', { exact: true })).toBeAttached();
   const uploaded = page.waitForResponse((call) => call.request().method() === 'POST' && call.url().includes(`/api/tasks/${task.id}/images`));
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
