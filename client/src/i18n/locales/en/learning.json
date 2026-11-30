@@ -32,6 +32,11 @@
   "progress": "Mastered {{done}} / {{total}}",
   "mastery": "Mastery",
   "outline": "Outline",
+  "legacy": {
+    "show": "Search, outline and generated structure chart",
+    "hide": "Hide search and outline",
+    "searchActive": "A search or filter is active; clear it to hide"
+  },
   "mapView": "Map",
   "fit": "Fit canvas",
   "expand": "Expand all",
@@ -354,6 +359,39 @@
     "fitted": "Fitted to window, whole figure visible, {{percent}}%",
     "zoomed": "Zoom {{percent}}%",
     "canvas": "{{title}}, {{state}}, {{percent}}%",
-    "canvasHelp": "Drag or use the arrow keys to pan. Pinch or Ctrl + scroll to zoom. Plus and minus keys zoom, 0 fits to window."
+    "canvasHelp": "Drag or use the arrow keys to pan. Pinch or Ctrl + scroll to zoom. Plus and minus keys zoom, 0 fits to window.",
+    "map": {
+      "directory": "Directory",
+      "directoryHint": "Knowledge points drawn in the figure, listed under their group. This is not a study order.",
+      "closeDirectory": "Close directory",
+      "undrawn": "{{count}} knowledge points are not drawn in the figure yet.",
+      "detail": "Knowledge point details",
+      "howToRead": "How to read this figure",
+      "readHint": "Each marked box is a knowledge point. Select one to read its explanation, then open the original entry. Positions show structure, not study order.",
+      "declaredHint": "This figure declares these relationships: {{kinds}}. Selecting a point highlights the relationships connected to it.",
+      "separator": ", ",
+      "noDeclared": "This figure does not declare relationships between knowledge points. Its lines and notes are shown as drawn; their meaning is not inferred here.",
+      "noneForNode": "The figure declares no relationships for this knowledge point.",
+      "relations": "Relationships declared in the figure",
+      "outgoing": "{{relation}} → {{title}}",
+      "incoming": "{{title}} {{relation}} → this point",
+      "contains": "Contains {{title}}",
+      "containedBy": "Part of {{title}}",
+      "openEntry": "Open knowledge entry",
+      "noNote": "This knowledge point has no notes yet.",
+      "clear": "Clear selection",
+      "kindFilter": "Relationship types",
+      "allKinds": "All relationships",
+      "mastery": "Mastery",
+      "masteryHint": "Mastery is an optional overlay and is off by default",
+      "ignored": "{{count}} relationships in the figure point to knowledge points that are not drawn or no longer exist and were ignored.",
+      "kinds": {
+        "solid": "Solid line",
+        "dashed": "Dashed line",
+        "contain": "Contains",
+        "metadata": "Metadata",
+        "unspecified": "Unspecified type"
+      }
+    }
   }
 }

@@ -281,6 +281,71 @@ test('the figure zooms, fits, opens a full view and restores the sheet view and 
   expect(errors).toEqual([]);
 });
 
+// Synthetic topic whose figure declares relationships with data-edge-* (see readFigureRelations).
+async function seedDeclared(request: APIRequestContext, declare = true) {
+  const title = `系统图 ${randomUUID().slice(0, 8)}`;
+  const node = (ref: string, name: string) => ({ kind: 'learning.node.create', clientRef: ref, input: { mapId: { $ref: 'map' }, parentId: null, kind: 'item', title: name, detail: `${name}的合成说明。`, status: 'review', sortOrder: 0 } });
+  const box = (id: string, x: number, name: string) => `<g data-node-id="${id}"><rect x="${x}" y="40" width="160" height="50"/><text x="${x + 12}" y="70">${name}</text></g>`;
+  const edge = declare ? '<g data-edge-from="svc" data-edge-to="store" data-edge-kind="dashed" data-edge-label="写入"><path d="M180 65H260" stroke="#888" stroke-dasharray="4 3" fill="none"/></g><g data-legend-kind="dashed" data-legend-label="服务链路"/>'
+    : '<path d="M180 65H260" stroke="#888" stroke-dasharray="4 3" fill="none"/>';
+  const created = await write(request, '/api/v1/commands', { requestId: randomUUID(), commands: [
+    { kind: 'learning.map.create', clientRef: 'map', input: { title, goal: '验证学习地图主区' } },
+    node('svc', '服务节点'), node('store', '存储节点'),
+    { kind: 'learning.figure.save', input: { mapId: { $ref: 'map' }, nodeRefs: { svc: { $ref: 'svc' }, store: { $ref: 'store' } },
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 130">${box('svc', 20, '服务节点')}${edge}${box('store', 260, '存储节点')}</svg>` } },
+  ] });
+  return { mapId: created.results[0].id as string, svcId: created.results[1].id as string, storeId: created.results[2].id as string, title };
+}
+
+test('the learning map shows the figure with directory, declared relationships and the original entry', async ({ page, request, isMobile }) => {
+  const topic = await seedDeclared(request); const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(`/#/learning?map=${topic.mapId}`);
+  const map = page.getByTestId('learning-knowledge-map'); await expect(map).toBeVisible();
+  // The generated outline/tree chart and search are on demand, not a second diagram under the authored figure.
+  await expect(page.getByTestId('learning-legacy')).toHaveCount(0);
+  await expect(page.locator('.learning-map-chart')).toHaveCount(0);
+  const legacy = page.getByTestId('learning-legacy-toggle');
+  await expect(legacy).toHaveAttribute('aria-expanded', 'false');
+  await legacy.click();
+  await expect(page.getByTestId('learning-legacy').getByTestId('learning-search')).toBeVisible();
+  await legacy.click();
+  await expect(page.getByTestId('learning-legacy')).toHaveCount(0);
+  // Mastery starts off: the drawn point keeps its saved status but is painted neutrally.
+  const figure = map.getByTestId('learning-figure-frame-inline');
+  await expect(figure.getByTestId('learning-figure')).toHaveAttribute('data-mastery', 'off');
+  await expect(figure.locator('[data-figure-status=review]').first()).toBeVisible();
+  if (isMobile) await map.getByRole('button', { name: '目录', exact: true }).click();
+  const directory = page.getByTestId('learning-map-directory');
+  await directory.getByRole('button', { name: '服务节点' }).click();
+  const detail = map.getByTestId('learning-map-detail');
+  await expect(detail).toContainText('服务节点');
+  await expect(detail.getByTestId('learning-map-relations')).toContainText('写入 → 存储节点');
+  await expect(detail.getByTestId('learning-map-relations')).toContainText('服务链路');
+  await expect(figure.locator('[data-edge-from][data-figure-emphasis]')).toHaveCount(1);
+  await map.getByRole('button', { name: '掌握状态', exact: true }).click();
+  await expect(figure.getByTestId('learning-figure')).not.toHaveAttribute('data-mastery', /.*/);
+  await detail.getByRole('button', { name: '打开知识条目', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`map=${topic.mapId}.*node=${topic.svcId}`));
+  await expect(page.getByTestId('learning-workspace')).toBeVisible();
+  await page.getByTestId('learning-workspace').getByRole('button', { name: '返回' }).first().click();
+  await expect(page.getByTestId('learning-map-detail')).toContainText('服务节点');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('an unlabelled figure renders as drawn and says it declares no relationships', async ({ page, request, isMobile }) => {
+  const topic = await seedDeclared(request, false);
+  await page.goto(`/#/learning?map=${topic.mapId}`);
+  const map = page.getByTestId('learning-knowledge-map'); await expect(map).toBeVisible();
+  await expect(map.getByTestId('learning-map-kinds')).toHaveCount(0);
+  await expect(map.locator('[data-figure-dimmed]')).toHaveCount(0);
+  if (isMobile) await map.getByRole('button', { name: '目录', exact: true }).click();
+  await page.getByTestId('learning-map-directory').getByRole('button', { name: '存储节点' }).click();
+  await expect(map.getByTestId('learning-map-no-relations')).toBeVisible();
+  await expect(map.locator('[data-figure-dimmed]')).toHaveCount(0);
+});
+
 test('valid path and directly tagged shapes use saved mastery colours in both themes', async ({ page, request }) => {
   const shapes = ['<g data-node-id="closure"><path d="M20 20h200v60H20z" fill="red"/></g>', '<rect data-node-id="closure" x="20" y="20" width="200" height="60" fill="red"/>'];
   await openStudy(page);

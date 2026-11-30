@@ -20,6 +20,13 @@
 .learning-figure[data-clickable] [data-node-id][role=button] { cursor: pointer; outline: none; }
 .learning-figure[data-clickable] [data-node-id][role=button]:hover [data-figure-status], .learning-figure[data-clickable] [data-node-id][role=button][data-figure-status]:hover { stroke: var(--foreground); }
 .learning-figure[data-clickable] [data-node-id][role=button]:focus-visible [data-figure-status], .learning-figure[data-clickable] [data-node-id][role=button][data-figure-status]:focus-visible { stroke: var(--ring); stroke-width: 3; }
+/* Mastery is an optional overlay on the learning map page: off paints every drawn point neutrally. */
+.learning-figure[data-mastery=off] [data-figure-status]:not([data-figure-status=missing]) { fill: var(--card); stroke: var(--border); }
+.learning-figure[data-mastery=off] [data-figure-selected] { fill: color-mix(in srgb, var(--primary) 10%, var(--card)); stroke: var(--primary); stroke-width: 2.6; }
+/* Declared relationships only (data-edge-from); untagged artwork is never dimmed or recoloured. */
+.learning-figure [data-figure-dimmed] { opacity: .2; transition: opacity var(--control-duration); }
+.learning-figure [data-figure-related] [data-figure-status], .learning-figure [data-figure-related][data-figure-status] { stroke: var(--primary); stroke-width: 1.8; }
+.learning-figure [data-figure-emphasis] :is(path,line,polyline) { stroke-width: 3; }
 .dark .learning-figure svg > rect:not([data-figure-status]) { fill: var(--muted); stroke: var(--border); }
 .dark .learning-figure text { fill: var(--foreground); }
 @media (max-width: 767px) { .learning-figure svg { min-width: 560px; } }
@@ -43,6 +50,17 @@
 .learning-figure-frame > .learning-figure-controls { position: absolute; right: 6px; bottom: 6px; }
 .learning-figure-zoom { min-width: 42px; padding: 0 4px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 .learning-figure-zoom[data-fitted]::after { content: ' ✓'; color: var(--success); }
+
+/* 学习地图主区: directory · figure · detail on wide screens; the page stacks them on phones. */
+.learning-knowledge-map-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 12px; align-items: start; }
+.learning-knowledge-map-grid > .workspace-sheet { max-height: min(72dvh, 700px); position: sticky; top: 0; }
+@media (min-width: 768px) and (max-width: 1180px) { .learning-knowledge-map-grid { grid-template-columns: 180px minmax(0, 1fr) 270px; } }
+.learning-map-swatch { display: inline-block; width: 18px; height: 0; border-top: 2px solid currentColor; opacity: .75; }
+.learning-map-swatch[data-kind=dashed] { border-top-style: dashed; }
+.learning-map-swatch[data-kind=metadata] { border-top-style: dotted; }
+.learning-map-swatch[data-kind=contain] { height: 10px; border: 1.5px solid currentColor; border-radius: 3px; }
+.learning-map-swatch[data-kind=unspecified] { border-top-style: dashed; opacity: .4; }
+.learning-map-kind { padding: 1px 6px; border-radius: 6px; font-size: 11px; background: var(--muted); color: var(--muted-foreground); }
 
 /* Full view: an app-owned full-screen dialog above the sheet (the sheet is a popover-tier layer). */
 .learning-figure-fullscreen-overlay { z-index: var(--layer-popover); }

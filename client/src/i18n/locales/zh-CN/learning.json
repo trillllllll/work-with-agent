@@ -32,6 +32,11 @@
   "progress": "已掌握 {{done}} / {{total}}",
   "mastery": "掌握情况",
   "outline": "知识目录",
+  "legacy": {
+    "show": "搜索、知识目录与自动结构图",
+    "hide": "收起搜索与知识目录",
+    "searchActive": "正在搜索或筛选，清除后可收起"
+  },
   "mapView": "地图",
   "fit": "适应画布",
   "expand": "全部展开",
@@ -354,6 +359,39 @@
     "fitted": "已适应窗口，整张图可见，{{percent}}%",
     "zoomed": "缩放 {{percent}}%",
     "canvas": "{{title}}，{{state}}，{{percent}}%",
-    "canvasHelp": "拖动或方向键平移，双指或 Ctrl 加滚轮缩放，加号和减号键缩放，0 键适应窗口。"
+    "canvasHelp": "拖动或方向键平移，双指或 Ctrl 加滚轮缩放，加号和减号键缩放，0 键适应窗口。",
+    "map": {
+      "directory": "目录",
+      "directoryHint": "主图里画出的知识点，按所在分组排列，不代表学习顺序。",
+      "closeDirectory": "关闭目录",
+      "undrawn": "还有 {{count}} 个知识点没画进主图。",
+      "detail": "知识点详情",
+      "howToRead": "怎么读这张图",
+      "readHint": "每个标记的方块是一个知识点。点一个知识点读解释，再打开原知识条目。图上的位置只表达结构，不代表学习先后。",
+      "declaredHint": "这张图声明了以下关系：{{kinds}}。选中知识点会突出与它相连的关系。",
+      "separator": "、",
+      "noDeclared": "这张主图没有声明知识点之间的关系，图上的连线和标注按原样显示，这里不推断含义。",
+      "noneForNode": "主图没有声明与这个知识点相连的关系。",
+      "relations": "图中声明的关系",
+      "outgoing": "{{relation}} → {{title}}",
+      "incoming": "{{title}} {{relation}} → 本知识点",
+      "contains": "包含 {{title}}",
+      "containedBy": "属于 {{title}}",
+      "openEntry": "打开知识条目",
+      "noNote": "这个知识点还没有笔记。",
+      "clear": "取消选中",
+      "kindFilter": "关系类型",
+      "allKinds": "全部关系",
+      "mastery": "掌握状态",
+      "masteryHint": "掌握状态只作为叠加层显示，默认关闭",
+      "ignored": "主图里有 {{count}} 条关系指向未画出或已不存在的知识点，已忽略。",
+      "kinds": {
+        "solid": "实线关系",
+        "dashed": "虚线关系",
+        "contain": "包含",
+        "metadata": "元数据",
+        "unspecified": "未注明类型"
+      }
+    }
   }
 }

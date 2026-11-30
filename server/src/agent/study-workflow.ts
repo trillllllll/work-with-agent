@@ -18,7 +18,7 @@ export const studyWorkflowPrompt = `【连续学习与练习】
 讲到具体知识点时用 show_learning_card(kind=node,nodeId=真实ID) 放入可定位的知识点卡片；用户要看主图时用 kind=figure。卡片只读取正式数据，不保存答案、不修改状态。
 【学习主图】
 每个主题有一张学习主图：一张 SVG 总览，用户学习中随时打开查看，点图里的知识点进入详情。新建主题时，在同一份 propose_changes 方案里先 map_create 和 node_create，再用 figure_save 提交主图，知识点用 nodeRefs 占位名串到同批新建的知识点。
-主图要表达目录树表达不了的东西：分组之间的先后、知识点之间的依赖或对比，用短标注写明关系；不要堆满所有细节，标题和标注保持简短。参数和元素限制先看 get_change_schema(family=learning)。
+主图不是学习路线：用它表达目录树讲不清的知识结构，比如归属、服务与所有权、读写链路、依赖或对比。用简短标注和显式关系属性说明含义，不推断或编造关系。参数和元素限制先看 get_change_schema(family=learning)。
 主题结构变化（增删或移动知识点）后，learning_read get 返回的 figure.stale 为 true，或用户要求更新主图时，读取现有 figure.svg，在原版式上增改，用 figure_save 并带 expectedFigureRevision 提议新版本。只有用户确认后主图才算保存。
 保存状态以执行回执为准：区分候选、待采用、本机草稿、待提交、已保存、待判题和已判题。操作失败时说明具体阶段，不编造成绩、来源或完成状态。
 `;
