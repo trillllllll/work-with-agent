@@ -183,7 +183,9 @@
     "inbox": "Inbox",
     "organize": "Organize",
     "work": "Work",
-    "tools": "Tools"
+    "tools": "Tools",
+    "scrollUp": "Show earlier navigation",
+    "scrollDown": "Show more navigation"
   },
   "morePage": {
     "title": "Workspace",
