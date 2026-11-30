@@ -142,6 +142,74 @@
 .dovun-task-content .quadrant-lane .quadrant-completed { margin-top: 2px; border-top: 1px solid var(--workspace-divider); }
 .quadrant-hint { padding-inline: 4px; font-size: 12px; color: var(--muted-foreground); }
 
+/* 手机四象限页（App 给内容加 .is-mobile-quadrant，仅 <1024px）：页头一行 + 2×2 矩阵占满一屏。
+   高度按可见视口减去底部悬浮行的让位（--dovun-float-clearance，main 的 padding-bottom 同值），
+   所以最后一行不被导航 / AI 按钮和安全区盖住；四格等高，各自滚动，滚到底不带动整页。
+   行改成两列网格：左侧勾选是独立的整行高热区，标题最多两行，日期落在标题下方，右侧保留行菜单。 */
+@media (max-width: 1023px) {
+  :root .dovun-main .dovun-task-content.is-mobile-quadrant {
+    display: flex;
+    flex-direction: column;
+    height: calc(var(--assistant-viewport-height, 100dvh) - var(--dovun-float-clearance, 0px));
+    min-height: 0;
+    padding-bottom: 8px;
+  }
+  :root .dovun-main .is-mobile-quadrant > * { flex: none; }
+  :root .dovun-workspace .dovun-main .is-mobile-quadrant > .dovun-page-header { margin-bottom: 8px; padding-bottom: 0; }
+  .is-mobile-quadrant > .dovun-page-header > div { align-items: center; flex-wrap: nowrap; }
+  :root .dovun-main .is-mobile-quadrant > .quadrant-board { flex: 1 1 0; min-height: 0; gap: 0; }
+  .is-mobile-quadrant .quadrant-hint { display: none; }
+  .dovun-task-content.is-mobile-quadrant .quadrant-matrix {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 18rem;
+    padding: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .is-mobile-quadrant .quadrant-lane { padding: 0 0 4px; }
+  .is-mobile-quadrant .quadrant-lane + .quadrant-lane { border-top: 0; }
+  .is-mobile-quadrant .quadrant-lane:nth-child(odd) { border-right: 1px solid var(--workspace-divider); }
+  .is-mobile-quadrant .quadrant-lane:nth-child(n + 3) { border-top: 1px solid var(--workspace-divider); }
+  /* 优先级靠圆点、标题和淡色标题条辨认（不用左边框）。 */
+  .is-mobile-quadrant .quadrant-lane-header { align-items: center; gap: 6px; height: 32px; padding: 0 10px; background: color-mix(in srgb, var(--quadrant-accent) 10%, transparent); }
+  .is-mobile-quadrant .quadrant-dot { transform: none; }
+  .is-mobile-quadrant .quadrant-lane-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; letter-spacing: .02em; }
+  .is-mobile-quadrant .quadrant-lane-note { display: none; }
+  .is-mobile-quadrant .quadrant-lane-body { overscroll-behavior: contain; padding-inline: 2px; }
+  .is-mobile-quadrant .quadrant-empty { min-height: 48px; }
+  .is-mobile-quadrant .quadrant-lane .task-fold { min-height: 34px; padding-inline: 8px; }
+
+  .dovun-task-content.is-mobile-quadrant .quadrant-lane .task-row {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    column-gap: 0;
+    align-items: center;
+    height: auto;
+    min-height: 44px;
+    padding: 2px 0;
+  }
+  .is-mobile-quadrant .quadrant-lane .task-row .task-drag-handle { display: none; }
+  .is-mobile-quadrant .quadrant-lane .task-inline-check { grid-column: 1; grid-row: 1 / span 2; width: 34px; height: 100%; min-height: 40px; border-radius: 8px; }
+  .is-mobile-quadrant .quadrant-lane .task-inline-check:active { background: color-mix(in srgb, var(--quadrant-accent) 14%, transparent); }
+  .is-mobile-quadrant .quadrant-lane .task-inline-content { grid-column: 2; grid-row: 1; }
+  .is-mobile-quadrant .quadrant-lane .task-inline-open { padding-block: 5px 3px; }
+  .is-mobile-quadrant .quadrant-lane .task-inline-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .is-mobile-quadrant .quadrant-lane .task-inline-schedule { grid-column: 2; grid-row: 2; justify-self: start; padding-bottom: 4px; line-height: 15px; }
+  .is-mobile-quadrant .quadrant-lane .task-inline-recurrence { justify-self: end; padding-inline-end: 4px; }
+  .is-mobile-quadrant .quadrant-lane .task-row > [data-slot='dropdown-menu-trigger'] { grid-column: 3; grid-row: 1 / span 2; width: 26px; }
+}
+
 /* Collection and administration pages use one sheet for their repeated records. */
 .workspace-topics > header { padding: 0 0 24px; border: 0; }
 .workspace-topics .sidebar-topic-list { gap: 0; }

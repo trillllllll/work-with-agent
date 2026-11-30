@@ -14,6 +14,8 @@ type Props = RowProps & {
   showCompleted: boolean;
   onShowCompleted: (show: boolean) => void;
   onMoveQuadrant: (task: Task, priority: TaskPriority) => Promise<unknown>;
+  /** Render the board's own "show completed" toolbar row. Pages that put the toggle in their "···" menu pass false. */
+  showCompletedToggle?: boolean;
 };
 
 function sortTasks(tasks: Task[]) {
@@ -52,7 +54,7 @@ function DraggableRow({ task, row, skipClick }: { task: Task; row: RowProps; ski
   </div>;
 }
 
-export function QuadrantBoard({ tasks, showCompleted, onShowCompleted, onMoveQuadrant, ...row }: Props) {
+export function QuadrantBoard({ tasks, showCompleted, onShowCompleted, onMoveQuadrant, showCompletedToggle = true, ...row }: Props) {
   const { t } = useTranslation('plan');
   const skipClick = useRef(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }), useSensor(KeyboardSensor));
@@ -69,7 +71,7 @@ export function QuadrantBoard({ tasks, showCompleted, onShowCompleted, onMoveQua
     void onMoveQuadrant(task, target);
   };
   return <div className="quadrant-board" data-testid="quadrant-board">
-    <div className="quadrant-toolbar"><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showCompleted} onChange={(event) => onShowCompleted(event.target.checked)} />{t('shared.showCompleted')}</label></div>
+    {showCompletedToggle && <div className="quadrant-toolbar"><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showCompleted} onChange={(event) => onShowCompleted(event.target.checked)} />{t('shared.showCompleted')}</label></div>}
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={(event: DragStartEvent) => { skipClick.current = true; setDragId(String(event.active.id)); }} onDragCancel={() => { release(); setDragId(''); }} onDragEnd={handleDragEnd}>
       <Surface as="div" tone="sheet" className="list-surface quadrant-matrix">{quadrantDefinitions.map((definition) => <QuadrantLane key={definition.id} definition={definition} tasks={tasks.filter((task) => task.priority === definition.id)} row={row} showCompleted={showCompleted} skipClick={skipClick} />)}</Surface>
       <DragOverlay>

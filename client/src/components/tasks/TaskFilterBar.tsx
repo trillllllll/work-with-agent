@@ -3,7 +3,7 @@ import { Surface } from '@/components/ui/surface.js';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, Ellipsis, ListFilter, Search } from 'lucide-react';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
 import type { Tag, Topic, View } from '@/lib/api.js';
 import { t as translate } from '../../i18n/index.js';
 import { Button } from '@/components/ui/button.js';
@@ -80,10 +80,21 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
   </div>;
 }
 
-/** Page "···" menu that holds the list and tag filters, for pages whose filters are low-frequency (Today). */
-export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, onClear }: Pick<Props, 'page' | 'scoped' | 'filters' | 'topics' | 'tags' | 'onChange' | 'onClear'>) {
+type MenuProps = Pick<Props, 'page' | 'scoped' | 'filters' | 'topics' | 'tags' | 'onChange' | 'onClear'> & {
+  /** Optional view toggle shown first (Quadrant). It is a display choice, so it neither marks the menu filtered nor resets on clear. */
+  showCompleted?: { checked: boolean; onChange: (checked: boolean) => void };
+};
+
+/** Typing in a field inside the menu must not trigger the menu's typeahead or arrow-key focus; Escape still closes it. */
+const keepKeys = (event: { key: string; stopPropagation(): void }) => { if (event.key !== 'Escape') event.stopPropagation(); };
+
+/** Page "···" menu that holds the page's low-frequency filters (Today: list and tag; Quadrant: also status and dates). */
+export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, onClear, showCompleted }: MenuProps) {
   const { t } = useTranslation('tasks');
   const { parts, summary } = describeTaskFilters(page, scoped, filters, topics, tags);
+  // Same page rules as describeTaskFilters, so every filter the menu can set is also counted and cleared.
+  const showStatus = page !== 'today';
+  const showDates = page !== 'today';
   const active = parts.length > 0;
   const label = active ? t('taskFilter.moreFiltered', { summary }) : t('taskFilter.more');
   return <DropdownMenu modal={false}>
@@ -93,6 +104,19 @@ export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, 
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-56 overflow-y-auto">
+      {showCompleted && <>
+        <DropdownMenuCheckboxItem checked={showCompleted.checked} onCheckedChange={(checked) => showCompleted.onChange(checked === true)}>{translate('plan:shared.showCompleted')}</DropdownMenuCheckboxItem>
+        <DropdownMenuSeparator />
+      </>}
+      {showStatus && <>
+        <DropdownMenuLabel>{t('taskFilter.status')}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={filters.status} onValueChange={(status) => onChange({ status })}>
+          <DropdownMenuRadioItem value="all">{t('taskFilter.anyStatus')}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="open">{t('taskFilter.incomplete')}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="done">{t('taskFilter.completed')}</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+      </>}
       {!scoped && <>
         <DropdownMenuLabel>{t('taskFilter.list')}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={filters.topic} onValueChange={(topic) => onChange({ topic })}>
@@ -108,6 +132,14 @@ export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, 
           <DropdownMenuRadioItem value="">{t('taskFilter.allTags')}</DropdownMenuRadioItem>
           {tags.map((tag) => <DropdownMenuRadioItem key={tag.id} value={tag.id}>{tag.name}</DropdownMenuRadioItem>)}
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+      </>}
+      {showDates && <>
+        <DropdownMenuLabel>{t('taskFilter.date')}</DropdownMenuLabel>
+        <div className="grid gap-1.5 px-2 pb-2" role="group" aria-label={t('taskFilter.date')} onKeyDown={keepKeys}>
+          <Input className="h-9 w-full min-w-0 text-xs" type="date" aria-label={t('taskFilter.dateFrom')} value={filters.dueFrom} onChange={(event) => onChange({ dueFrom: event.target.value })} />
+          <Input className="h-9 w-full min-w-0 text-xs" type="date" aria-label={t('taskFilter.dateTo')} value={filters.dueTo} onChange={(event) => onChange({ dueTo: event.target.value })} />
+        </div>
         <DropdownMenuSeparator />
       </>}
       <DropdownMenuItem disabled={!active} onSelect={onClear}>{t('taskFilter.clear')}</DropdownMenuItem>

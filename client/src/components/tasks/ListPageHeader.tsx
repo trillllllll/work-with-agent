@@ -26,9 +26,11 @@ type Props = {
   onEditTopic: () => void;
   onNewTask: () => void;
   filterBar?: ReactNode;
+  /** Put `filterBar` (the "···" menu) at the end of the title row, as Today does. Defaults to Today only. */
+  headerFilter?: boolean;
 };
 
-export function ListPageHeader({ page, title, scoped, archived, today, detail, briefNotes, filterSummary, layout, onLayout, onOpenKnowledge, onEditTopic, onNewTask, filterBar }: Props) {
+export function ListPageHeader({ page, title, scoped, archived, today, detail, briefNotes, filterSummary, layout, onLayout, onOpenKnowledge, onEditTopic, onNewTask, filterBar, headerFilter = page === 'today' }: Props) {
   const { t } = useTranslation('tasks');
   if (page === 'inbox') return (
     <header className="dovun-page-header dovun-inbox-header">
@@ -64,7 +66,7 @@ export function ListPageHeader({ page, title, scoped, archived, today, detail, b
           {page === 'board' && detail && !archived && <Button variant="ghost" size="icon" aria-label={t('listPageHeader.editList', { name: detail.name })} onClick={onEditTopic}><Pencil /></Button>}
           {scoped && <Surface as="div" tone="input" className={cn('flex rounded-xl', page === 'board' ? 'gap-0.5' : 'glass-control p-1')}>{page === 'board' ? <><Button variant={layout === 'list' ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('listPageHeader.listLayout')} onClick={() => onLayout('list')}><LayoutList /></Button><Button variant={layout === 'board' ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('listPageHeader.boardLayout')} onClick={() => onLayout('board')}><Kanban /></Button><Button variant={layout === 'quadrant' ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('listPageHeader.quadrantLayout')} onClick={() => onLayout('quadrant')}><Grid2X2 /></Button></> : page !== 'quadrant' && <><Button variant={layout === 'list' ? 'secondary' : 'ghost'} size="sm" onClick={() => onLayout('list')}>{t('listPageHeader.listLayout')}</Button><Button variant={layout === 'board' ? 'secondary' : 'ghost'} size="sm" onClick={() => onLayout('board')}>{t('listPageHeader.boardLayout')}</Button></>}</Surface>}
           {(scoped || page === 'today') && !archived && page !== 'board' && page !== 'quadrant' && <Button onClick={onNewTask}><Plus />{t('listPageHeader.newTask')}</Button>}
-          {page === 'today' && filterBar}
+          {headerFilter && page !== 'board' && filterBar}
         </div>
       </div>
     </header>
