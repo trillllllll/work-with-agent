@@ -13,6 +13,7 @@ data/
 exports/
 snapshots/
 *.ndjson
+*.ndjson.meta.json
 !core/fixtures/*.ndjson
 !web/**/*.ndjson
 

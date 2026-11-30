@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { tx } from '../db.js';
 import { BenchError, nowIso, sameIdSet } from '../util.js';
 import { PROVIDERS, buildTask, validateLabel } from './adapter.js';
+import { claudeProviderId, resolveClaudeConfig, runClaudeAttempt } from './claude-code.js';
 
 const WORKER = fileURLToPath(new URL('./worker.js', import.meta.url));
 const MAX_OUTPUT = 256 * 1024;
@@ -85,12 +86,22 @@ function commitSuccess(db, job, provider, label) {
  */
 export async function runLabeling(db, opts = {}) {
   const { provider = 'synthetic', providerConfig = {}, concurrency = 2, timeoutMs = 5000, maxAttempts = 3, retryFailed = false } = opts;
-  const providerPath = PROVIDERS[provider];
-  if (!providerPath) throw new BenchError('UNKNOWN_PROVIDER', `未注册的 provider：${provider}（本轮只有 synthetic）`);
   for (const [k, v, lo, hi] of [['concurrency', concurrency, 1, 16], ['timeoutMs', timeoutMs, 100, 600000], ['maxAttempts', maxAttempts, 1, 10]]) {
     if (!Number.isInteger(v) || v < lo || v > hi) throw new BenchError('BAD_OPTION', `${k} 必须是 ${lo}..${hi} 的整数`);
   }
-  const providerId = `${provider}@1`;
+  // Pick the executor. Every check happens here, before any job is touched or any process is spawned.
+  let execute;
+  let providerId;
+  if (provider === 'claude-code') {
+    const cfg = resolveClaudeConfig(opts.claude ?? {});
+    providerId = claudeProviderId(cfg);
+    execute = ({ task }) => runClaudeAttempt(cfg, { task, timeoutMs });
+  } else {
+    const providerPath = PROVIDERS[provider];
+    if (!providerPath) throw new BenchError('UNKNOWN_PROVIDER', `未注册的 provider：${provider}（可选 synthetic、claude-code）`);
+    providerId = `${provider}@1`;
+    execute = ({ task, meta }) => runWorker({ providerPath, config: providerConfig, task, meta, timeoutMs });
+  }
   const now = nowIso();
   // Crash recovery: anything left "running" by a dead process goes back to the queue.
   db.prepare("UPDATE label_jobs SET status='queued', updated_at=? WHERE status='running'").run(now);
@@ -122,13 +133,7 @@ export async function runLabeling(db, opts = {}) {
       summary.attempts += 1;
       markRunning.run(attempt, nowIso(), job.case_id, job.lane);
       const t0 = Date.now();
-      const r = await runWorker({
-        providerPath,
-        config: providerConfig,
-        task,
-        meta: { caseId: job.case_id, lane: job.lane, attempt },
-        timeoutMs,
-      });
+      const r = await execute({ task, meta: { caseId: job.case_id, lane: job.lane, attempt } });
       let label = null;
       let error = r.ok ? null : r.error;
       if (r.ok) {
