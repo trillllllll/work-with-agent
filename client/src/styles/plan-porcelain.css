@@ -185,7 +185,6 @@
 }
 
 :root:not(.dark) .plan-timed-when {
-  padding-inline-end: 20px;
   color: var(--preview-secondary);
 }
 

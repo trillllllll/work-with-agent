@@ -156,6 +156,35 @@
   background: var(--selected);
 }
 
+/* 详情按钮铺满整张卡片，内边距沿用卡片的密度档。
+   显示完成圆点时，按钮内容让出右侧 44px，标题和时间不落在圆点的点击区下面。 */
+.plan-timed-task .plan-task-open {
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  border-radius: inherit;
+  outline-offset: -2px;
+}
+
+.plan-timed-task[data-tier="point"] .plan-task-open {
+  justify-content: center;
+}
+
+.plan-timed-task:has(> .plan-task-check) .plan-task-open {
+  padding-inline-end: 44px;
+}
+
+/* 并排后宽度放不下两个 44px 的独立目标：不显示圆点，整张卡片打开详情，在详情里完成或重开。 */
+@container plan-card (max-width: 87.98px) {
+  .plan-timed-task .plan-task-check {
+    display: none;
+  }
+
+  .plan-timed-task:has(> .plan-task-check) .plan-task-open {
+    padding-inline-end: inherit;
+  }
+}
+
 .plan-timed-task .plan-task-title {
   font-size: 13px;
   line-height: 19px;
@@ -175,7 +204,6 @@
   font-variant-numeric: tabular-nums;
   min-width: 0;
   width: 100%;
-  padding-right: 44px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -519,7 +547,6 @@
 }
 
 :root:not(.dark) .plan-timed-when {
-  padding-inline-end: 20px;
   color: var(--porcelain-secondary);
 }
 
