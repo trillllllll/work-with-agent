@@ -13,6 +13,27 @@ export type LearningFigureView = { svg: string; revision: number; nodeIds: strin
 
 const learningFailure = (code: string, message: string, status = 400) => new DomainError(code, message, status);
 const NODE_ATTRIBUTE = 'data-node-id';
+// Optional declared relationships, read by the client's learning map. Absent attributes mean "no declared relationships".
+const EDGE_FROM = 'data-edge-from';
+const EDGE_TO = 'data-edge-to';
+export const FIGURE_EDGE_KINDS = ['solid', 'dashed', 'contain', 'metadata'] as const;
+const LABEL_LIMIT = 120;
+
+/** Kinds come from a closed list and labels are short single-line text; anything else is rejected rather than stored. */
+function checkRelationMetadata(element: XmlElement, bad: Set<string>) {
+  for (const name of ['data-edge-kind', 'data-legend-kind']) {
+    if (!element.hasAttribute(name)) continue;
+    const value = element.getAttribute(name) ?? '';
+    if (!(FIGURE_EDGE_KINDS as readonly string[]).includes(value)) bad.add(`${name}="${value.slice(0, 40)}"`);
+  }
+  for (const name of ['data-edge-label', 'data-legend-label']) {
+    if (!element.hasAttribute(name)) continue;
+    const value = element.getAttribute(name) ?? '';
+    // eslint-disable-next-line no-control-regex
+    if ([...value].length > LABEL_LIMIT || /[\u0000-\u001f\u007f]/.test(value)) bad.add(name);
+  }
+  if (element.hasAttribute('data-legend-kind') !== element.hasAttribute('data-legend-label')) bad.add('data-legend-kind/data-legend-label');
+}
 
 type XmlElement = { getAttribute(name: string): string | null; setAttribute(name: string, value: string): void; hasAttribute(name: string): boolean; childNodes: ArrayLike<XmlElement>; nodeType: number };
 
@@ -40,16 +61,31 @@ export async function prepareFigure(tx: Db, mapId: string, source: string, nodeR
   const live = new Set(structure.filter(item => item.kind === 'item').map(item => item.id));
   const found = new Set<string>();
   const unknown = new Set<string>();
+  const resolve = (raw: string) => Object.prototype.hasOwnProperty.call(nodeRefs, raw) ? nodeRefs[raw] : raw;
+  const edges: Array<{ element: XmlElement; from: string | null; to: string | null }> = [];
+  const badMetadata = new Set<string>();
   walk(document.documentElement, element => {
+    if (element.hasAttribute(EDGE_FROM) || element.hasAttribute(EDGE_TO)) edges.push({ element, from: element.getAttribute(EDGE_FROM), to: element.getAttribute(EDGE_TO) });
+    checkRelationMetadata(element, badMetadata);
     if (!element.hasAttribute(NODE_ATTRIBUTE)) return;
     const raw = element.getAttribute(NODE_ATTRIBUTE) ?? '';
-    const id = Object.prototype.hasOwnProperty.call(nodeRefs, raw) ? nodeRefs[raw] : raw;
+    const id = resolve(raw);
     if (!live.has(id)) { unknown.add(raw); return; }
     if (id !== raw) element.setAttribute(NODE_ATTRIBUTE, id);
     found.add(id);
   });
   if (unknown.size) throw learningFailure('INVALID_FIGURE_NODE', `学习主图引用了不属于这个主题的知识点：${[...unknown].slice(0, 5).join('、')}`);
   if (!found.size) throw learningFailure('INVALID_FIGURE', '学习主图至少要用 data-node-id 标出一个知识点');
+  if (badMetadata.size) throw learningFailure('INVALID_FIGURE_EDGE', `学习主图的关系标注无效：${[...badMetadata].slice(0, 5).join('、')}`);
+  // Declared relationships use the same placeholder mapping, and both ends must be points drawn in this figure.
+  const dangling = new Set<string>();
+  for (const edge of edges) {
+    const from = edge.from === null ? null : resolve(edge.from), to = edge.to === null ? null : resolve(edge.to);
+    if (from === null || to === null || from === to || !found.has(from) || !found.has(to)) { dangling.add(`${edge.from ?? '?'}→${edge.to ?? '?'}`); continue; }
+    if (from !== edge.from) edge.element.setAttribute(EDGE_FROM, from);
+    if (to !== edge.to) edge.element.setAttribute(EDGE_TO, to);
+  }
+  if (dangling.size) throw learningFailure('INVALID_FIGURE_EDGE', `学习主图的关系两端必须是图中画出的本主题知识点：${[...dangling].slice(0, 5).join('、')}`);
   // Re-run the policy so the stored text is canonical after the placeholder swap.
   const svg = sanitizeSvg(new XMLSerializer().serializeToString(document as never));
   return { svg, nodeIds: [...found].sort(), structureHash: figureStructureHash(structure) };

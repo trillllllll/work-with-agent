@@ -279,7 +279,7 @@ export function registerLearningCommands() {
   });
   registerCommandHandler('learning.figure.save', {
     forceProposal: true,
-    description: '保存主题的学习主图（SVG）。知识点用 data-node-id 标记真实 ID，或用 nodeRefs 把占位名映射到同批新建的知识点。已有主图时须带 expectedRevision。',
+    description: '保存主题的学习主图（SVG）。知识点用 data-node-id 标记真实 ID，或用 nodeRefs 把占位名映射到同批新建的知识点。可选用 data-edge-from / data-edge-to（与 data-node-id 同样解析，须是图中画出的知识点）、data-edge-kind（solid|dashed|contain|metadata）和 data-edge-label 声明关系。已有主图时须带 expectedRevision。',
     inputSchema: jsonSchema(figureSave),
     inspect: async (tx, _actor, command) => {
       const input = figureSave.parse(command.input ?? {});

@@ -111,6 +111,66 @@ describe('learning figure (学习主图)', () => {
     expect(review.consequences.join('')).toContain('学习主图');
   });
 
+  const edge = (from: string, to: string, extra = '') => `<g data-edge-from="${from}" data-edge-to="${to}"${extra}><path d="M80 15H120" stroke="#888" fill="none"/></g>`;
+  const withEdges = (ids: string[], edges: string) => svg(...ids).replace('</svg>', `${edges}</svg>`);
+
+  it('resolves declared relationship ends with the same placeholders as data-node-id and keeps real ids', async () => {
+    const result = await submit([
+      { kind: 'learning.map.create', clientRef: 'map', input: { title: 'Edges', goal: '' } },
+      { kind: 'learning.node.create', clientRef: 'svc', input: { mapId: { $ref: 'map' }, parentId: null, kind: 'item', title: 'Service', detail: '', sortOrder: 0 } },
+      { kind: 'learning.node.create', clientRef: 'store', input: { mapId: { $ref: 'map' }, parentId: null, kind: 'item', title: 'Store', detail: '', sortOrder: 1 } },
+      { kind: 'learning.figure.save', input: { mapId: { $ref: 'map' }, nodeRefs: { svc: { $ref: 'svc' }, store: { $ref: 'store' } },
+        svg: withEdges(['svc', 'store'], `${edge('svc', 'store', ' data-edge-kind="dashed" data-edge-label="writes"')}<g data-legend-kind="dashed" data-legend-label="Service path"/>`) } },
+    ]);
+    const [map, svc, store, figure] = result.results;
+    expect(figure.svg).toContain(`data-edge-from="${svc.id}"`);
+    expect(figure.svg).toContain(`data-edge-to="${store.id}"`);
+    expect(figure.svg).not.toMatch(/data-edge-(from|to)="(svc|store)"/);
+    expect(figure.svg).toContain('data-edge-kind="dashed"');
+    expect(figure.svg).toContain('data-legend-label="Service path"');
+    // Real ids pass through unchanged on a later save, including one end mapped and one end real.
+    const again = (await submit([{ kind: 'learning.figure.save', expectedRevision: 1, input: { mapId: map.id, nodeRefs: { s: svc.id },
+      svg: withEdges(['s', store.id], edge('s', store.id, ' data-edge-kind="contain"')) } }])).results[0];
+    expect(again.svg).toContain(`data-edge-from="${svc.id}"`);
+    expect(again.svg).toContain(`data-edge-to="${store.id}"`);
+    expect(again.svg).not.toContain('data-edge-from="s"');
+  });
+
+  it('leaves figures without declared relationships byte-for-byte as before', async () => {
+    const { map, a, b } = await topic();
+    const saved = (await submit([{ kind: 'learning.figure.save', input: { mapId: map.id, svg: svg(a.id, b.id) } }])).results[0];
+    expect(saved.svg).not.toContain('data-edge');
+    expect(saved.svg).toBe((await submit([{ kind: 'learning.figure.save', expectedRevision: 1, input: { mapId: map.id, svg: svg(a.id, b.id) } }])).results[0].svg);
+  });
+
+  it('rejects relationships that point outside the drawn points or carry unsupported metadata', async () => {
+    const { map, a, b, group } = await topic();
+    const other = (await submit([
+      { kind: 'learning.map.create', clientRef: 'other', input: { title: 'Other', goal: '' } },
+      { kind: 'learning.node.create', input: { mapId: { $ref: 'other' }, parentId: null, kind: 'item', title: 'X', detail: '', sortOrder: 0 } },
+    ])).results[1];
+    const save = (ids: string[], edges: string) => submit([{ kind: 'learning.figure.save', input: { mapId: map.id, svg: withEdges(ids, edges) } }]);
+    const invalid = { code: 'INVALID_FIGURE_EDGE' };
+    await expect(save([a.id], edge(a.id, 'ghost'))).rejects.toMatchObject(invalid);
+    await expect(save([a.id], edge(a.id, other.id))).rejects.toMatchObject(invalid);
+    await expect(save([a.id], edge(a.id, group.id))).rejects.toMatchObject(invalid);
+    await expect(save([a.id], edge(a.id, b.id))).rejects.toMatchObject(invalid); // b is live but not drawn
+    await expect(save([a.id, b.id], edge(a.id, a.id))).rejects.toMatchObject(invalid);
+    await expect(save([a.id, b.id], `<g data-edge-from="${a.id}"><path d="M0 0H9"/></g>`)).rejects.toMatchObject(invalid);
+    await expect(save([a.id, b.id], edge(a.id, b.id, ' data-edge-kind="owns"'))).rejects.toMatchObject(invalid);
+    await expect(save([a.id, b.id], edge(a.id, b.id, ` data-edge-label="${'x'.repeat(121)}"`))).rejects.toMatchObject(invalid);
+    await expect(save([a.id, b.id], '<g data-legend-kind="dashed"/>')).rejects.toMatchObject(invalid);
+    // The SVG policy still applies to edge elements.
+    await expect(save([a.id, b.id], `<g data-edge-from="${a.id}" data-edge-to="${b.id}" onclick="alert(1)"/>`)).rejects.toMatchObject({ code: 'INVALID_FIGURE' });
+    expect(await prisma.learningFigure.count()).toBe(0);
+  });
+
+  it('documents explicit relationship attributes in the figure_save guidance', async () => {
+    const { changeSchemaDocument } = await import('./agent/capabilities.js');
+    const notes = JSON.stringify(changeSchemaDocument('learning'));
+    for (const word of ['data-edge-from', 'data-edge-to', 'data-edge-kind', 'solid|dashed|contain|metadata', 'data-legend-kind']) expect(notes).toContain(word);
+  });
+
   it('validates figure_save arguments before a proposal is created', () => {
     expect(validateLearningArguments({ action: 'figure_save', mapId: 'm', svg: svg('n1') })).toBeNull();
     expect(validateLearningArguments({ action: 'figure_save', mapId: 'm', svg: '<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>' })).toContain('安全规则');

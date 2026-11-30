@@ -1203,6 +1203,8 @@ export const en: Record<string, string> = {
   "学习主图不符合 SVG 安全规则：{0}": "The learning figure does not meet the SVG safety rules: {0}",
   "学习主图引用了不属于这个主题的知识点：{0}": "The learning figure refers to knowledge points outside this topic: {0}",
   "学习主图至少要用 data-node-id 标出一个知识点": "Mark at least one knowledge point in the learning figure with data-node-id.",
+  "学习主图的关系标注无效：{0}": "The relationship markup in the learning figure is invalid: {0}",
+  "学习主图的关系两端必须是图中画出的本主题知识点：{0}": "Both ends of a relationship in the learning figure must be knowledge points of this topic drawn in the figure: {0}",
   "只有学习助手的会话可以绑定学习主题": "Only study assistant conversations can be bound to a learning topic.",
   "learningMapId 无效": "Invalid learningMapId.",
   "学习主题不存在": "The learning topic does not exist."

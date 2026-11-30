@@ -12,7 +12,12 @@ import {
 } from './figure-view.js';
 
 type Mode = 'inline' | 'fullscreen';
-type FigureProps = { svg: string; nodes: LearningNode[]; currentId?: string; selectedId?: string; onPick?: (id: string) => void; label: string };
+type FigureProps = { svg: string; nodes: LearningNode[]; currentId?: string; selectedId?: string; onPick?: (id: string) => void; label: string;
+  mastery?: boolean; emphasis?: { nodeIds: string[]; edgeKeys: string[] } | null;
+  /** Largest inline height in px; the study sheet keeps the default so its detail card stays reachable. */
+  inlineMaxHeight?: number;
+  /** Also move the inline view to a newly selected point (selection can come from outside the figure, e.g. a directory). */
+  revealSelection?: boolean };
 const INSETS: Record<Mode, FigureInsets> = { inline: { top: 8, right: 8, bottom: 8, left: 8 }, fullscreen: { top: 16, right: 16, bottom: 72, left: 16 } };
 const PAN_STEP = 60;
 const DRAG_SLOP = 6;
@@ -51,7 +56,7 @@ type Gesture =
   | { kind: 'press' | 'pan'; id: number; startX: number; startY: number; view: FigureView }
   | { kind: 'pinch'; distance: number; scale: number; anchorX: number; anchorY: number };
 
-function FigureCanvas({ mode, svg, nodes, currentId, selectedId, onPick, label, dock, moreRef, onToggleFullscreen }: FigureProps & {
+function FigureCanvas({ mode, svg, nodes, currentId, selectedId, onPick, label, mastery, emphasis, inlineMaxHeight = 360, revealSelection, dock, moreRef, onToggleFullscreen }: FigureProps & {
   mode: Mode; dock?: ReactNode; moreRef?: Ref<HTMLButtonElement>; onToggleFullscreen: () => void;
 }) {
   const { t } = useTranslation('learning');
@@ -96,9 +101,9 @@ function FigureCanvas({ mode, svg, nodes, currentId, selectedId, onPick, label, 
     if (mode !== 'inline' || !size || !element || !frame.current) return;
     const width = frame.current.clientWidth;
     const scale = Math.min(1, Math.max((width - inset.left - inset.right) / size.width, FIGURE_READABLE_SCALE));
-    const cap = Math.min(window.innerHeight * 0.46, 360);
+    const cap = inlineMaxHeight > 360 ? Math.min(window.innerHeight * 0.72, inlineMaxHeight) : Math.min(window.innerHeight * 0.46, inlineMaxHeight);
     element.style.height = `${Math.round(Math.max(120, Math.min(cap, size.height * scale + inset.top + inset.bottom)))}px`;
-  }, [mode, inset]);
+  }, [mode, inset, inlineMaxHeight]);
 
   const nodeRect = useCallback((id?: string) => {
     if (!id || !layer.current) return null;
@@ -142,7 +147,7 @@ function FigureCanvas({ mode, svg, nodes, currentId, selectedId, onPick, label, 
 
   // In the full view a newly selected node is moved clear of the docked detail card.
   useEffect(() => {
-    if (mode !== 'fullscreen' || !selectedId || !content.current) return;
+    if ((mode !== 'fullscreen' && !revealSelection) || !selectedId || !content.current) return;
     const rect = nodeRect(selectedId);
     if (!rect) return;
     const frameId = requestAnimationFrame(() => { if (content.current) paint(revealView(view.current, rect, box(), content.current, inset, revealMargin())); });
@@ -273,7 +278,7 @@ function FigureCanvas({ mode, svg, nodes, currentId, selectedId, onPick, label, 
         if (node?.matches(':focus-visible') && rect && size) paint(revealView(view.current, rect, box(), size, inset, revealMargin()));
       }}>
       <div ref={layer} className="learning-figure-layer">
-        <LearningFigure svg={svg} nodes={nodes} currentId={currentId} selectedId={selectedId} onPick={onPick} label={label} className="learning-figure-zoomable" />
+        <LearningFigure svg={svg} nodes={nodes} currentId={currentId} selectedId={selectedId} onPick={onPick} label={label} mastery={mastery} emphasis={emphasis} className="learning-figure-zoomable" />
       </div>
     </div>
     <span id={helpId} hidden>{t('figure.canvasHelp')}</span>
