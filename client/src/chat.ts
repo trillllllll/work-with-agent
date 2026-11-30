@@ -71,6 +71,8 @@ export type ChatMessage = {
   parts?: ChatPart[];
   partsJson?: string | null;
   failure?: AssistantFailure;
+  /** A tool row whose assistant call is in a page not loaded yet; it stays hidden until that row arrives. */
+  pairedOutside?: boolean;
 };
 
 export type ToolActivityStatus = 'running' | 'done' | 'error' | 'pending' | 'rejected';
@@ -107,6 +109,7 @@ export type Approval = {
   requestedOperations?: unknown[];
   reversesApprovalId?: string | null;
   assistantMessageId?: string;
+  proposalId?: string;
 };
 
 export type ToolResult = { success: boolean; data?: unknown; error?: string; code?: string };
@@ -406,7 +409,7 @@ export function pairToolMessages(messages: ChatMessage[], approvals: Approval[] 
   const visible: ChatMessage[] = [];
   for (const message of messages) {
     if (message.role === 'tool') {
-      if (message.toolCallId && claimed(message.toolCallId)) continue;
+      if (message.toolCallId && (claimed(message.toolCallId) || message.pairedOutside)) continue;
       const legacy = legacyActivity(message);
       const host = [...visible].reverse().find((item) => item.role === 'assistant');
       if (host) host.tools = [...(host.tools ?? []), legacy];

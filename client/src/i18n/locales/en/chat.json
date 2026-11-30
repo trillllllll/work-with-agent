@@ -371,7 +371,10 @@
   },
   "messageList": {
     "empty": "Tell the agent what you want to move forward. Read-only actions run immediately. Task changes ask for approval first.",
-    "jumpToBottom": "Back to bottom"
+    "jumpToBottom": "Back to bottom",
+    "loadOlder": "Load earlier messages",
+    "loadingOlder": "Loading earlier messages…",
+    "retryOlder": "Retry loading earlier messages"
   },
   "sourceLinks": {
     "label": "Sources for this reply",

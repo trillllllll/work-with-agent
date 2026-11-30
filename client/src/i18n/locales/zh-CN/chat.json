@@ -360,7 +360,10 @@
   },
   "messageList": {
     "empty": "告诉 Agent 你想推进什么。只读操作会直接执行，修改任务前会请求审核。",
-    "jumpToBottom": "回到底部"
+    "jumpToBottom": "回到底部",
+    "loadOlder": "加载更早的消息",
+    "loadingOlder": "正在读取更早的消息…",
+    "retryOlder": "重新加载更早的消息"
   },
   "sourceLinks": {
     "label": "本次查阅的来源",

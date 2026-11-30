@@ -26,6 +26,7 @@ import { activeRunView, followRun, resumeRun, runEvents, runView, scheduleRun, s
 import { approvalView } from './agent/views.js';
 import { mergeModelUsage, readOpenAIUsage, type ModelUsage, type ModelUsageFrame } from './agent/model-usage.js';
 import { assistantFailure } from './agent/assistant-failure.js';
+import { approvalsForPage, approvalsForWindow, citationRunIds, encodeHistoryCursor, HISTORY_PAGE_DEFAULT, readHistoryFrom, readHistoryTail, toolRowsPairedOutside, type HistoryCursor } from './agent/conversation-history.js';
 import { errorCodeOf, logModelCall, newModelCallId, readSafeUpstreamError, summarizeRequest, upstreamRequestId, type ModelCallRecord, type ModelCallTrace, type SafeUpstreamError } from './agent/model-diagnostics.js';
 
 export type { ModelUsage } from './agent/model-usage.js';
@@ -424,7 +425,20 @@ export class AgentService {
     });
   }
   async messages(conversationId: string) { return (await this.snapshot(conversationId)).messages; }
-  async snapshot(conversationId: string) {
+  /**
+   * Without options this is the full snapshot every existing caller relies on.
+   * With `limit` (and optionally `from`, the client's window start) it returns
+   * only the latest turns plus `history` for paging back with `history()`.
+   */
+  snapshot(conversationId: string): ReturnType<AgentService['fullSnapshot']>;
+  snapshot(conversationId: string, options: { limit?: number; from?: HistoryCursor }): ReturnType<AgentService['windowSnapshot']>;
+  snapshot(conversationId: string, options?: { limit?: number; from?: HistoryCursor }): ReturnType<AgentService['fullSnapshot']> | ReturnType<AgentService['windowSnapshot']>;
+  snapshot(conversationId: string, options?: { limit?: number; from?: HistoryCursor }) {
+    if (options) return this.windowSnapshot(conversationId, options.limit ?? HISTORY_PAGE_DEFAULT, options.from);
+    return this.fullSnapshot(conversationId);
+  }
+  /** Full history; kept public only so `snapshot`'s overloads can name its type. Call `snapshot`. */
+  async fullSnapshot(conversationId: string) {
     return prisma.$transaction(async (tx) => {
       const conversation = await tx.conversation.findUnique({ where: { id: conversationId } });
       if (!conversation) throw Object.assign(new Error('会话不存在'), { status: 404 });
@@ -437,26 +451,12 @@ export class AgentService {
         ? await tx.agentRunEvent.findFirst({ where: { runId: active.id, type: 'context_stats' }, orderBy: { seq: 'desc' }, select: { dataJson: true } })
         : await tx.agentRunEvent.findFirst({ where: { runId: { in: runs.map(run => run.id) }, type: 'context_stats' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { dataJson: true } });
       const liveMessageId = active && ['queued', 'running'].includes(active.state) ? (JSON.parse(active.cursorJson) as { assistantMessageId?: string }).assistantMessageId : null;
-      const contexts = new Map(runs.map((run) => [run.sourceUserMessageId, (() => { const { timeZoneSource, ...context } = JSON.parse(run.contextJson); return context; })()]));
+      const contexts = runContexts(runs);
       return {
         identityId: conversation.identityId,
         webSearchEnabled: conversation.webSearchEnabled,
         learningMapId: conversation.learningMapId,
-        messages: messages.map((message) => {
-          const stale = message.status !== 'streaming' || message.id !== liveMessageId;
-          const blocks = parseMessageBlocks(message.blocksJson).map((block) => stale && block.status === 'pending' ? { ...block, status: 'error' as const, error: '回复已中断，内容未完成' } : block);
-          const citationPart = (JSON.parse(message.partsJson || '[]') as Array<{ type: string; runId?: string; sources?: AssistantSource[] }>).find(part => part.type === 'assistant_citations');
-          const reasoning = readAssistantReasoning(message.partsJson);
-          if (reasoning?.status === 'streaming' && stale) { reasoning.status = 'interrupted'; }
-          return ({ ...message,
-          ...(reasoning ? { reasoning } : {}),
-          ...(citationPart ? { runId: citationPart.runId, citationSources: citationPart.sources ?? [] } : {}),
-          ...(blocks.length ? { blocksJson: JSON.stringify({ schemaVersion: 1, blocks }), content: projectBlocks(blocks) } : {}),
-          status: message.status === 'streaming' && message.id !== liveMessageId ? 'completed' : message.status,
-          ...(message.role === 'assistant' && message.status === 'failed' ? { failure: assistantFailure(message.partsJson, citationPart?.runId ? runById.get(citationPart.runId) : undefined) } : {}),
-          ...(message.role === 'user' ? { context: contexts.get(message.id) ?? null } : {}),
-          sources: (JSON.parse(message.partsJson || '[]') as Array<{ type: string; sources?: AssistantSource[] }>).filter((part) => part.type === 'assistant_sources').flatMap((part) => part.sources ?? []),
-        }); }),
+        messages: messages.map((message) => projectSnapshotMessage(message, liveMessageId, runById, contexts)),
         approvals,
         contextStats: contextEvent ? JSON.parse(contextEvent.dataJson).contextStats : null,
         watermarks: Object.fromEntries(runs.map((run) => [run.id, run.nextEventSeq])),
@@ -464,7 +464,94 @@ export class AgentService {
       };
     });
   }
+  /** The latest turns of a conversation; the payload no longer grows with the whole history. */
+  async windowSnapshot(conversationId: string, limit: number, from?: HistoryCursor) {
+    return prisma.$transaction(async (tx) => {
+      const conversation = await tx.conversation.findUnique({ where: { id: conversationId } });
+      if (!conversation) throw Object.assign(new Error('会话不存在'), { status: 404 });
+      const kept = from ? await readHistoryFrom<MessageRow>(tx, conversationId, from) : null;
+      // The kept range grew past its bound: start over from the latest turns.
+      const reset = Boolean(from && !kept);
+      const page = kept ?? await readHistoryTail<MessageRow>(tx, conversationId, limit);
+      const rows = page.rows;
+      const since = rows[0]?.createdAt ?? '';
+      const ids = rows.map(row => row.id);
+      const cited = [...citationRunIds(rows)];
+      const runs = await tx.agentRun.findMany({
+        where: { conversationId, OR: [{ createdAt: { gte: since } }, { updatedAt: { gte: since } }, { sourceUserMessageId: { in: ids } }, { id: { in: cited } }, ...(conversation.activeRunId ? [{ id: conversation.activeRunId }] : [])] },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, state: true, pauseReason: true, errorCode: true, errorMessage: true, nextEventSeq: true, sourceUserMessageId: true, contextJson: true, cursorJson: true },
+      });
+      const runById = new Map(runs.map(run => [run.id, run]));
+      const active = runs.find((run) => run.id === conversation.activeRunId) ?? null;
+      const contextEvent = active
+        ? await tx.agentRunEvent.findFirst({ where: { runId: active.id, type: 'context_stats' }, orderBy: { seq: 'desc' }, select: { dataJson: true } })
+        : await tx.agentRunEvent.findFirst({ where: { run: { conversationId }, type: 'context_stats' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { dataJson: true } });
+      const liveMessageId = active && ['queued', 'running'].includes(active.state) ? (JSON.parse(active.cursorJson) as { assistantMessageId?: string }).assistantMessageId : null;
+      const contexts = runContexts(runs.filter(run => ids.includes(run.sourceUserMessageId)));
+      const approvals = await approvalsForWindow(tx, conversationId, await tx.approval.findMany({ where: { conversationId }, orderBy: { createdAt: 'asc' } }), rows);
+      const outside = await toolRowsPairedOutside(tx, conversationId, rows);
+      return {
+        identityId: conversation.identityId,
+        webSearchEnabled: conversation.webSearchEnabled,
+        learningMapId: conversation.learningMapId,
+        messages: rows.map((message) => ({ ...projectSnapshotMessage(message, liveMessageId, runById, contexts), ...(outside.has(message.id) ? { pairedOutside: true } : {}) })),
+        approvals,
+        contextStats: contextEvent ? JSON.parse(contextEvent.dataJson).contextStats : null,
+        watermarks: Object.fromEntries(runs.map((run) => [run.id, run.nextEventSeq])),
+        activeRun: active ? { id: active.id, state: active.state, pauseReason: active.pauseReason } : null,
+        history: { startCursor: rows[0] ? encodeHistoryCursor(rows[0]) : null, hasOlder: page.hasOlder, ...(reset ? { reset: true } : {}) },
+      };
+    });
+  }
+  /** One older page, read backwards from `before` (a row cursor from `snapshot` or a previous page). */
+  async history(conversationId: string, before: HistoryCursor, limit = HISTORY_PAGE_DEFAULT) {
+    return prisma.$transaction(async (tx) => {
+      const conversation = await tx.conversation.findUnique({ where: { id: conversationId }, select: { id: true } });
+      if (!conversation) throw Object.assign(new Error('会话不存在'), { status: 404 });
+      const { rows, hasOlder } = await readHistoryTail<MessageRow>(tx, conversationId, limit, before);
+      const ids = rows.map(row => row.id);
+      const cited = [...citationRunIds(rows)];
+      const runs = ids.length ? await tx.agentRun.findMany({ where: { conversationId, OR: [{ sourceUserMessageId: { in: ids } }, { id: { in: cited } }] }, select: { id: true, state: true, pauseReason: true, errorCode: true, errorMessage: true, sourceUserMessageId: true, contextJson: true } }) : [];
+      const runById = new Map(runs.map(run => [run.id, run]));
+      const approvals = approvalsForPage(await tx.approval.findMany({ where: { conversationId }, orderBy: { createdAt: 'asc' } }), rows);
+      const outside = await toolRowsPairedOutside(tx, conversationId, rows);
+      const contexts = runContexts(runs);
+      // Older pages never hold the live reply, so nothing here is still streaming.
+      return {
+        messages: rows.map((message) => ({ ...projectSnapshotMessage(message, null, runById, contexts), ...(outside.has(message.id) ? { pairedOutside: true } : {}) })),
+        approvals,
+        startCursor: rows[0] ? encodeHistoryCursor(rows[0]) : null,
+        hasOlder,
+      };
+    });
+  }
   async approvalList(status?: string) { if (status && !['pending', 'approved', 'rejected', 'executed', 'failed'].includes(status)) throw Object.assign(new Error('审核状态无效'), { status: 400 }); return this.approvals.list(status as any); }
+}
+
+type MessageRow = import('@prisma/client').Message;
+type SnapshotRun = { id: string; state: string; pauseReason: string | null; errorCode: string | null; errorMessage: string | null };
+
+function runContexts(runs: Array<{ sourceUserMessageId: string; contextJson: string }>) {
+  return new Map(runs.map((run) => [run.sourceUserMessageId, (() => { const { timeZoneSource, ...context } = JSON.parse(run.contextJson); return context; })()]));
+}
+
+/** One stored message as the assistant UI reads it (shared by full and paged snapshots). */
+function projectSnapshotMessage(message: MessageRow, liveMessageId: string | null | undefined, runById: Map<string, SnapshotRun>, contexts: Map<string, unknown>) {
+  const stale = message.status !== 'streaming' || message.id !== liveMessageId;
+  const blocks = parseMessageBlocks(message.blocksJson).map((block) => stale && block.status === 'pending' ? { ...block, status: 'error' as const, error: '回复已中断，内容未完成' } : block);
+  const citationPart = (JSON.parse(message.partsJson || '[]') as Array<{ type: string; runId?: string; sources?: AssistantSource[] }>).find(part => part.type === 'assistant_citations');
+  const reasoning = readAssistantReasoning(message.partsJson);
+  if (reasoning?.status === 'streaming' && stale) { reasoning.status = 'interrupted'; }
+  return ({ ...message,
+    ...(reasoning ? { reasoning } : {}),
+    ...(citationPart ? { runId: citationPart.runId, citationSources: citationPart.sources ?? [] } : {}),
+    ...(blocks.length ? { blocksJson: JSON.stringify({ schemaVersion: 1, blocks }), content: projectBlocks(blocks) } : {}),
+    status: message.status === 'streaming' && message.id !== liveMessageId ? 'completed' : message.status,
+    ...(message.role === 'assistant' && message.status === 'failed' ? { failure: assistantFailure(message.partsJson, citationPart?.runId ? runById.get(citationPart.runId) : undefined) } : {}),
+    ...(message.role === 'user' ? { context: contexts.get(message.id) ?? null } : {}),
+    sources: (JSON.parse(message.partsJson || '[]') as Array<{ type: string; sources?: AssistantSource[] }>).filter((part) => part.type === 'assistant_sources').flatMap((part) => part.sources ?? []),
+  });
 }
 
 async function prismaApprovalComplete(id: string, result: ToolResult) {

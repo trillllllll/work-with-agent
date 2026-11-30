@@ -14,6 +14,7 @@ import { TopicService, TaskService, TagService, ChangeService } from './applicat
 import { listPage } from './application/change-list.js';
 import { AgentService } from './agent.js';
 import { previewChatContext } from './agent/runs.js';
+import { decodeHistoryCursor, parseHistoryLimit } from './agent/conversation-history.js';
 import { securityRouter, connectionRouter, identityMiddleware, ownerMiddleware, getActor, corsOptions } from './application/security.js';
 import { mountMcp } from './mcp/http.js';
 import { commandsRouter } from './application/commands.js';
@@ -393,7 +394,14 @@ app.get('/api/v1/learning/maps/:id', async (req, res, next) => { try { send(res,
 app.get('/api/conversations', async (req, res, next) => { try { const identity = z.enum(['work', 'study']).safeParse(req.query.identityId); send(res, await agent.conversationList(typeof req.query.cursor === 'string' ? req.query.cursor : undefined, identity.success ? identity.data : undefined, typeof req.query.learningMapId === 'string' && req.query.learningMapId ? req.query.learningMapId : undefined)); } catch (error) { next(error); } });
 app.post('/api/messages/:id/block-preview', schema(z.object({ blockId: z.string().min(1).max(200), source: z.string().min(1).max(16384) }).strict()), async (req, res, next) => { try { send(res, await agent.acknowledgeBlockPreview(String(req.params.id), req.body.blockId, req.body.source)); } catch (error) { next(error); } });
 app.get('/api/conversations/:id/messages', async (req, res, next) => { try { send(res, await agent.messages(String(req.params.id))); } catch (error) { next(error); } });
-app.get('/api/conversations/:id/snapshot', async (req, res, next) => { try { send(res, await agent.snapshot(String(req.params.id))); } catch (error) { next(error); } });
+// No query: the full snapshot older callers expect. `limit` / `from`: only the latest turns plus `history`.
+app.get('/api/conversations/:id/snapshot', async (req, res, next) => {
+  try {
+    const paged = req.query.limit !== undefined || req.query.from !== undefined;
+    send(res, await agent.snapshot(String(req.params.id), paged ? { limit: parseHistoryLimit(req.query.limit), ...(req.query.from !== undefined ? { from: decodeHistoryCursor(req.query.from) } : {}) } : undefined));
+  } catch (error) { next(error); }
+});
+app.get('/api/conversations/:id/history', async (req, res, next) => { try { send(res, await agent.history(String(req.params.id), decodeHistoryCursor(req.query.before), parseHistoryLimit(req.query.limit))); } catch (error) { next(error); } });
 app.get('/api/conversations/:id/active-run', async (req, res, next) => { try { send(res, await agent.activeRun(String(req.params.id))); } catch (error) { next(error); } });
 app.patch('/api/conversations/:id', schema(conversationPatchBody), async (req, res, next) => { try { send(res, await agent.updateConversation(String(req.params.id), req.body)); } catch (error) { next(error); } });
 app.get('/api/agent/approvals', async (req, res, next) => { try { send(res, await agent.approvalList(typeof req.query.status === 'string' ? req.query.status : undefined)); } catch (error) { next(error); } });

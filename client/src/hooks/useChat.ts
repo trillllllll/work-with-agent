@@ -22,6 +22,15 @@ import { invalidateTodo } from './useTodo.js';
 import { EditorRuntime, useEditorRuntime } from '../lib/task-editor-runtime.js';
 import { createChatStorage, type ChatComposerSnapshot } from '../lib/chat-storage.js';
 import { readCurrentTopic, writeCurrentTopic } from '../lib/learning-topic.js';
+import { HISTORY_PAGE_SIZE, applyOlderPage, applyWindow, conversationChangeRelevant, emptyHistory, loadedRows, mergeApprovals, newRows, pageToolPartners, type ConversationHistory, type HistoryView } from '../lib/conversation-history.js';
+
+export type { HistoryView };
+const idleHistory: HistoryView = { hasOlder: false, loading: false, error: '' };
+
+/** A stored row as the thread reads it, before tool pairing. */
+function storedRow(message: ChatMessage): ChatMessage {
+  return { id: message.id, runId: message.runId, citationSources: message.citationSources, role: message.role, content: message.content, status: message.status, toolCalls: message.toolCalls, toolCallId: message.toolCallId, parts: parseExternalParts(message.partsJson), context: message.context, sources: message.sources, reasoning: message.reasoning, blocks: readMessageBlocks(message.blocksJson), ...(message.failure ? { failure: message.failure } : {}), ...(message.pairedOutside ? { pairedOutside: true } : {}) };
+}
 
 export type { View };
 
@@ -85,6 +94,14 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
   const [contextStats, setContextStats] = useState<ContextUsage | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
+  // Paging state of the open conversation. Only the latest turns load first; older pages load on demand.
+  const historyRef = useRef<ConversationHistory>(emptyHistory());
+  const [historyView, setHistoryView] = useState<HistoryView>(idleHistory);
+  const olderRequest = useRef<object | null>(null);
+  const resetHistory = (id = '', saved?: ConversationHistory) => {
+    historyRef.current = saved ?? emptyHistory(id); olderRequest.current = null;
+    setHistoryView({ ...idleHistory, hasOlder: historyRef.current.hasOlder });
+  };
   const [busy, setBusy] = useState(false);
   const activeRunId = useRef('');
   const pendingRequestKey = useRef(chatStorage.get('pendingRequestKey') || '');
@@ -161,7 +178,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
   approvalsRef.current = approvals;
   conversationRef.current = conversationId;
   busyRef.current = busy;
-  type IdentitySnapshot={conversationId:string;input:string;attachments:ChatAttachment[];pinnedContext:ChatContextV3|null;referencedApproval:typeof referencedApproval;webSearchEnabled:boolean;webSearchPending:boolean;messages:ChatMessage[];approvals:Approval[];contextStats:ContextUsage|null;pausedRun:typeof pausedRun;interrupted:boolean;activeRunId:string;refusedRequest:typeof refusedRequest.current};
+  type IdentitySnapshot={conversationId:string;input:string;attachments:ChatAttachment[];pinnedContext:ChatContextV3|null;referencedApproval:typeof referencedApproval;webSearchEnabled:boolean;webSearchPending:boolean;messages:ChatMessage[];approvals:Approval[];contextStats:ContextUsage|null;pausedRun:typeof pausedRun;interrupted:boolean;activeRunId:string;refusedRequest:typeof refusedRequest.current;history?:ConversationHistory};
   const identitySnapshots=useRef(new Map<string,IdentitySnapshot>());
   const composerSnapshot=():ChatComposerSnapshot=>({schemaVersion:1,conversationId:conversationRef.current,input:inputRef.current,attachments:attachmentsRef.current,pinnedContext,referencedApproval,webSearchEnabled:webSearchEnabledRef.current,webSearchPending:webSearchPendingRef.current,refusedRequest:refusedRequest.current});
   const persistComposer=(identity:string,snapshot:ChatComposerSnapshot)=>{try{chatStorage.writeComposer(identity==='study'?'study':'work',snapshot);setDraftStorageFailed(false);composerWarning.current=false;return true;}catch{setDraftStorageFailed(true);if(!composerWarning.current){composerWarning.current=true;onErrorRef.current(tRef.current('errors.draftStorageFailed'));}return false;}};
@@ -177,7 +194,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     if(!persistComposer(identityIdRef.current,composerSnapshot()))return false;
     topicSelectionGeneration.current++;
     if(snapshotScope.current!==editorRuntime?.scopeKey){identitySnapshots.current.clear();snapshotScope.current=editorRuntime?.scopeKey;}
-    identitySnapshots.current.set(identityIdRef.current,{conversationId:conversationRef.current,input:inputRef.current,attachments:structuredClone(attachmentsRef.current),pinnedContext,referencedApproval,webSearchEnabled:webSearchEnabledRef.current,webSearchPending:webSearchPendingRef.current,messages,approvals,contextStats,pausedRun,interrupted,activeRunId:activeRunId.current,refusedRequest:refusedRequest.current});
+    identitySnapshots.current.set(identityIdRef.current,{conversationId:conversationRef.current,input:inputRef.current,attachments:structuredClone(attachmentsRef.current),pinnedContext,referencedApproval,webSearchEnabled:webSearchEnabledRef.current,webSearchPending:webSearchPendingRef.current,messages,approvals,contextStats,pausedRun,interrupted,activeRunId:activeRunId.current,refusedRequest:refusedRequest.current,history:historyRef.current});
     const cached=identitySnapshots.current.get(next);
     const stored=cached?null:chatStorage.readComposer(next);
     if(stored?.unavailable){setDraftStorageFailed(true);onErrorRef.current(tRef.current('errors.draftStorageFailed'));return false;}
@@ -190,6 +207,8 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     loadGeneration.current++;newConversationRef.current='';seenEvents.current.clear();snapshotWatermarks.current={};
     conversationRef.current=nextConversationId;setConversationId(conversationRef.current);
     setInput(saved?.input??'');attachmentsRef.current=saved?.attachments??[];setAttachments(attachmentsRef.current);setPinnedContext(saved?.pinnedContext??null);setReferencedApproval(saved?.referencedApproval??null);
+    // Each identity keeps its own loaded pages; another conversation's rows never carry over.
+    resetHistory(nextConversationId,saved?.history?.conversationId===nextConversationId?saved.history:undefined);
     setMessages(saved?.messages??[]);setApprovals(saved?.approvals??[]);setContextStats(saved?.contextStats??null);setPausedRun(saved?.pausedRun??null);setInterrupted(saved?.interrupted??false);activeRunId.current=saved?.activeRunId??'';refusedRequest.current=saved?.refusedRequest??null;
     setUnknownApprovalIds([]);setUnresolvedApprovalIds([]);setExecutingApprovalId('');setDecisionPhase('');setWebSearchEnabled(saved?.webSearchEnabled??false);webSearchPendingRef.current=saved?.webSearchPending??false;
     adoptIdentity(next);return true;
@@ -213,14 +232,20 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     if (!force && (mutatingRef.current || newConversationRef.current === id)) return;
     const generation = ++loadGeneration.current;
     try {
-      const snapshot = await api<{ identityId?: 'work' | 'study'; webSearchEnabled?: boolean; learningMapId?: string | null; contextStats?: ContextUsage | null; messages: ChatMessage[]; approvals: Array<Parameters<typeof parseApproval>[0]>; watermarks: Record<string, number>; activeRun: { id: string; state: string; pauseReason?: string | null } | null }>(`/api/conversations/${id}/snapshot`);
-      const history = snapshot.messages; const active = snapshot.activeRun;
+      // Only the latest turns. Once a window start is known it is kept, so pages
+      // already read above it stay contiguous and are not fetched again.
+      const kept = historyRef.current.conversationId === id ? historyRef.current.windowCursor : null;
+      const snapshot = await api<{ identityId?: 'work' | 'study'; webSearchEnabled?: boolean; learningMapId?: string | null; contextStats?: ContextUsage | null; messages: ChatMessage[]; approvals: Array<Parameters<typeof parseApproval>[0]>; watermarks: Record<string, number>; activeRun: { id: string; state: string; pauseReason?: string | null } | null; history?: { startCursor: string | null; hasOlder: boolean; reset?: boolean } }>(`/api/conversations/${id}/snapshot?limit=${HISTORY_PAGE_SIZE}${kept ? `&from=${encodeURIComponent(kept)}` : ''}`);
+      const active = snapshot.activeRun;
       if (generation !== loadGeneration.current || conversationRef.current !== id) return;
       if (!force && busyRef.current) return;
       // Server-owned history can resolve another identity (for example an old
       // approval link). It must use the same isolated composer restoration as
       // the identity menu, never relabel the current draft in place.
       if(snapshot.identityId&&snapshot.identityId!==identityIdRef.current&&!switchIdentityRef.current(snapshot.identityId,id))return;
+      const paging = applyWindow(historyRef.current, id, snapshot.messages.map(storedRow), snapshot.history);
+      historyRef.current = paging;
+      setHistoryView(view => ({ ...view, hasOlder: paging.hasOlder }));
       setWebSearchEnabled(snapshot.webSearchEnabled ?? false);
       webSearchPendingRef.current = false;
       setConversationTopic(snapshot.learningMapId ?? '');
@@ -231,8 +256,9 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
         if (active?.state === 'paused' && resumableReason(active.pauseReason)) setPausedRun({ id: active.id, reason: active.pauseReason! });
         else setPausedRun(null);
       }
-      let nextApprovals = snapshot.approvals.map(parseApproval);
-      let restored = pairToolMessages(history.map((message: ChatMessage) => ({ id: message.id, runId: message.runId, citationSources: message.citationSources, role: message.role, content: message.content, status: message.status, toolCalls: message.toolCalls, toolCallId: message.toolCallId, parts: parseExternalParts(message.partsJson), context: message.context, sources: message.sources, reasoning: message.reasoning, blocks: readMessageBlocks(message.blocksJson), ...(message.failure ? { failure: message.failure } : {}) })), nextApprovals);
+      // Pair over every loaded row so a tool result stored after its turn still lands on its reply.
+      let nextApprovals = mergeApprovals(snapshot.approvals.map(parseApproval), paging.olderApprovals);
+      let restored = pairToolMessages(loadedRows(paging), nextApprovals);
       const replayed = replayAfterSnapshot([...seenEvents.current.values()].filter(event => event.conversationId === id), snapshot.watermarks);
       for (const runId of Object.keys(snapshot.watermarks)) {
         if (replayed.gaps.has(runId)) bufferedGapRuns.current.add(runId); else bufferedGapRuns.current.delete(runId);
@@ -258,12 +284,18 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
       if (generation !== loadGeneration.current) return;
       if (reason instanceof ApiError && reason.status === 404) {
         chatStorage.remove('conversationId');
+        resetHistory();
         setConversationId('');
         setContextStats(null); setMessages([]);
         setApprovals([]);
         setWebSearchEnabled(false);
         webSearchPendingRef.current = false;
         return;
+      }
+      // A window start the server no longer accepts: read the latest turns afresh.
+      if (reason instanceof ApiError && reason.code === 'INVALID_CURSOR' && historyRef.current.windowCursor) {
+        resetHistory(id);
+        return reloadConversation(id, true);
       }
       onErrorRef.current(reason instanceof Error ? reason.message : tRef.current('errors.loadConversationFailed'));
     }
@@ -283,12 +315,17 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     const refresh = () => { if (document.visibilityState === 'visible') void reloadConversation(); };
     const onFocus = () => { void reloadConversation(); };
     const events = new EventSource('/api/v1/events', { withCredentials: true });
-    const changed = () => { void reloadConversation(); };
-    events.onmessage = changed;
+    // A burst of related changes becomes one window read. Changes to tasks,
+    // orchestration, library and other conversations do not re-read history.
+    let timer: number | undefined;
+    const schedule = () => { if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; void reloadConversation(); }, 300); };
+    const changed = (message: MessageEvent) => { if (conversationChangeRelevant(message.data, { conversationId: conversationRef.current, approvals: approvalsRef.current })) schedule(); };
+    events.onmessage = schedule;
     events.addEventListener('change', changed);
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', refresh);
     return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
       events.close();
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', refresh);
@@ -303,7 +340,8 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
       if (detail.conversationId && detail.conversationId !== conversationRef.current) {
         const previousId = conversationRef.current;
         try {
-          const snapshot = await api<{ identityId?: 'work' | 'study' }>(`/api/conversations/${detail.conversationId}/snapshot`);
+          // Only the identity is needed here; the smallest window avoids reading the whole history.
+          const snapshot = await api<{ identityId?: 'work' | 'study' }>(`/api/conversations/${detail.conversationId}/snapshot?limit=1`);
           if (conversationRef.current !== previousId || busyRef.current || mutatingRef.current || pendingRequestKey.current) return;
           if(snapshot.identityId&&snapshot.identityId!==identityIdRef.current&&!switchIdentityRef.current(snapshot.identityId,detail.conversationId))return;
           loadGeneration.current++;
@@ -319,6 +357,35 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     window.addEventListener('dovun-adjust-approval', onAdjust);
     return () => window.removeEventListener('dovun-adjust-approval', onAdjust);
   }, []);
+
+  /** Reads the page just above the oldest loaded row and prepends it. Live replies, approvals and the window stay as they are. */
+  const loadOlder = async () => {
+    const id = conversationRef.current, paging = historyRef.current;
+    const cursor = paging.olderCursor ?? paging.windowCursor;
+    if (!scopeCurrent() || !id || paging.conversationId !== id || !paging.hasOlder || !cursor || olderRequest.current) return false;
+    const request = {}; olderRequest.current = request;
+    setHistoryView(view => ({ ...view, loading: true, error: '' }));
+    const current = () => olderRequest.current === request && conversationRef.current === id && historyRef.current.conversationId === id && (historyRef.current.olderCursor ?? historyRef.current.windowCursor) === cursor;
+    try {
+      const page = await api<{ messages: ChatMessage[]; approvals: Array<Parameters<typeof parseApproval>[0]>; startCursor: string | null; hasOlder: boolean }>(`/api/conversations/${id}/history?before=${encodeURIComponent(cursor)}&limit=${HISTORY_PAGE_SIZE}`);
+      if (!current()) return false;
+      const before = historyRef.current;
+      const pageRows = newRows(page.messages.map(storedRow), loadedRows(before));
+      const pageApprovals = page.approvals.map(parseApproval);
+      const next = applyOlderPage(before, cursor, pageRows, pageApprovals, page);
+      historyRef.current = next;
+      // Pair the page with tool rows stored later for its replies; those rows were hidden until now.
+      const visible = pairToolMessages([...pageRows, ...pageToolPartners(loadedRows(before))], mergeApprovals(approvalsRef.current, pageApprovals));
+      setApprovals(existing => mergeApprovals(existing, pageApprovals));
+      setMessages(existing => [...newRows(visible, existing), ...existing]);
+      setHistoryView({ hasOlder: next.hasOlder, loading: false, error: '' });
+      // The thread holds its scroll anchor until the list grows; report an empty page so it lets go.
+      return visible.length > 0;
+    } catch (reason) {
+      if (current()) setHistoryView(view => ({ ...view, loading: false, error: reason instanceof Error ? reason.message : tRef.current('errors.loadConversationFailed') }));
+      return false;
+    } finally { if (olderRequest.current === request) olderRequest.current = null; }
+  };
 
   const settleTool = (tool: NonNullable<ChatMessage['tools']>[number], status: ToolActivityStatus, result?: ToolResult) => ({
     ...tool,
@@ -454,7 +521,9 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
   const [draftPreview, setDraftPreview] = useState<{ scope: string; key: string; stats: ContextUsage } | null>(null);
   const [submittedPreview, setSubmittedPreview] = useState<ContextUsage | null>(null);
   const previewSeq = useRef(0);
-  const previewKey = JSON.stringify([input, conversationId, identityId, webSearchEnabled, referencedApproval?.id ?? null, messages.length, context ?? null]);
+  // Keyed on the newest message so loading older pages does not re-estimate the next send.
+  const tail = messages.length ? messages[messages.length - 1] : undefined;
+  const previewKey = JSON.stringify([input, conversationId, identityId, webSearchEnabled, referencedApproval?.id ?? null, tail?.id ? `${tail.id}:${tail.status ?? ''}` : messages.length, context ?? null]);
   const previewScope = JSON.stringify([editorRuntime?.scopeKey, identityId, conversationId]);
   const contextPreview = busy ? submittedPreview : draftPreview?.scope === previewScope ? draftPreview.stats : null;
   useEffect(() => {
@@ -720,6 +789,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     loadGeneration.current++;
     newConversationRef.current = '';
     seenEvents.current.clear();
+    resetHistory(id);
     setContextStats(null); setMessages([]); setApprovals([]); setPausedRun(null); setInterrupted(false);
     setReferencedApproval(null); setUnknownApprovalIds([]); setUnresolvedApprovalIds([]);
     setConversationId(id);
@@ -852,6 +922,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     topicSelectionGeneration.current++;
     chatStorage.remove('conversationId');
     newConversationRef.current = '';
+    resetHistory();
     setConversationId('');
     setConversationTopic('');
     setContextStats(null); setMessages([]);
@@ -870,5 +941,5 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
   };
 
   startNewRef.current = startNew;
-  return { draftStorageFailed, hasLegacyPending:chatStorage.hasLegacyPending(), legacyPendingMessage:chatStorage.legacyPending(), activeRunId: busy ? activeRunId.current : undefined, contextStats, contextPreview, stop, stopping, switchIdentity, switchingBlocked, selectConversation, addMaterial, context, pinned: Boolean(pinnedContext) && !contextCleared, contextCleared, pinContext, clearContext, attachments, removeAttachment: (id: string) => setAttachments((current) => current.filter((item) => item.id !== id)), conversationId, conversationTopic, selectTopic, selectedTopicId, messages, approvals, busy, interrupted, input, setInput, sendSeq, send, retry, startNew, resume, refreshApprovals, approve, reject, executingApprovalId, decisionPhase, unknownApprovalIds, unresolvedApprovalIds, pausedRun, referencedApproval, clearReference: () => setReferencedApproval(null), showRepreview, webSearchEnabled, setWebSearch };
+  return { draftStorageFailed, hasLegacyPending:chatStorage.hasLegacyPending(), legacyPendingMessage:chatStorage.legacyPending(), activeRunId: busy ? activeRunId.current : undefined, contextStats, contextPreview, stop, stopping, switchIdentity, switchingBlocked, selectConversation, addMaterial, context, pinned: Boolean(pinnedContext) && !contextCleared, contextCleared, pinContext, clearContext, attachments, removeAttachment: (id: string) => setAttachments((current) => current.filter((item) => item.id !== id)), conversationId, conversationTopic, selectTopic, selectedTopicId, messages, approvals, history: historyView, loadOlder, busy, interrupted, input, setInput, sendSeq, send, retry, startNew, resume, refreshApprovals, approve, reject, executingApprovalId, decisionPhase, unknownApprovalIds, unresolvedApprovalIds, pausedRun, referencedApproval, clearReference: () => setReferencedApproval(null), showRepreview, webSearchEnabled, setWebSearch };
 }

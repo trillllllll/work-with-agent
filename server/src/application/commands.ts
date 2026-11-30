@@ -587,7 +587,7 @@ export class CommandService {
       await tx.requestReceipt.create({ data: { actorId: current.id, requestId: input.requestId, requestHash, response: JSON.stringify({ result, scopeRevision: current.revision }), createdAt: now() } });
       return result;
     });
-    publishWorkspaceChange({ kind: response.status, proposalId: response.proposalId, ...response.meta, syncSeq: await currentSyncSeq() });
+    publishWorkspaceChange({ kind: response.status, proposalId: response.proposalId, ...response.meta, ...(options.audit?.conversationId ? { conversationId: options.audit.conversationId } : {}), syncSeq: await currentSyncSeq() });
     return response;
   }
   async get(actor: Actor, id: string) {
@@ -706,12 +706,14 @@ export class CommandService {
       return { status: 'applied', requestId: input.requestId, proposalId: id, result: response.result, assistantMessage: response.assistantMessage, assistantMessageId: response.assistantMessageId };
     }
     const requestHash = digest({ proposalId: id, ...input });
+    let conversationId: string | undefined;
     const result = await commandTransaction(async (tx) => {
       const receipt = await tx.requestReceipt.findUnique({ where: { actorId_requestId: { actorId: actor.id, requestId: input.requestId } } });
       if (receipt) { if (receipt.requestHash !== requestHash) throw new DomainError('IDEMPOTENCY_CONFLICT', '请求标识已用于其他内容'); return JSON.parse(receipt.response).result; }
       const row = await tx.proposal.findUnique({ where: { id } });
       if (!row || row.status !== 'pending' || row.revision !== input.expectedRevision) throw new DomainError('VERSION_CONFLICT', '提议已处理或发生变化');
       const stored = JSON.parse(row.preconditions);
+      if (typeof stored.audit?.conversationId === 'string') conversationId = stored.audit.conversationId;
       const initiator = await freshActor(tx, stored.actor);
       if (initiator.revision !== stored.actor.revision) throw new DomainError('SCOPE_CHANGED', '原连接授权已变化，请重新预览');
       const commands: Command[] = JSON.parse(row.commands);
@@ -722,7 +724,7 @@ export class CommandService {
       await tx.requestReceipt.create({ data: { actorId: actor.id, requestId: input.requestId, requestHash, response: JSON.stringify({ result, scopeRevision: actor.revision }), createdAt: now() } });
       return result;
     });
-    publishWorkspaceChange({ kind: 'applied', proposalId: id, ...result.meta, syncSeq: await currentSyncSeq() });
+    publishWorkspaceChange({ kind: 'applied', proposalId: id, ...result.meta, ...(conversationId ? { conversationId } : {}), syncSeq: await currentSyncSeq() });
     return result;
   }
   async reject(actor: Actor, id: string, value: unknown) {
