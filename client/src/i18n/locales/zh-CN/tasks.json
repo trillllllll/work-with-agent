@@ -215,6 +215,7 @@
     "discard": "舍弃更改",
     "saveAndContinue": "保存并继续",
     "savingStatus": "正在保存…",
+    "textLoading": "正在加载任务文字…",
     "staleTitle": "发现多份未同步草稿",
     "staleDescription": "这个任务存在多份不同窗口留下的草稿，自动同步已暂停。选择要继续编辑的一份。",
     "updatedAt": "更新于 {{time}}",

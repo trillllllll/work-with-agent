@@ -75,6 +75,8 @@ type EditContext = {
   onComposeEnd: () => void;
   textStatus: SaveStatus;
   textRecord: TaskTextDraftV1 | null;
+  /** 已按可信文字或本地草稿建立记录；为 false 时标题/正文不接受输入。 */
+  textReady: boolean;
   resolveKeepMine: () => void;
   resolveKeepRemote: () => void;
   setStatus: (status: Status) => void;
@@ -104,6 +106,8 @@ export function useEdit() {
 type Props = {
   id: string;
   fallback: Task;
+  /** fallback 是真实任务文字；false 表示只有 id 的占位对象，不能拿它建立文字草稿。 */
+  fallbackKnown?: boolean;
   tags: Tag[];
   topics: Topic[];
   readonly?: boolean;
@@ -116,7 +120,7 @@ type Props = {
   children: ReactNode;
 };
 
-export const TaskExpand = forwardRef<TaskDetailHandle, Props>(function TaskExpand({ id, fallback, tags, topics, readonly = false, onSave, onClose, onDirtyChange, onToggleTask, onCreateTask, onOpenTask, children }, ref) {
+export const TaskExpand = forwardRef<TaskDetailHandle, Props>(function TaskExpand({ id, fallback, fallbackKnown = true, tags, topics, readonly = false, onSave, onClose, onDirtyChange, onToggleTask, onCreateTask, onOpenTask, children }, ref) {
   useTranslation('tasks');
   const query = useTask(id);
   const coordinator = useEditorRuntime()?.coordinator ?? null;
@@ -146,12 +150,25 @@ export const TaskExpand = forwardRef<TaskDetailHandle, Props>(function TaskExpan
   onCloseRef.current = onClose;
   textRecordRef.current = textRecord;
 
+  // 可信文字：任务查询/列表任务已经到达，并且协调器已按它或本地草稿建好记录。
+  // 记录建立前，标题和正文的另一字段还是未知；此时不接受输入，避免把空占位拼进完整文本。
+  const trustedTask = query.data ?? (fallbackKnown ? fallback : null);
+  const restoredDraft = textRecord && (textRecord.draft.title.trim().length > 0 || textRecord.draft.description.length > 0);
+  const textReadyNow = Boolean(trustedTask ? textRecord : restoredDraft);
+  const textReadyRef = useRef(false);
+  // 一旦可编辑就保持：用户可能主动清空标题或正文，不能中途把编辑器换回加载态。
+  if (textReadyNow) textReadyRef.current = true;
+  const textReady = textReadyRef.current;
+
   // ---------- 协调器：打开分支、订阅状态、接收外部更新 ----------
 
   useEffect(() => {
     if (!coordinator) return;
-    const task = taskRef.current;
-    void coordinator.openTask(id, { revision: task.revision ?? 1, title: task.title, description: task.description ?? '' })
+    // 只有拿到真实任务文字（列表里的任务或单项查询结果）才建立文字草稿。
+    // 规划页等入口只有 taskId：先等查询返回，不能把空占位任务当作真实基线。
+    const task = query.data ?? (fallbackKnown ? fallback : null);
+    const base = task ? { revision: task.revision ?? 1, title: task.title, description: task.description ?? '' } : null;
+    void coordinator.openTask(id, base)
       .then((result) => { if (result.staleBranches.length) setStaleBranches(result.staleBranches); })
       .catch(() => {});
     const unsubscribe = coordinator.subscribe(id, (event) => {
@@ -160,7 +177,7 @@ export const TaskExpand = forwardRef<TaskDetailHandle, Props>(function TaskExpan
       textDirtyRef.current = event.status !== 'clean';
     });
     return unsubscribe;
-  }, [coordinator, id, query.data]);
+  }, [coordinator, id, query.data, fallbackKnown]);
 
   const currentText = useCallback((patch: Partial<Pick<TaskDraft, 'title' | 'description'>>) => {
     // 订阅发来的是快照，比最新编辑晚一帧；下一次编辑必须基于协调器里的活记录合并。
@@ -170,6 +187,8 @@ export const TaskExpand = forwardRef<TaskDetailHandle, Props>(function TaskExpan
   }, [coordinator, id]);
 
   const updateText = (patch: Partial<Pick<TaskDraft, 'title' | 'description'>>) => {
+    // 可信文字还没到时不接收输入：另一字段此时是空占位，拼出来的完整文本会清空它。
+    if (!textReadyRef.current) return;
     setAcknowledgeConflict(false);
     coordinator?.onUserEdit(id, currentText(patch));
   };
@@ -362,6 +381,7 @@ export const TaskExpand = forwardRef<TaskDetailHandle, Props>(function TaskExpan
     task: taskRef.current,
     openDescription,
     textStatus, textRecord,
+    textReady,
     resolveKeepMine: () => coordinator?.resolveConflictsKeepMine(id),
     resolveKeepRemote: () => coordinator?.resolveConflictsKeepRemote(id),
     setStatus: (status) => { void applyImmediate({ status }); },
@@ -468,6 +488,11 @@ export function TaskTitleField({ className }: { className?: string }) {
   }} onKeyDown={edit.onTitleKeyDown} onCompositionStart={edit.onComposeStart} onCompositionEnd={edit.onComposeEnd} className={cn('task-writing task-title', edit.draft.status === 'done' && 'text-muted-foreground line-through', className)} />;
 }
 
+function TaskTitleSlot() {
+  const edit = useEdit();
+  return <div className="min-w-0 flex-1">{edit.textReady ? <TaskTitleField /> : <p role="status" className="py-1 text-sm text-muted-foreground">{translate('tasks:taskExpand.textLoading')}</p>}</div>;
+}
+
 function TaskStatusCheckbox() {
   const { t } = useTranslation('tasks');
   const edit = useEdit();
@@ -526,7 +551,7 @@ export function TaskExpandBody({ fill = false, section = 'details' }: { fill?: b
       <TagPicker />
       <StartFocusButton />
     </div>
-    <div hidden={section !== 'details'} className="dovun-detail-writing"><TaskDescription key={edit.taskId} taskId={edit.taskId} value={edit.draft.description} readonly={edit.readonly} fill={fill} openDescription={edit.openDescription} onEdit={(description) => edit.updateText({ description })} onComposeStart={edit.onComposeStart} onComposeEnd={edit.onComposeEnd} onOpenLinkedTask={(taskId) => { void edit.openLinkedTask(taskId); }} />
+    <div hidden={section !== 'details'} className="dovun-detail-writing">{edit.textReady && <TaskDescription key={edit.taskId} taskId={edit.taskId} value={edit.draft.description} readonly={edit.readonly} fill={fill} openDescription={edit.openDescription} onEdit={(description) => edit.updateText({ description })} onComposeStart={edit.onComposeStart} onComposeEnd={edit.onComposeEnd} onOpenLinkedTask={(taskId) => { void edit.openLinkedTask(taskId); }} />}
     <SaveStatusRow status={edit.textStatus} taskId={edit.taskId} /></div>
     <div hidden={section === 'context'}><TaskMaterials taskId={edit.taskId} topicId={edit.task?.topicId ?? null} description={edit.draft.description} readonly={edit.readonly} saveText={edit.saveText} onOpenLinkedTask={edit.openLinkedTask} /></div>
     <div hidden={section !== 'details'} className="mt-3 shrink-0"><SubtasksSection /></div>
@@ -748,7 +773,7 @@ export const TaskDetailPane = forwardRef<TaskDetailHandle, Omit<Props, 'children
   const [section, setSection] = useState<DetailSection>('details');
   const { t } = useTranslation('app');
   const placeholder: Task = fallback ?? { id: props.id, title: '', description: '', status: 'todo', priority: 'none', dueDate: null, estimatedMinutes: null, scheduledStart: null, scheduledEnd: null, resultSummary: '', recurrenceRule: '', topicId: null, parentId: null, tagIds: [], allowedTransitions: [] };
-  return <TaskExpand ref={ref} {...props} fallback={placeholder}>
+  return <TaskExpand ref={ref} {...props} fallback={placeholder} fallbackKnown={fallback !== undefined}>
     <DetailFrame presentation={presentation} panelSlot={panelSlot}>
       <div className="dovun-task-detail flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="dovun-detail-tabs" role="tablist" aria-label={t('companion.details')}>
@@ -776,7 +801,7 @@ export const TaskDetailPane = forwardRef<TaskDetailHandle, Omit<Props, 'children
         <header className="task-detail-header">
           <TaskAssistantActions showAssistant={presentation !== 'panel'} menu={menu} />
           <ParentTaskLink />
-          <div data-testid="task-detail-title-row" className="flex min-w-0 items-start gap-2">{showClose && <CloseDetailButton />}<TaskStatusCheckbox /><div className="min-w-0 flex-1"><TaskTitleField /></div><ActivityButton onOpen={() => setActivity(true)} /></div>
+          <div data-testid="task-detail-title-row" className="flex min-w-0 items-start gap-2">{showClose && <CloseDetailButton />}<TaskStatusCheckbox /><TaskTitleSlot /><ActivityButton onOpen={() => setActivity(true)} /></div>
         </header>
         <div role="tabpanel" id={`detail-panel-${props.id}`} aria-labelledby={`detail-tab-${props.id}-${section}`} className="min-h-0 flex-1 overflow-y-auto px-5 pb-5"><TaskExpandBody fill section={section} /></div>
         {presentation === 'panel' && <footer className="dovun-task-assistant-footer"><Button onClick={() => askAssistant()}>{t('workRail.askAssistant')}</Button></footer>}

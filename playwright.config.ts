@@ -35,7 +35,7 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'], locale: 'zh-CN' } },
     { name: 'mobile', use: { ...devices['Pixel 7'], locale: 'zh-CN' } },
     // 限定编辑器相关用例的 WebKit 项目。
-    { name: 'webkit-editor', use: { ...devices['Desktop Safari'], locale: 'zh-CN' }, testMatch: /task-editor-lightweight|task-detail-editor|task-detail-rich|task-materials/ },
+    { name: 'webkit-editor', use: { ...devices['Desktop Safari'], locale: 'zh-CN' }, testMatch: /task-editor-lightweight|task-detail-editor|task-detail-rich|task-materials|plan-detail-text/ },
     // 只跑助手 HTML 块用例的 WebKit 项目（Desktop Safari）。
     { name: 'webkit-html', use: { ...devices['Desktop Safari'], locale: 'zh-CN' }, testMatch: /assistant-html-blocks/ },
     // The macOS desktop app uses WebKit; keep SVG parser/filter parity covered.
