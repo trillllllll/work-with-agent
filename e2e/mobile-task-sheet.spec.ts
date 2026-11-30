@@ -84,7 +84,7 @@ test('手机任务详情先露出 3/4，跟手拉到全屏、收回、关闭，�
   const panelScroll = await panel.evaluate((node) => node.scrollTop);
 
   // 按住手柄往上拉：面板随手指连续上移，松手吸附到全屏。
-  const grip = page.getByRole('button', { name: '展开任务详情', exact: true });
+  const grip = page.getByRole('button', { name: '展开抽屉', exact: true });
   const gripBox = (await grip.boundingBox())!;
   const seen: number[] = [];
   await touchDrag(page, { x: gripBox.x + gripBox.width / 2, y: gripBox.y + gripBox.height / 2 }, 40, { onStep: async () => { seen.push(await sheetTop(page)); } });
@@ -98,7 +98,7 @@ test('手机任务详情先露出 3/4，跟手拉到全屏、收回、关闭，�
   await expect(footer).toBeInViewport();
 
   // 手柄下拉回到 3/4。
-  const collapse = page.getByRole('button', { name: '收回任务详情', exact: true });
+  const collapse = page.getByRole('button', { name: '收回抽屉', exact: true });
   await expect(collapse).toHaveAttribute('aria-expanded', 'true');
   const collapseBox = (await collapse.boundingBox())!;
   await touchDrag(page, { x: collapseBox.x + collapseBox.width / 2, y: collapseBox.y + collapseBox.height / 2 }, halfTop + 10);
@@ -108,7 +108,7 @@ test('手机任务详情先露出 3/4，跟手拉到全屏、收回、关闭，�
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
 
   // 键盘也能切档：手柄是按钮。
-  await page.getByRole('button', { name: '展开任务详情', exact: true }).focus();
+  await page.getByRole('button', { name: '展开抽屉', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(sheet(page)).toHaveAttribute('data-sheet-snap', 'full');
   await page.keyboard.press('Enter');
@@ -213,7 +213,7 @@ test('上拉吸附还在动时，第二根手指立刻往下拉，抽屉跟这�
   await expect.poll(async () => Math.abs(await sheetTop(page) - halfTop)).toBeLessThanOrEqual(1);
   await detail.getByLabel('任务标题', { exact: true }).fill('反向拖动前的标题');
   const header = page.locator('.dovun-mobile-task-rail .dovun-rail-header');
-  const grip = (await page.getByRole('button', { name: '展开任务详情', exact: true }).boundingBox())!;
+  const grip = (await page.getByRole('button', { name: '展开抽屉', exact: true }).boundingBox())!;
   const x = Math.round(grip.x + grip.width - 30);
   const cdp = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', id: number, y?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y, id }] });
@@ -315,9 +315,61 @@ test('减少动态效果时手柄立即切档，不跑动画', async ({ page, re
   await page.setViewportSize({ width: 360, height: 740 });
   await openFromList(page, ids);
   expect(await sheet(page).evaluate((node) => getComputedStyle(node).animationName)).toBe('none');
-  await page.getByRole('button', { name: '展开任务详情', exact: true }).click();
+  await page.getByRole('button', { name: '展开抽屉', exact: true }).click();
   await expect(sheet(page)).toHaveAttribute('data-sheet-snap', 'full');
   expect(await sheetTop(page)).toBe(0);
+});
+
+test('手机 AI 助手抽屉：3/4 升起、背后页面可用、拉全屏、下拉关闭；弹层内同样抽屉', async ({ page, request, isMobile }) => {
+  test.skip(!isMobile, '底部抽屉只在手机视口');
+  const ids = await seed(request);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/#/inbox');
+  await page.getByRole('button', { name: '打开 AI 助手', exact: true }).click();
+  const assistant = page.getByTestId('ai-assistant');
+  await expect(assistant).toBeVisible();
+  const height = await viewportHeight(page);
+  const halfTop = Math.round(height * 0.25);
+  const chatSheet = page.locator('aside.dovun-mobile-sheet');
+  const chatSheetTop = () => chatSheet.evaluate((node) => Math.round(node.getBoundingClientRect().top));
+  await expect(chatSheet).toHaveAttribute('data-sheet-snap', 'half');
+  expect(await chatSheetTop()).toBeGreaterThanOrEqual(halfTop - 1);
+  expect(await chatSheetTop()).toBeLessThanOrEqual(halfTop + 1);
+  // 面板形态没有主导航按钮，关闭在头部左上；背后的页面保留，还能滚动。
+  await expect(assistant.getByRole('button', { name: '主导航', exact: true })).toHaveCount(0);
+  await expect(assistant.getByRole('button', { name: '关闭聊天', exact: true })).toBeVisible();
+  // 背后的页面能继续滚动（页头收缩会回调几十像素，只要求真的滚动了）。
+  await page.locator('main').evaluate((node) => { node.scrollTop = 160; });
+  await expect.poll(async () => mainScroll(page)).toBeGreaterThan(60);
+  const scrolled = await mainScroll(page);
+  expect(Math.abs(await chatSheetTop() - halfTop)).toBeLessThanOrEqual(1);
+  // 手柄拉到全屏（临时放大），背后页面 inert，草稿还在。
+  await assistant.getByRole('textbox', { name: '向 AI 提问' }).fill('抽屉草稿');
+  const grip = (await page.locator('aside.dovun-mobile-sheet .dovun-sheet-grip').boundingBox())!;
+  await touchDrag(page, { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }, 40);
+  await expect(chatSheet).toHaveAttribute('data-sheet-snap', 'full');
+  await expect.poll(chatSheetTop).toBe(0);
+  await expect(page.locator('main')).toHaveAttribute('inert', '');
+  await expect(assistant.getByRole('textbox', { name: '向 AI 提问' })).toHaveValue('抽屉草稿');
+  // 从手柄下拉到底松手：关闭抽屉，背后列表与浮动按钮回来。
+  const gripFull = (await page.locator('aside.dovun-mobile-sheet .dovun-sheet-grip').boundingBox())!;
+  await touchDrag(page, { x: gripFull.x + gripFull.width / 2, y: gripFull.y + gripFull.height / 2 }, Math.round(height * 0.9));
+  await expect(chatSheet).toHaveCount(0);
+  await expect(page.locator('main')).not.toHaveAttribute('inert', '');
+  // 关闭移除了抽屉垫高，scrollTop 数值会漂移；背后列表停在原处才是要保的状态。
+  await expect(page.getByTestId(`task-row-${ids[2]}`).getByRole('button', { name: '抽屉任务 03', exact: true })).toBeInViewport();
+  await expect(page.getByRole('button', { name: '打开 AI 助手', exact: true })).toBeVisible();
+  // 弹层里打开助手也是抽屉：弹层内容留在底下可见。
+  await page.goto('/#/settings');
+  await expect(page.getByTestId('workspace-modal-scroller')).toBeVisible();
+  await page.getByTestId('workspace-assistant-fab').click();
+  const modalSheet = page.locator('.assistant-workspace-open .dovun-mobile-sheet');
+  await expect(modalSheet).toHaveAttribute('data-sheet-snap', 'half');
+  await expect(page.getByTestId('workspace-modal-scroller')).toBeVisible();
+  await expect(page.getByTestId('ai-assistant').getByRole('button', { name: '主导航', exact: true })).toHaveCount(0);
+  await page.getByTestId('ai-assistant').getByRole('button', { name: '关闭聊天', exact: true }).click();
+  await expect(modalSheet).toHaveCount(0);
+  await expect(page.getByTestId('workspace-assistant-fab')).toBeVisible();
 });
 
 test('桌面任务详情仍是右侧栏，没有抽屉手柄', async ({ page, request, isMobile }) => {
@@ -327,7 +379,7 @@ test('桌面任务详情仍是右侧栏，没有抽屉手柄', async ({ page, re
   await page.goto('/#/inbox');
   await page.getByTestId(`task-row-${ids[7]}`).getByRole('button', { name: '抽屉任务 08', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '任务详情', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '展开任务详情', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '展开抽屉', exact: true })).toHaveCount(0);
   await expect(sheet(page)).toHaveCount(0);
   const rail = (await page.locator('.dovun-work-rail').boundingBox())!;
   expect(rail.x).toBeGreaterThan(700);

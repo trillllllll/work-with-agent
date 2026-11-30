@@ -203,7 +203,6 @@
     "expand": "Expand to full page",
     "shrink": "Shrink back to the page",
     "hideAssistant": "Hide assistant",
-    "backToPage": "Back to the current page",
     "backToLearning": "Back to learning",
     "learningReference": "Referenced: {{title}}",
     "closeChat": "Close chat",

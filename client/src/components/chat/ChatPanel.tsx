@@ -48,9 +48,11 @@ type ChatPanelProps = {
   showClose?: boolean;
   onReturnToLearning?: () => void;
   onOpenNavigation?: () => void;
+  /** Inside a mobile bottom sheet: the header joins the grip as a drag region. */
+  sheetDrag?: boolean;
 };
 
-export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose, mobile, presentation = 'side', onExpand, onShrink, showClose = true, onReturnToLearning, onOpenNavigation }: ChatPanelProps) {
+export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose, mobile, presentation = 'side', onExpand, onShrink, showClose = true, onReturnToLearning, onOpenNavigation, sheetDrag }: ChatPanelProps) {
   const { t } = useTranslation('chat');
   const action = usePlatformAction();
   const settings = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/api/settings') });
@@ -136,13 +138,12 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
   </>;
   return (
     <div ref={rootRef} className="dovun-assistant assistant-glass flex h-full min-h-0 min-w-0 flex-col" data-testid="ai-assistant" data-presentation={presentation} data-scrolled={scrolled || undefined}>
-      <PanelHeader className="assistant-header shrink-0 px-3 py-3" data-chat-tools-region="header" mainClassName="assistant-identity" nav={{
-        back: onReturnToLearning ? { onClick: onReturnToLearning, label: t('chatPanel.backToLearning') }
-          : presentation === 'side' && showClose && mobile ? { onClick: onClose, label: t('chatPanel.backToPage') } : undefined,
-        close: presentation === 'side' && showClose && !mobile && !onReturnToLearning ? { onClick: onClose, label: t('chatPanel.closeChat') } : undefined,
+      <PanelHeader className="assistant-header shrink-0 px-3 py-3" data-chat-tools-region="header" data-task-sheet-drag={sheetDrag ? '' : undefined} mainClassName="assistant-identity" nav={{
+        back: onReturnToLearning ? { onClick: onReturnToLearning, label: t('chatPanel.backToLearning') } : undefined,
+        close: presentation === 'side' && showClose && !onReturnToLearning ? { onClick: onClose, label: t('chatPanel.closeChat') } : undefined,
         expand: presentation === 'side' && onExpand ? { onClick: onExpand, label: t('chatPanel.expand') } : undefined,
         shrink: presentation === 'expanded' && onShrink && !onReturnToLearning ? { onClick: onShrink, label: t('chatPanel.shrink') } : undefined,
-        extra: mobile && onOpenNavigation ? <NavIconButton label={t('app:shell.mainNav')} icon={<PanelLeft />} onClick={onOpenNavigation} /> : undefined,
+        extra: mobile && onOpenNavigation && presentation !== 'side' ? <NavIconButton label={t('app:shell.mainNav')} icon={<PanelLeft />} onClick={onOpenNavigation} /> : undefined,
       }} actions={<>
         <Button variant="ghost" size="icon-sm" disabled={chat.switchingBlocked} onClick={startNew} aria-label={t('chatPanel.newConversation')} title={t('chatPanel.newConversation')}><SquarePen /></Button>
         <DropdownMenu>

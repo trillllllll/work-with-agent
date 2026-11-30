@@ -1,5 +1,6 @@
 import { Modal } from './components/ui/modal.js';
 import { WorkRailTabs } from './components/layout/WorkRailTabs.js';
+import { SheetGrip } from './components/layout/SheetGrip.js';
 import { Surface } from '@/components/ui/surface.js';
 import { createPortal, flushSync } from 'react-dom';
 import { Ellipsis, PanelLeft, Sparkles, X } from 'lucide-react';
@@ -602,7 +603,9 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   const chatAccessory = showChat && !workspaceView && !isAssistantPage;
   const focusAccessory = focusSide && !workspaceView && !chatAccessory;
   const taskRail = Boolean(taskId) && !workspaceView && !isAssistantPage && !sourceView && !focusAccessory;
-  const chatPanel = <ChatPanel chat={chat} identityId={assistantIdentity} onSwitchIdentity={switchAssistantIdentity} presentation={isAssistantPage ? assistantOrigin ? 'expanded' : 'direct' : 'side'} onExpand={expandAssistant} onShrink={shrinkAssistant} mobile={!isDesktop} showClose={!taskRail} onReturnToLearning={page === 'learning' ? () => setChatOpen(false) : assistantOrigin?.route === 'learning' ? shrinkAssistant : undefined} onClose={() => setChatOpen(false)} onOpenNavigation={openNavigation} />;
+  // 手机上助手也住在底部抽屉里：主页面打开是独立的助手抽屉，任务抽屉里是它的页签，弹层里是弹层自己的抽屉。
+  const chatSheet = !isDesktop && showChat && !isAssistantPage;
+  const chatPanel = <ChatPanel chat={chat} identityId={assistantIdentity} onSwitchIdentity={switchAssistantIdentity} presentation={isAssistantPage ? assistantOrigin ? 'expanded' : 'direct' : 'side'} onExpand={expandAssistant} onShrink={shrinkAssistant} mobile={!isDesktop} showClose={!taskRail} sheetDrag={chatSheet} onReturnToLearning={page === 'learning' ? () => setChatOpen(false) : assistantOrigin?.route === 'learning' ? shrinkAssistant : undefined} onClose={() => setChatOpen(false)} onOpenNavigation={openNavigation} />;
   const focusPageVisible = isFocusPage && (isDesktop || !showChat);
   // 关闭动作要过未保存校验（prepareLeave），是异步的；等待期间抽屉可能已经切到别的任务。
   // 一次关闭只对发起它的那个任务生效，不能把后来打开的任务一起关掉。
@@ -646,13 +649,27 @@ function ScopedApp({scope}:{scope:string|undefined}) {
     window.addEventListener('dovun-open-task', handler);
     return () => window.removeEventListener('dovun-open-task', handler);
   }, []);
-  // 手机任务详情是底部抽屉：先露出 3/4，背后的列表与滚动位置不动；抽屉跟手拉到全屏或收回。
+  // 手机任务详情与 AI 助手共用底部抽屉：先露出 3/4，背后的页面与滚动位置不动；抽屉跟手拉到全屏或收回。
+  const mobileAssistantSheet = !isDesktop && chatAccessory;
   const mobileSheet = !isDesktop && taskRail;
+  const mobileSheetActive = mobileSheet || mobileAssistantSheet;
   const [sheetMotion] = useState(() => new TaskSheetMotion());
   const [sheetSnap, setSheetSnap] = useState<TaskSheetSnap>('half');
+  // 入场升起只在聊天真正从关到开时重放；弹层与抽屉之间换宿主不算新出场，不重新升起。
+  // 用确定性的状态转换清位，不等 animationend——弹层卸载会把未播完的入场直接砍掉，事件不会来。
+  const [sheetEntrance, setSheetEntrance] = useState(false);
+  const chatOpenPrevRef = useRef(false);
+  const workspacePrevRef = useRef(false);
+  useLayoutEffect(() => {
+    if (chatOpen && !chatOpenPrevRef.current) setSheetEntrance(true);
+    else if (!chatOpen && chatOpenPrevRef.current) setSheetEntrance(false);
+    else if (!workspaceView && workspacePrevRef.current && chatOpen) setSheetEntrance(false);
+    chatOpenPrevRef.current = chatOpen;
+    workspacePrevRef.current = Boolean(workspaceView);
+  }, [chatOpen, workspaceView]);
   const railRef = useRef<HTMLElement>(null);
   const mobileSheetRef = useRef(false);
-  mobileSheetRef.current = mobileSheet;
+  mobileSheetRef.current = mobileSheetActive;
   // 下拉关闭的归属在手势开始时记录：松手后的收起动画和未保存校验都比点击慢，
   // 到 onRequestClose 时当前任务可能已经换人。
   const sheetDragTaskRef = useRef('');
@@ -662,16 +679,19 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   });
   sheetMotion.onSnap = setSheetSnap;
   sheetMotion.onDragStart = () => { sheetDragTaskRef.current = taskIdRef.current; };
-  sheetMotion.onRequestClose = () => transitionFromDetail(() => {
-    closeTaskSession(sheetDragTaskRef.current || taskIdRef.current)();
-    setChatOpen(false);
-  });
+  sheetMotion.onRequestClose = () => {
+    if (mobileAssistantSheet) { setChatOpen(false); return; }
+    transitionFromDetail(() => {
+      closeTaskSession(sheetDragTaskRef.current || taskIdRef.current)();
+      setChatOpen(false);
+    });
+  };
   useLayoutEffect(() => {
-    if (!mobileSheet) return;
+    if (!mobileSheetActive) return;
     // 每次抽屉会话开始（打开或切换任务）都重置手势归属；上一次手势的关闭
     // 已经带着当时的任务 id，切走后即使异步完成也只会被关守拦下。
     sheetDragTaskRef.current = '';
-    // 关闭后焦点回到打开详情的那一行。
+    // 关闭后焦点回到打开抽屉的那一行或那个按钮。
     const opener = document.activeElement instanceof HTMLElement && !railRef.current?.contains(document.activeElement) ? document.activeElement : null;
     sheetMotion.attach(railRef.current);
     setSheetSnap('half');
@@ -683,7 +703,7 @@ function ScopedApp({scope}:{scope:string|undefined}) {
       const active = document.activeElement;
       if (opener?.isConnected && (!active || active === document.body)) opener.focus({ preventScroll: true });
     };
-  }, [mobileSheet, taskId, sheetMotion]);
+  }, [mobileSheetActive, taskId, sheetMotion]);
   const detailPane = taskId ? <TaskDetailPane key={taskId} ref={detailRef} id={taskId} fallback={tasks.find((task) => task.id === taskId)} tags={tags} topics={topics} readonly={archived} showClose={!taskRail} presentation={isDesktop || taskRail ? 'panel' : showChat ? 'retained' : 'modal'} panelSlot={detailSlot} onSave={patchTask} onClose={closeTaskSession(taskId)} onDirtyChange={setDetailDirty} onToggleTask={toggleTask} onCreateTask={createTask} onOpenTask={openTask} menu={detailMenu} /> : null;
   const hasAccessory = !isAssistantPage && (showChat || focusSide || taskRail);
 
@@ -693,9 +713,10 @@ function ScopedApp({scope}:{scope:string|undefined}) {
         {isDesktop ? <Sidebar compact={!wide} key="sidebar" route={route} page={isAssistantPage ? 'chat' : page} topics={topics} topicsLoading={topicsQuery.isLoading} selectedTopicId={selectedTopicId} onNavigate={navigateSafely} onOpenHarness={openHarnessSafely} harnessActive={route === 'runs' && routeQuery.tab === 'sessions'} onOpenAssistant={openContextAssistant} assistantOpen={showChat} onSelectTopic={selectTopic} onEditTopic={setTopicForm} onNewTopic={newTopic} /> : <div key="sidebar" className="hidden" />}
         {!isDesktop && !isAssistantPage && !workspaceView && !(showChat && !isAssistantPage) && !taskRail && !mobileHarnessDetail && !(page === 'learning' && routeQuery.session) && <Button variant="ghost" size="icon" className="mobile-global-nav" onClick={openNavigation} aria-label={t('shell.mainNav')}><PanelLeft className="size-4" /></Button>}
         {!isDesktop && !isAssistantPage && !showChat && !taskRail && !workspaceView && !mobileHarnessDetail && !(page === 'learning' && routeQuery.session) && <Button variant="ghost" size="icon" className="mobile-global-assistant" onClick={openContextAssistant} aria-label={t('shell.openAssistant')}><Sparkles className="size-4" /></Button>}
-        <main ref={mainRef} key="main" data-page={page} inert={(mobileSheet && sheetSnap === 'full') || undefined} data-under-sheet={mobileSheet || undefined} className={cn('app-main dovun-main glass-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto bg-[var(--glass-bg-strong)]', ((!isDesktop && showChat && !taskRail) || sourceView || isAssistantPage) && 'hidden')} style={isDesktop ? { gridColumn: 2, gridRow: 1 } : undefined}>{content}</main>
+        <main ref={mainRef} key="main" data-page={page} inert={(mobileSheetActive && sheetSnap === 'full') || undefined} data-under-sheet={mobileSheetActive || undefined} className={cn('app-main dovun-main glass-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto bg-[var(--glass-bg-strong)]', (sourceView || isAssistantPage) && 'hidden')} style={isDesktop ? { gridColumn: 2, gridRow: 1 } : undefined}>{content}</main>
         {sourceView && <section className={cn('min-h-0 overflow-auto p-5', (isAssistantPage || (!isDesktop && showChat)) && 'hidden')} style={isDesktop ? { gridColumn: 2, gridRow: 1 } : undefined} aria-label={t('shell.sourceText')}><BackButton label={t('shell.backToPage')} onClick={() => setSourceView(null)} /><h2 className="my-3 text-lg font-semibold">{sourceView.title}</h2><BodyText text={sourceView.content} /></section>}
-        <aside ref={railRef} className={cn('dovun-work-rail', !isDesktop && (taskRail ? 'dovun-mobile-task-rail' : 'contents'), isDesktop && !hasAccessory && 'hidden')} data-sheet-snap={mobileSheet ? sheetSnap : undefined} data-tabbed={taskRail || undefined} data-chat={chatAccessory || undefined} data-task={Boolean(taskId) || undefined} aria-label={t('shell.workspace')} style={isDesktop ? { gridColumn: 3, gridRow: 1 } : undefined}>
+        <aside ref={railRef} className={cn('dovun-work-rail', !isDesktop && (taskRail ? 'dovun-mobile-task-rail dovun-mobile-sheet' : chatAccessory ? 'dovun-mobile-sheet' : 'contents'), isDesktop && !hasAccessory && 'hidden')} data-sheet-snap={mobileSheetActive ? sheetSnap : undefined} data-tabbed={taskRail || undefined} data-chat={chatAccessory || undefined} data-task={Boolean(taskId) || undefined} data-entrance={mobileSheetActive && (taskRail || sheetEntrance) ? '' : undefined} aria-label={t('shell.workspace')} style={isDesktop ? { gridColumn: 3, gridRow: 1 } : undefined}>
+          {mobileAssistantSheet && <SheetGrip snap={sheetSnap} onToggle={() => sheetMotion.moveTo(sheetSnap === 'full' ? 'half' : 'full')} />}
           {taskRail && <WorkRailTabs active={chatAccessory ? 'assistant' : 'task'} hasDraft={Boolean(chat.input.trim())} onSelect={tab => { setFocusOpen(false); setChatOpen(tab === 'assistant'); }} onClose={closeTaskRail} sheet={mobileSheet ? { snap: sheetSnap, onToggle: () => sheetMotion.moveTo(sheetSnap === 'full' ? 'half' : 'full') } : undefined} />}
           <div ref={setDetailSlot} id="work-rail-panel-task" role={taskRail ? 'tabpanel' : undefined} aria-labelledby={taskRail ? 'work-rail-tab-task' : undefined} className={cn('dovun-task-slot min-h-0 min-w-0 overflow-hidden', (isDesktop || taskRail) && taskId && !sourceView && !isAssistantPage && !focusAccessory && !chatAccessory ? '' : 'hidden')} />
           <div key="accessory" ref={setAssistantSlot} id="work-rail-panel-assistant" role={taskRail ? 'tabpanel' : undefined} aria-labelledby={taskRail ? 'work-rail-tab-assistant' : undefined} className={cn('accessory-pane dovun-chat-slot min-h-0 min-w-0 flex-1 overflow-hidden', chatAccessory ? '' : 'hidden')} />
@@ -709,7 +730,7 @@ function ScopedApp({scope}:{scope:string|undefined}) {
     <UploadQueue />
     <SkillEditorHost />
     {!(focusAccessory || focusPageVisible) && <FocusChip />}
-    {workspaceView && <WorkspaceModal suspended={isAssistantPage} assistantOpen={showChat} assistantSlot={workspaceAssistantSlotRef} onOpenAssistant={openChat} view={workspaceView} mobile={!isDesktop} detailTitle={settingsCategory ? t(`settings:layout.categories.${settingsCategory}.title`) : null} onBack={() => openSettings(null)} onViewChange={navigateSafely} onClose={() => navigateSafely(previousMain.current)} settings={<SettingsView category={settingsCategory} mobile={!isDesktop} onCategoryChange={(category) => openSettings(category)} onNavigate={navigateSafely} />} changes={<ChangesPage />} trash={<TrashPage tasks={trashQuery.data ?? []} loading={trashQuery.isLoading} error={trashQuery.error ? trashQuery.error.message : null} onRetry={() => { void trashQuery.refetch(); }} onRestore={(task) => run(actions.write(`/api/trash/tasks/${task.id}/restore`, 'POST', undefined, [task.id, ...(task.parentId ? [task.parentId] : []), ...(task.children ?? (trashQuery.data ?? []).filter((child) => child.parentId === task.id)).map((child) => child.id)], t('shell.taskRestored')))} onPermanentDelete={(task) => run(permanentDelete(task))} />} />}
+    {workspaceView && <WorkspaceModal suspended={isAssistantPage} assistantOpen={showChat} assistantSlot={workspaceAssistantSlotRef} onOpenAssistant={openChat} onCloseAssistant={() => setChatOpen(false)} assistantEntrance={sheetEntrance} view={workspaceView} mobile={!isDesktop} detailTitle={settingsCategory ? t(`settings:layout.categories.${settingsCategory}.title`) : null} onBack={() => openSettings(null)} onViewChange={navigateSafely} onClose={() => navigateSafely(previousMain.current)} settings={<SettingsView category={settingsCategory} mobile={!isDesktop} onCategoryChange={(category) => openSettings(category)} onNavigate={navigateSafely} />} changes={<ChangesPage />} trash={<TrashPage tasks={trashQuery.data ?? []} loading={trashQuery.isLoading} error={trashQuery.error ? trashQuery.error.message : null} onRetry={() => { void trashQuery.refetch(); }} onRestore={(task) => run(actions.write(`/api/trash/tasks/${task.id}/restore`, 'POST', undefined, [task.id, ...(task.parentId ? [task.parentId] : []), ...(task.children ?? (trashQuery.data ?? []).filter((child) => child.parentId === task.id)).map((child) => child.id)], t('shell.taskRestored')))} onPermanentDelete={(task) => run(permanentDelete(task))} />} />}
     {detailPane}
     {topicForm && <TopicModal form={topicForm} onChange={setTopicForm} onClose={() => { if (!actions.pending) setTopicForm(null); }} onSave={() => run(saveTopic())} onDelete={() => run(archiveTopic(topicForm))} busy={actions.pending} />}
     {prompt && <ActionDialog prompt={prompt} onResolve={(value) => { prompt.resolve(value); setPrompt(null); }} />}

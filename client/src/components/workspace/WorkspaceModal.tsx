@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefCallback } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { History, Settings, Sparkles, Trash2 } from 'lucide-react';
+import { SheetGrip } from '@/components/layout/SheetGrip.js';
 import { BackButton, CloseIconButton } from '@/components/ui/nav-buttons.js';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog.js';
 import { Button } from '@/components/ui/button.js';
+import { TaskSheetMotion, type TaskSheetSnap } from '@/lib/task-sheet-motion.js';
 import { cn } from '@/lib/utils.js';
 
 export type WorkspaceModalView = 'settings' | 'trash' | 'changes';
@@ -21,6 +23,10 @@ type WorkspaceModalProps = {
   assistantOpen?: boolean;
   assistantSlot?: RefCallback<HTMLDivElement>;
   onOpenAssistant?: () => void;
+  /** Phones: dragging the assistant sheet down closes it again. */
+  onCloseAssistant?: () => void;
+  /** Phones: true while the assistant sheet should play its entrance rise. */
+  assistantEntrance?: boolean;
   view: WorkspaceModalView;
   /** Below 1024px the modal is full screen: a settings list, detail pages, and a floating assistant button. */
   mobile?: boolean;
@@ -35,7 +41,7 @@ type WorkspaceModalProps = {
   changes: ReactNode;
 };
 
-export function WorkspaceModal({ suspended = false, assistantOpen, assistantSlot, onOpenAssistant, view, mobile = false, detailTitle = null, onBack, onViewChange, onClose, settings, trash, changes }: WorkspaceModalProps) {
+export function WorkspaceModal({ suspended = false, assistantOpen, assistantSlot, onOpenAssistant, onCloseAssistant, assistantEntrance, view, mobile = false, detailTitle = null, onBack, onViewChange, onClose, settings, trash, changes }: WorkspaceModalProps) {
   const { t } = useTranslation('workspace');
   const tabs: { view: WorkspaceModalView; label: string; icon: typeof Settings }[] = [
     { view: 'settings', label: t('modal.settings'), icon: Settings },
@@ -71,6 +77,26 @@ export function WorkspaceModal({ suspended = false, assistantOpen, assistantSlot
       <CloseIconButton label={t('modal.close')} />
     </DialogClose>
   );
+
+  // 手机上助手以底部抽屉盖在弹层内容上：3/4 起、可拉全屏、下拉收回，弹层内容留在底下可见。
+  const assistantSheet = mobile && assistantOpen;
+  const [sheetNode, setSheetNode] = useState<HTMLDivElement | null>(null);
+  const [sheetMotion] = useState(() => new TaskSheetMotion());
+  const [snap, setSnap] = useState<TaskSheetSnap>('half');
+  const closeAssistantRef = useRef(onCloseAssistant);
+  closeAssistantRef.current = onCloseAssistant;
+  const setSlotNode = useCallback((node: HTMLDivElement | null) => {
+    setSheetNode(node);
+    return assistantSlot?.(node);
+  }, [assistantSlot]);
+  useLayoutEffect(() => {
+    if (!assistantSheet || !sheetNode) { sheetMotion.attach(null); return; }
+    sheetMotion.onSnap = setSnap;
+    sheetMotion.onRequestClose = () => closeAssistantRef.current?.();
+    sheetMotion.attach(sheetNode);
+    setSnap('half');
+    return () => sheetMotion.attach(null);
+  }, [assistantSheet, sheetNode, sheetMotion]);
 
   const header = mobile ? (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-black/[0.06] px-3 dark:border-white/[0.08]">
@@ -155,9 +181,16 @@ export function WorkspaceModal({ suspended = false, assistantOpen, assistantSlot
           assistantOpen && 'assistant-workspace-open lg:!w-[calc(100vw-2rem)] lg:!max-w-[1440px]',
         )}
       >
-        <div className={cn("flex min-h-0 flex-1", assistantOpen && "max-lg:flex-col")}><div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", assistantOpen && "max-lg:hidden")}>
+        <div className="flex min-h-0 flex-1"><div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div ref={setBusinessSlot} className="flex min-h-0 flex-1 flex-col" />
-        </div><div ref={assistantSlot} className={cn("w-[400px] shrink-0 max-lg:h-full max-lg:w-full", !assistantOpen && "hidden")} /></div>
+        </div>{assistantSheet ? (
+          <div className="dovun-mobile-sheet flex flex-col" data-sheet-snap={snap} data-entrance={assistantEntrance || undefined}>
+            <SheetGrip snap={snap} onToggle={() => sheetMotion.moveTo(snap === 'full' ? 'half' : 'full')} />
+            <div ref={setSlotNode} className="dovun-chat-slot min-h-0 min-w-0 flex-1 overflow-hidden" />
+          </div>
+        ) : (
+          <div ref={setSlotNode} className={cn("dovun-chat-slot min-h-0 min-w-0 overflow-hidden", mobile ? 'hidden' : 'w-[400px] shrink-0', !assistantOpen && 'hidden')} />
+        )}</div>
       </DialogContent>
     </Dialog>
   </>);
