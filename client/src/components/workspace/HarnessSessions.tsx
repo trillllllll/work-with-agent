@@ -294,13 +294,15 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<'project' | 'group' | 'recent' | 'archive'>('project');
   const archived = mode === 'archive';
+  const recent = mode === 'recent';
   const list = useInfiniteQuery({
-    queryKey: ['harness-sessions', harness ?? codex.id, project ?? null, mode === 'archive'],
+    queryKey: ['harness-sessions', harness ?? codex.id, project ?? null, archived, recent],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({ harness: harness ?? codex.id });
       if (project) params.set('locationId', project);
-      if (mode === 'archive') params.set('archived', '1');
+      if (archived) params.set('archived', '1');
+      if (recent) params.set('order', 'recent');
       if (pageParam) params.set('cursor', pageParam);
       return api<List>(base + '?' + params, { signal });
     },
@@ -386,7 +388,7 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
   const verifiedNodes = new Set(verifiedLocations.map((location) => location.nodeId));
   const occupied = sessions.filter((session) => session.status !== 'failed' && verifiedNodes.has(session.nodeId) && !nodes.get(session.nodeId)?.harnessLibrary)
     .map((session) => ({ id: session.id, title: session.title || session.projectName, computerName: (session.title ? session.projectName + ' · ' : '') + (session.nodeName ?? t('harness.unknownComputer')) }));
-  const nativeEnabled = Boolean(mode !== 'archive' && selected.id === codex.id && selectedProject && projectComputer?.online && projectComputer.harnessLibrary && !projectComputer.harnessWorkspace);
+  const nativeEnabled = Boolean(!archived && !recent && selected.id === codex.id && selectedProject && projectComputer?.online && projectComputer.harnessLibrary && !projectComputer.harnessWorkspace);
   const native = useInfiniteQuery({
     queryKey: ['harness-native', selectedProject?.nodeId, selectedProject?.id], enabled: nativeEnabled,
     initialPageParam: null as string | null, staleTime: 20_000, retry: false,
@@ -401,7 +403,7 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
     const key = projectKey(session.locationId, session.nodeId);
     return { ...session, projectPath: projectPaths.get(session.locationId), projectKey: key, projectPinOrder: projectPins.get(key) };
   });
-  if (selectedProject && selected.id === codex.id) {
+  if (!recent && selectedProject && selected.id === codex.id) {
     for (const page of native.data?.pages ?? []) for (const thread of page.threads) {
       if (seen.has(thread.threadId)) continue;
       seen.add(thread.threadId);
@@ -412,7 +414,8 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
     }
   }
   const indexed = new Map(rows.map((row) => [row.id, row]));
-  const uniqueRows = [...indexed.values()].sort((a, b) => comparePinned(a, b) || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+  const uniqueRows = [...indexed.values()];
+  if (!recent) uniqueRows.sort((a, b) => comparePinned(a, b) || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
   const [metadataError, setMetadataError] = useState<string | null>(null);
   async function updateMetadata(sessionId: string, change: SessionMetadata) {
     setMetadataError(null);

@@ -43,8 +43,7 @@ export function useRecentHarnessSessions() {
       const kind = harnessKind.safeParse(session.harness ?? 'codex').data;
       const harnessName = list.data?.harnesses?.find((item) => item.id === session.harness)?.name ?? (kind ? harnessNames[kind] : session.harness ?? harnessNames.codex);
       return { ...session, harnessName, target: { id: session.id, harness: session.harness ?? 'codex', project: session.locationId } };
-    })
-    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+    });
   return { sessions, loading: list.isLoading };
 }
 
@@ -88,7 +87,7 @@ export function HarnessSessionMenu({ sessions, currentId, onOpen, onOpenList, on
 }) {
   const { t } = useTranslation('workspace');
   const clock = new Intl.DateTimeFormat(intlLocale(), { month: 'short', day: 'numeric' });
-  const recent = sessions.slice().sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, limit);
+  const recent = sessions.slice(0, limit);
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
     <DropdownMenuContent align={align} side={side} className="harness-session-menu w-[min(340px,calc(100vw-24px))]">

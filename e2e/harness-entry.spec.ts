@@ -63,6 +63,7 @@ async function mockHarness(page: Page, options: { offlineMostRecent?: boolean; l
     const project = url.searchParams.get('locationId');
     const archived = url.searchParams.get('archived') === '1';
     const rows = sessions.filter(session => (!harness || session.harness === harness) && (!project || session.locationId === project) && Boolean(session.archived) === archived);
+    if (url.searchParams.get('order') === 'recent') rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
     return route.fulfill({ json: { data: { harnesses, nodes, directories, projectPins: [], sessions: rows, nextCursor: null } } });
   });
   await page.route(/\/api\/v1\/harness-sessions\/[^/?]+(?:\?.*)?$/, route => {
@@ -216,7 +217,7 @@ test('recent-list refresh failure cannot open an old cached session', async ({ p
   await expect(page).toHaveURL(/#\/runs\?tab=sessions$/);
 });
 
-test('recent API orders across the page boundary without changing normal pin order', async ({ request }) => {
+test('recent API and list keep activity order and separate cursors across view switches', async ({ request, page }) => {
   const root = process.env.E2E_API_URL;
   if (!root) throw new Error('Missing isolated E2E API URL');
   const prefix = 'harness-entry-recent-e2e-';
@@ -224,11 +225,12 @@ test('recent API orders across the page boundary without changing normal pin ord
   const newer = '2026-11-27T01:00:00.000Z';
   const base = { nodeId: prefix + 'node', locationId: prefix + 'location', projectName: 'Synthetic Dovun', createdAt: older, title: 'Synthetic', status: 'ready' };
   const rows = Array.from({ length: 100 }, (_, i) => ({
-    ...base, id: prefix + i, startCommandId: prefix + 'start-' + i, nativePinOrder: i, updatedAt: older,
+    ...base, id: prefix + i, title: 'Pinned ' + i, startCommandId: prefix + 'start-' + i, pinnedAt: older, nativePinOrder: i, updatedAt: older,
   }));
   try {
     await e2eDatabase.harnessSession.createMany({ data: [
       ...rows,
+      { ...base, id: prefix + 'codex', startCommandId: prefix + 'start-codex', title: 'Recently active Codex', updatedAt: '2026-11-27T00:00:00.000Z' },
       { ...base, id: prefix + 'latest', startCommandId: prefix + 'start-latest', harness: 'claude', updatedAt: newer },
       { ...base, id: prefix + 'archived', startCommandId: prefix + 'start-archived', updatedAt: newer, archivedAt: newer },
     ] });
@@ -242,6 +244,51 @@ test('recent API orders across the page boundary without changing normal pin ord
     expect(ordinaryRows.some((row: { id: string }) => row.id === prefix + 'latest')).toBe(false);
     expect(recentRows[0].id).toBe(prefix + 'latest');
     expect(recentRows.some((row: { id: string }) => row.id === prefix + 'archived')).toBe(false);
+
+    const pageRequests = new Set<string>();
+    page.on('request', req => {
+      const { pathname, searchParams } = new URL(req.url());
+      const cursor = searchParams.get('cursor');
+      if (pathname === '/api/v1/harness-sessions' && cursor) {
+        pageRequests.add([searchParams.get('harness'), searchParams.get('order') ?? 'default', cursor].join('/'));
+      }
+    });
+    for (const width of [1280, 390]) {
+      await page.goto('about:blank');
+      pageRequests.clear();
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto('/#/runs?tab=sessions');
+      const sessionRows = page.locator('.harness-session-group .workspace-row');
+      const more = page.getByRole('button', { name: '加载更多会话' });
+      const projectView = page.getByRole('button', { name: '按项目', exact: true });
+      const recentView = page.getByRole('button', { name: '最近更新', exact: true });
+      await expect(sessionRows).toHaveCount(100);
+      await expect(sessionRows.first()).toContainText('Pinned 0');
+      if (width === 1280) {
+        await page.getByTestId('sidebar-harness-recent').click();
+        const menuRows = page.getByRole('menuitem').and(page.locator('[data-session-id]'));
+        await expect(menuRows.first()).toHaveAttribute('data-session-id', prefix + 'latest');
+        await expect(menuRows.nth(1)).toHaveAttribute('data-session-id', prefix + 'codex');
+        await expect(menuRows.nth(2)).toHaveAttribute('data-session-id', prefix + '0');
+        await page.keyboard.press('Escape');
+      }
+      await recentView.click();
+      await expect(sessionRows.first()).toContainText('Recently active Codex');
+      await more.click();
+      await expect(sessionRows).toHaveCount(101);
+      await expect(sessionRows.last()).toContainText('Pinned 99');
+      await projectView.click();
+      await expect(sessionRows).toHaveCount(100);
+      await expect(sessionRows.first()).toContainText('Pinned 0');
+      await more.click();
+      await expect(sessionRows).toHaveCount(101);
+      await expect(sessionRows.last()).toContainText('Recently active Codex');
+      await recentView.click();
+      await expect(sessionRows).toHaveCount(101);
+      await expect(sessionRows.first()).toContainText('Recently active Codex');
+      await expect(more).toHaveCount(0);
+      expect(pageRequests).toEqual(new Set(['codex/recent/' + prefix + '98', 'codex/default/' + prefix + '99']));
+    }
   } finally {
     await e2eDatabase.harnessSession.deleteMany({ where: { id: { startsWith: prefix } } });
   }
