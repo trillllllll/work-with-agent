@@ -333,6 +333,11 @@ test('手机 AI 助手抽屉：3/4 升起、背后页面可用、拉全屏、下
   const chatSheet = page.locator('aside.dovun-mobile-sheet');
   const chatSheetTop = () => chatSheet.evaluate((node) => Math.round(node.getBoundingClientRect().top));
   await expect(chatSheet).toHaveAttribute('data-sheet-snap', 'half');
+  // Compare the fixed half-snap geometry after the entrance animation, not between its frames.
+  await chatSheet.evaluate(async (node) => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    await Promise.allSettled(node.getAnimations().map((animation) => animation.finished));
+  });
   expect(await chatSheetTop()).toBeGreaterThanOrEqual(halfTop - 1);
   expect(await chatSheetTop()).toBeLessThanOrEqual(halfTop + 1);
   // 面板形态没有主导航按钮，关闭在头部左上；背后的页面保留，还能滚动。
