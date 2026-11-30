@@ -1,4 +1,4 @@
-import { ChevronRight, FolderOpen, MessageSquare, Plus } from 'lucide-react';
+import { ChevronRight, FolderOpen, MessageSquare, Plus, SquarePen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button.js';
 import { ChoiceList } from '@/components/ui/choice-list.js';
@@ -8,8 +8,10 @@ import { Surface } from '@/components/ui/surface.js';
 type Location = { id: string; projectName: string; computerName: string };
 type OccupiedComputer = { id: string; title: string; computerName: string };
 
-export function HarnessStartDialog({ open, onOpenChange, harnessName, locations, value, onSelect, onChooseProject, onStart, occupied = [], onResume, loading, starting, error, unavailable }: {
+export function HarnessStartDialog({ open, onOpenChange, harnessName, locations, value, onSelect, onChooseProject, onStart, occupied = [], onResume, loading, starting, error, unavailable, compactTrigger }: {
   open: boolean;
+  /** 列表头部用的图标按钮；默认是带文字的主按钮。 */
+  compactTrigger?: boolean;
   onOpenChange: (open: boolean) => void;
   harnessName: string;
   locations: Location[];
@@ -28,7 +30,9 @@ export function HarnessStartDialog({ open, onOpenChange, harnessName, locations,
   const description = !locations.length && occupied.length ? 'harness.computersBusy'
     : 'harness.selectDescription';
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogTrigger asChild><Button type="button" className="min-h-11"><Plus />{t('harness.new')}</Button></DialogTrigger>
+    <DialogTrigger asChild>{compactTrigger
+      ? <Button type="button" variant="ghost" size="icon-sm" aria-label={t('harness.new')} title={t('harness.new')}><SquarePen /></Button>
+      : <Button type="button" className="min-h-11"><Plus />{t('harness.new')}</Button>}</DialogTrigger>
     <DialogContent showCloseButton={false} className="max-h-[85dvh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{t('harness.new')}</DialogTitle>

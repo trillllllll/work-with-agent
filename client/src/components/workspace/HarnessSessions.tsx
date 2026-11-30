@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Archive, ChevronDown, ChevronRight, CircleAlert, Ellipsis, GitBranch, List as ListIcon, FolderOpen, LoaderCircle, MessageSquare, Pin, Terminal } from 'lucide-react';
+import { Archive, ChevronDown, CircleAlert, Ellipsis, GitBranch, List as ListIcon, FolderOpen, LoaderCircle, PanelLeft, Pin, WifiOff } from 'lucide-react';
 import { ApiError, api } from '@/lib/api.js';
 import { json } from '@/lib/platform.js';
 import { readHarnessDraft, writeHarnessDraft } from '@/lib/harness-image-drafts.js';
@@ -12,7 +12,9 @@ import { ConversationShell } from '@/components/chat/ConversationShell.js';
 import { ConversationScroller, type ConversationScrollerHandle } from '@/components/chat/ConversationScroller.js';
 import { ComposerAttachments, ComposerToolsButton, ContextUsageButton, ConversationSheet } from '@/components/chat/ConversationParts.js';
 import { Button } from '@/components/ui/button.js';
-import { ChoiceList } from '@/components/ui/choice-list.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { NavIconButton } from '@/components/ui/nav-buttons.js';
+import { PanelHeader } from '@/components/ui/panel-header.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
@@ -22,7 +24,8 @@ import { HarnessSettings } from './HarnessSettings.js';
 import { HarnessApprovalRequest, HarnessContextDetails, HarnessPlan, HarnessQueueControls, HarnessTurnControls, type HarnessAction } from './HarnessRunControls.js';
 import { HarnessWorkspaceTools, type HarnessAttachmentNotice, type HarnessWorkspaceToolsHandle } from './HarnessWorkspaceTools.js';
 import { HarnessTimeline, HarnessUserMessage } from './HarnessTimeline.js';
-import { HarnessSessionMenu, useRecentHarnessSessions } from './HarnessSessionMenu.js';
+import { HarnessSessionMenu, harnessSessionStatus, useRecentHarnessSessions } from './HarnessSessionMenu.js';
+import { formatActivityTime, HARNESS_SPLIT_MIN_WIDTH, holdOrder, needsApproval } from './harness-session-list.js';
 import { HarnessStatusPill, type HarnessStatusTone } from './HarnessThreadChrome.js';
 import { rememberHarnessSession } from '@/lib/harness-navigation.js';
 import { useHashRoute } from '@/hooks/useHashRoute.js';
@@ -174,15 +177,23 @@ function organizationGroup(session: SessionRow) {
   return null;
 }
 
-function SessionList({ sessions, groupBy, selectedId, opening, open, update }: {
+function sectionDomId(key: string) {
+  return 'harness-section-' + Array.from(key, (char) => char.charCodeAt(0).toString(36)).join('').slice(0, 64);
+}
+
+function SessionList({ sessions, groupBy, selectedId, opening, open, update, collapsed, toggleSection, hidden, now }: {
   sessions: SessionRow[]; groupBy: 'project' | 'organization' | null; selectedId?: string; opening?: string | null;
   open: (row: SessionRow) => void; update: (id: string, change: SessionMetadata) => void;
+  collapsed: Record<string, boolean>; toggleSection: (key: string) => void; hidden: boolean; now: Date;
 }) {
   const { t } = useTranslation('workspace');
   const [renaming, setRenaming] = useState<SessionRow | null>(null);
   const [title, setTitle] = useState('');
+  // 指针悬停或焦点在列表上时冻结行序：内容照常更新，只是不换位置；离开后再按新顺序排列。
+  const [frozen, setFrozen] = useState(false);
+  const shownOrder = useRef<Record<string, string[]>>({});
+  useEffect(() => { if (hidden) setFrozen(false); }, [hidden]);
   const groups = new Map<string, SessionRow[]>();
-  const clock = new Intl.DateTimeFormat(intlLocale(), { month: 'short', day: 'numeric' });
   for (const session of sessions) {
     const key = groupBy === 'project' ? session.projectKey : groupBy === 'organization' ? organizationGroup(session)?.key ?? '' : '';
     const rows = groups.get(key) ?? [];
@@ -207,55 +218,73 @@ function SessionList({ sessions, groupBy, selectedId, opening, open, update }: {
       compareOrder(left.organization?.group?.memberOrder, right.organization?.group?.memberOrder));
   }
 
-  return <><Surface tone="sheet" className="workspace-rows">
-    {sections.map(([group, entries]) => <section className="harness-session-group" key={group}>
-      {groupBy === 'organization' && <h2 className="px-2 pb-1 pt-3.5 text-xs font-medium">
-        {organizationGroup(entries[0])?.name ?? t('harness.ungrouped')}
-        {group && <span className="ml-2 font-normal text-muted-foreground">{entries[0].nodeName}</span>}
-      </h2>}
-      {groupBy === 'project' && <div className="px-2 pt-3.5 pb-1">
-        <h2 className="flex min-w-0 items-center gap-2 text-xs font-medium">
-          {entries[0].projectPinOrder !== undefined ? <Pin className="size-3.5 shrink-0 text-muted-foreground" aria-label={t('harness.pinnedProject')} />
-            : <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
-          <span className="truncate">{entries[0].projectName}</span>
-          <span className="truncate font-normal text-muted-foreground">{entries[0].nodeName}</span>
-        </h2>
-        {(headings.get(entries[0].projectName + '\0' + entries[0].nodeName) ?? 0) > 1 && entries[0].projectPath &&
-          <p className="mt-0.5 pl-5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{entries[0].projectPath}</p>}
-      </div>}
+  const ordered = sections.map(([group, entries]) => {
+    const next = entries.map((row) => row.id);
+    const previous = shownOrder.current[group];
+    if (!frozen || !previous) return [group, entries] as const;
+    const byId = new Map(entries.map((row) => [row.id, row]));
+    return [group, holdOrder(previous, next).map((rowId) => byId.get(rowId)!)] as const;
+  });
+  useEffect(() => { shownOrder.current = Object.fromEntries(ordered.map(([group, entries]) => [group, entries.map((row) => row.id)])); });
+  const locale = intlLocale();
+
+  return <><div className="harness-session-rows" data-frozen={frozen || undefined}
+    onPointerEnter={() => setFrozen(true)}
+    onPointerLeave={(event) => { if (!event.currentTarget.contains(document.activeElement)) setFrozen(false); }}
+    onFocus={() => setFrozen(true)}
+    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !event.currentTarget.matches(':hover')) setFrozen(false); }}>
+    {ordered.map(([group, entries]) => {
+      const heading = groupBy === 'organization' || groupBy === 'project';
+      const isCollapsed = heading && Boolean(collapsed[group]);
+      const bodyId = sectionDomId(group);
+      return <section className="harness-session-group" key={group} data-section={group}>
+      {heading && <h2 className="harness-section-title"><Button type="button" variant="plain" size="bare" className="harness-section-head"
+        aria-expanded={!isCollapsed} aria-controls={bodyId} onClick={() => toggleSection(group)}>
+        <ChevronDown className="harness-section-chevron size-3.5 shrink-0" aria-hidden="true" />
+        {groupBy === 'project' && entries[0].projectPinOrder !== undefined && <Pin className="size-3.5 shrink-0 text-muted-foreground" role="img" aria-label={t('harness.pinnedProject')} />}
+        <span className="min-w-0 truncate">{groupBy === 'organization' ? organizationGroup(entries[0])?.name ?? t('harness.ungrouped') : entries[0].projectName}</span>
+        {(groupBy === 'project' || group) && <span className="min-w-0 truncate font-normal text-muted-foreground">{entries[0].nodeName}</span>}
+        <span className="ml-auto shrink-0 font-normal text-muted-foreground tabular-nums">{entries.length}</span>
+      </Button></h2>}
+      {groupBy === 'project' && !isCollapsed && (headings.get(entries[0].projectName + '\0' + entries[0].nodeName) ?? 0) > 1 && entries[0].projectPath &&
+        <p className="-mt-0.5 mb-1 pl-7 pr-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{entries[0].projectPath}</p>}
+      <div id={bodyId} hidden={isCollapsed} className="harness-session-section-rows">
       {entries.map((session) => {
-        const running = session.online && session.activity === 'running';
-        const approval = session.online && session.activity === 'approval';
-        const status = !session.online ? t('harness.status.offline') : session.status !== 'ready' ? t('harness.status.' + session.status)
-          : approval ? t('harness.waitingApproval') : running ? t('harness.turn.inProgress') : '';
+        const status = harnessSessionStatus(session, t);
         const nodeName = session.nodeName ?? t('harness.unknownComputer');
         const provider = harnessKind.safeParse(session.harness ?? codex.id).data;
         const harnessName = provider ? harnessNames[provider] : session.harness ?? codex.name;
-        return <div key={session.id} className="flex min-w-0 items-center">
-          <Button type="button" variant="row" size="bare"
-          className="workspace-row flex min-h-[55px] min-w-0 flex-1 items-center gap-2.5 px-2 py-2 text-left"
-          aria-current={selectedId === session.id ? 'page' : undefined} data-selected={selectedId === session.id || undefined}
+        const meta = `${harnessName} · ${session.projectName} · ${nodeName}`;
+        const rowTitle = session.title || session.projectName;
+        const selected = selectedId === session.id;
+        // 左侧固定宽度只放状态：待确认、运行中、离线；状态出现或消失不改变行高和列宽。
+        const lead = opening === session.id ? <LoaderCircle className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden="true" />
+          : !session.online ? <WifiOff className="size-4 text-muted-foreground" aria-hidden="true" />
+            : session.status === 'ready' && session.activity === 'approval' ? <CircleAlert className="size-4 text-warning" aria-hidden="true" />
+              : session.status === 'ready' && session.activity === 'running' ? <LoaderCircle className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden="true" />
+                : null;
+        const time = formatActivityTime(session.updatedAt, now, locale);
+        return <div key={session.id} className="harness-session-row" data-session-id={session.id} data-selected={selected || undefined}>
+          <Button type="button" variant="row" size="bare" className="workspace-row harness-session-row-open" title={`${rowTitle}\n${meta}`}
+          aria-current={selected ? 'page' : undefined} data-selected={selected || undefined}
           disabled={Boolean(session.nativeThreadId && (!session.online || opening))} aria-busy={opening === session.id || undefined}
           onClick={() => open(session)}>
-          {approval ? <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
-            : running || opening === session.id ? <LoaderCircle className="size-4 shrink-0 animate-spin text-brand-link motion-reduce:animate-none" aria-hidden="true" />
-              : session.pinned ? <Pin className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                : <MessageSquare className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              <span className="truncate">{session.title || session.projectName}</span>
-              {session.unread && <span className="size-1.5 shrink-0 rounded-full bg-brand-link" aria-label={t('harness.unread')} />}
+          <span className="harness-session-row-lead">{lead}</span>
+          <span className="harness-session-row-main">
+            <span className="harness-session-row-line">
+              {session.pinned && <Pin className="harness-session-row-pin size-3 shrink-0 self-center text-muted-foreground" role="img" aria-label={t('harness.pinned')} />}
+              <span className="harness-session-row-title" data-unread={session.unread || undefined}>{rowTitle}</span>
+              {time && <time className="harness-session-row-time" dateTime={session.updatedAt}>{time}</time>}
             </span>
-            <span className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="truncate">{harnessName} · {session.title ? session.projectName + ' · ' + nodeName : nodeName}</span>
-              {status && <span className={'shrink-0 ' + (approval ? 'text-warning' : '')}>{status}</span>}
+            <span className="harness-session-row-line harness-session-row-sub">
+              {status && <span className={'harness-session-row-status' + (status.tone === 'warning' ? ' text-warning' : '')}>{status.text}</span>}
+              <span className="harness-session-row-meta">{meta}</span>
+              <span className="harness-session-row-unread">{session.unread && <span className="block size-1.5 rounded-full bg-brand-link" role="img" aria-label={t('harness.unread')} />}</span>
             </span>
           </span>
-          {Number.isFinite(Date.parse(session.updatedAt)) && <time dateTime={session.updatedAt} className="shrink-0 text-xs text-muted-foreground tabular-nums">{clock.format(new Date(session.updatedAt))}</time>}
-          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           </Button>
           {!session.nativeThreadId && <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label={t('harness.sessionActions')}><Ellipsis /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon-sm" className="harness-session-row-more" aria-label={t('harness.sessionActionsFor', { title: rowTitle })}><Ellipsis /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => { setTitle(session.title || session.projectName); setRenaming(session); }}>{t('harness.rename')}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => update(session.id, { pinned: !session.pinned })}>{t(session.pinned ? 'harness.unpin' : 'harness.pin')}</DropdownMenuItem>
@@ -265,8 +294,10 @@ function SessionList({ sessions, groupBy, selectedId, opening, open, update }: {
           </DropdownMenu>}
         </div>;
       })}
-    </section>)}
-  </Surface><Dialog open={!!renaming} onOpenChange={(next) => { if (!next) setRenaming(null); }}>
+      </div>
+    </section>;
+    })}
+  </div><Dialog open={!!renaming} onOpenChange={(next) => { if (!next) setRenaming(null); }}>
     <DialogContent>
       <DialogHeader><DialogTitle>{t('harness.rename')}</DialogTitle></DialogHeader>
       <form className="grid gap-4" onSubmit={(event) => {
@@ -293,6 +324,28 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
   const { t } = useTranslation('workspace');
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<'project' | 'group' | 'recent' | 'archive'>('project');
+  // 布局只看主区自身宽度：宽时列表和对话并排（列表可收起），窄时单列。
+  const workspaceRef = useRef<HTMLElement>(null);
+  const [split, setSplit] = useState(false);
+  const [listCollapsed, setListCollapsed] = useState(false);
+  const [approvalsOnly, setApprovalsOnly] = useState(false);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [now, setNow] = useState(() => new Date());
+  const listScroll = useRef<HTMLDivElement>(null);
+  const listScrollTop = useRef(0);
+  useLayoutEffect(() => {
+    const element = workspaceRef.current;
+    if (!element) return;
+    const measure = () => setSplit(element.clientWidth >= HARNESS_SPLIT_MIN_WIDTH);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const archived = mode === 'archive';
   const recent = mode === 'recent';
   const list = useInfiniteQuery({
@@ -415,7 +468,11 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
   }
   const indexed = new Map(rows.map((row) => [row.id, row]));
   const uniqueRows = [...indexed.values()];
+  // 「最近更新」直接用后端按活动时间倒序返回的顺序，置顶只做行标记；其他视图保留原生优先级（置顶在前）。
   if (!recent) uniqueRows.sort((a, b) => comparePinned(a, b) || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+  // 「待确认」只筛选已加载的行，不另发请求。
+  const approvalRows = uniqueRows.filter(needsApproval);
+  const shownRows = approvalsOnly ? approvalRows : uniqueRows;
   const [metadataError, setMetadataError] = useState<string | null>(null);
   async function updateMetadata(sessionId: string, change: SessionMetadata) {
     setMetadataError(null);
@@ -491,24 +548,59 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
   }, [id, current?.harness, current?.locationId, harness, project]);
   const locationError = error ?? projects.error?.message ?? list.error?.message;
   const chatHarness = harnesses.find((item) => item.id === current?.harness) ?? selected;
-  return <section className="harness-workspace h-full min-h-0">
-    <div className="harness-workspace-panes" data-session-open={Boolean(id)}>
-      <div className="harness-list-pane glass-scrollbar min-h-0 min-w-0 overflow-y-auto overscroll-contain">
-        <div className="workspace-page harness-session-page">
+  // 宽窗：列表常驻（可收起）；窄窗：打开会话后对话占满，← 返回列表。列表始终挂载，只是隐藏，筛选、视图、组展开与选中都保留。
+  const showList = split ? !listCollapsed : !id;
+  // 窄窗 ← 返回会清掉地址里的 sessionId；列表仍高亮刚才打开的那一行。
+  const [lastOpened, setLastOpened] = useState(id);
+  useEffect(() => { if (id) setLastOpened(id); }, [id]);
+  const highlightedId = id ?? (split ? undefined : lastOpened);
+  useLayoutEffect(() => {
+    const scroll = listScroll.current;
+    if (!showList || !scroll) return;
+    scroll.scrollTop = listScrollTop.current;
+    const row = highlightedId ? scroll.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(highlightedId)}"]`) : null;
+    if (row) {
+      const box = scroll.getBoundingClientRect(), item = row.getBoundingClientRect();
+      if (item.top < box.top || item.bottom > box.bottom) row.scrollIntoView({ block: 'nearest' });
+    }
+  }, [showList]); // eslint-disable-line react-hooks/exhaustive-deps
+  const expandList = () => setListCollapsed(false);
+  // 「前往会话列表」：宽窗展开并排的列表，保留打开的会话；窄窗回到列表。
+  const showListFromChat = () => {
+    if (!split) { open(); return; }
+    expandList();
+    // 列表已在旁边时，把焦点移到当前会话那一行（没有就第一行），让这一项仍有可见效果。
+    requestAnimationFrame(() => {
+      const scroll = listScroll.current;
+      const row = (id && scroll?.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(id)}"] .harness-session-row-open`))
+        || scroll?.querySelector<HTMLElement>('.harness-session-row-open');
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: 'nearest' });
+    });
+  };
+  const groupBy = activeView === 'group' ? 'organization' : activeView !== 'recent' && !selectedProject ? 'project' : null;
+  return <section ref={workspaceRef} className="harness-workspace h-full min-h-0">
+    <div className="harness-workspace-panes" data-session-open={Boolean(id)} data-layout={split ? 'split' : 'single'}
+      data-list-collapsed={split && listCollapsed || undefined} data-testid="harness-workspace">
+      <aside className="harness-list-pane min-h-0 min-w-0" hidden={!showList} aria-label={t('harness.sessionList')}>
+        <div className="harness-list-top">
           {navigation}
-          <header className="flex items-center justify-between gap-2">
-            <h1>{t('harness.tab')}</h1>
-            {canCreate && <HarnessStartDialog open={createOpen} onOpenChange={changeCreateOpen} harnessName={selected.name}
+          <PanelHeader className="harness-list-header"
+            nav={split ? { extra: <NavIconButton label={t('harness.collapseList')} icon={<PanelLeft />} onClick={() => setListCollapsed(true)} /> } : undefined}
+            actions={canCreate && <HarnessStartDialog compactTrigger open={createOpen} onOpenChange={changeCreateOpen} harnessName={selected.name}
               locations={locations} value={choice?.id ?? ''} onSelect={setLocationId} onStart={start}
               unavailable={projectComputer && (!projectComputer.online ? t('harness.selectedOffline', { computer: projectComputer.name })
                 : !supportsSelected(projectComputer) ? t('harness.selectedUnsupported', { computer: projectComputer.name, harness: selected.name }) : undefined)}
               onChooseProject={() => { setCreateOpen(false); setPicker('new'); }}
               occupied={occupied} onResume={(sessionId) => { setCreateOpen(false); open(sessionId); }}
-              loading={list.isLoading || projects.isLoading} starting={starting} error={locationError} />}
-          </header>
-          <div className="mb-5 grid gap-3">
-            <ChoiceList label={t('harness.filter')} value={selected.id} onChange={selectHarness}
-              options={harnesses.map((item) => ({ id: item.id, label: item.name, icon: <Terminal className="size-4" /> }))} />
+              loading={list.isLoading || projects.isLoading} starting={starting} error={locationError} />}>
+            <h1 className="truncate text-[15px] font-semibold">{t('harness.tab')}</h1>
+          </PanelHeader>
+          <div className="harness-list-toolbar">
+            <NativeSelect aria-label={t('harness.filter')} className="harness-list-select" value={selected.id}
+              onChange={(event) => { setApprovalsOnly(false); selectHarness(event.target.value); }}>
+              {harnesses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </NativeSelect>
             <HarnessProjectPicker open={picker !== null} onOpenChange={(next) => {
               if (!next && picker === 'new') setCreateOpen(true);
               setPicker(next ? 'list' : null);
@@ -528,22 +620,30 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
                 if (picker !== 'chat' || !item || item.id !== current?.locationId) selectProject(item?.id ?? null);
                 setLocationId(item?.id ?? '');
               }} />
-            <div className="flex flex-wrap gap-1" role="group" aria-label={t('harness.listView')}>
-              {views.map((view) => <Button key={view} type="button" size="sm" className="min-h-11"
-                variant={activeView === view ? 'secondary' : 'ghost'} aria-pressed={activeView === view} onClick={() => {
+            <div className="harness-list-views" role="group" aria-label={t('harness.listView')}>
+              {views.map((view) => <Button key={view} type="button" size="sm" variant="tab" aria-pressed={activeView === view} onClick={() => {
                   setMode(view);
                   if (view === 'recent' && project) selectProject(null);
                 }}>
-                  {view === 'archive' && <Archive />} {t(view === 'group' && selected.id === 'claude' ? 'harness.view.tag' : 'harness.view.' + view)}
+                  {view === 'archive' && <Archive />}{t(view === 'group' && selected.id === 'claude' ? 'harness.view.tag' : 'harness.view.' + view)}
               </Button>)}
             </div>
           </div>
-          {list.error && <p role="alert" className="mb-3 text-sm text-destructive">{list.error.message}</p>}
-          {metadataError && <p role="alert" className="mb-3 text-sm text-destructive">{metadataError}</p>}
-          {nativeError && nativeError.project === selectedProject?.id && <p role="alert" className="mb-3 text-sm text-destructive">{nativeError.text}</p>}
-          {uniqueRows.length > 0 && <SessionList sessions={uniqueRows}
-            groupBy={activeView === 'group' ? 'organization' : activeView !== 'recent' && !selectedProject ? 'project' : null}
-            selectedId={id} opening={opening} open={(row) => void openRow(row)} update={(sessionId, change) => void updateMetadata(sessionId, change)} />}
+          {(approvalRows.length > 0 || approvalsOnly) && <Button type="button" variant="row" size="bare" className="harness-list-attention"
+            aria-pressed={approvalsOnly} data-testid="harness-approvals-filter" onClick={() => setApprovalsOnly(!approvalsOnly)}>
+            <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">{approvalsOnly ? t('harness.approvals.showAll') : t('harness.approvals.count', { count: approvalRows.length })}</span>
+            <span className="text-xs text-muted-foreground tabular-nums">{approvalRows.length}</span>
+          </Button>}
+        </div>
+        <div ref={listScroll} className="harness-list-scroll glass-scrollbar" data-testid="harness-list-scroll"
+          onScroll={(event) => { listScrollTop.current = event.currentTarget.scrollTop; }}>
+          {list.error && <p role="alert" className="mb-3 px-2 text-sm text-destructive">{list.error.message}</p>}
+          {metadataError && <p role="alert" className="mb-3 px-2 text-sm text-destructive">{metadataError}</p>}
+          {nativeError && nativeError.project === selectedProject?.id && <p role="alert" className="mb-3 px-2 text-sm text-destructive">{nativeError.text}</p>}
+          {shownRows.length > 0 && <SessionList sessions={shownRows} groupBy={groupBy} hidden={!showList} now={now}
+            collapsed={collapsedSections} toggleSection={(key) => setCollapsedSections((value) => ({ ...value, [key]: !value[key] }))}
+            selectedId={highlightedId} opening={opening} open={(row) => void openRow(row)} update={(sessionId, change) => void updateMetadata(sessionId, change)} />}
           {(list.isLoading || nativeEnabled && native.isPending || discovery.isLoading) && <p role="status" className="px-2 py-4 text-sm text-muted-foreground">{t('harness.loading')}</p>}
           {nativeEnabled && native.error && <div className="flex flex-wrap items-center gap-2 px-2 py-3">
             <p role="alert" className="text-sm text-destructive">{native.error.message}</p>
@@ -562,17 +662,26 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
           {nativeEnabled && native.hasNextPage && <Button type="button" variant="ghost" className="mt-2 min-h-11 w-full"
             disabled={native.isFetching} onClick={() => void native.fetchNextPage()}>{t(native.isFetchingNextPage ? 'harness.loading' : 'harness.moreSessions')}</Button>}
         </div>
-      </div>
-      <div className="harness-detail-pane min-h-0 min-w-0">
-        {id ? <HarnessDetail key={id} id={id} summary={current} harness={chatHarness} back={() => open()} chooseProject={() => setPicker('chat')} openSession={open} />
-          : <div className="flex h-full items-center justify-center text-sm text-muted-foreground">{t('harness.chooseSession')}</div>}
+      </aside>
+      <div className="harness-detail-pane min-h-0 min-w-0" hidden={!split && !id}>
+        {id ? <HarnessDetail key={id} id={id} summary={current} harness={chatHarness} back={() => open()} showList={showListFromChat}
+          layout={split ? listCollapsed ? 'collapsed' : 'split' : 'single'} expandList={expandList}
+          chooseProject={() => setPicker('chat')} openSession={open} />
+          : <div className="harness-detail-empty" data-testid="harness-detail-empty">
+            {split && listCollapsed && <NavIconButton className="harness-detail-empty-expand" label={t('harness.expandList')} icon={<PanelLeft />} onClick={expandList} />}
+            <span>{t('harness.chooseSession')}</span>
+          </div>}
       </div>
     </div>
   </section>;
 }
 
-function HarnessDetail({ id, summary, harness, back, chooseProject, openSession }: {
+function HarnessDetail({ id, summary, harness, back, showList, layout, expandList, chooseProject, openSession }: {
   id: string; summary?: Session; harness: Harness; back: () => void; chooseProject: () => void; openSession: (id: string) => void;
+  /** 回到列表：宽窗展开并排列表，窄窗返回列表页。 */
+  showList: () => void;
+  /** single：单列，左上 ← 返回；split：列表在旁边；collapsed：列表已收起，左上可展开。 */
+  layout: 'single' | 'split' | 'collapsed'; expandList: () => void;
 }) {
   const { t } = useTranslation(['workspace', 'chat']);
   const queryClient = useQueryClient();
@@ -901,10 +1010,12 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
   const toolRow = 'workspace-row flex min-h-11 w-full justify-start px-2';
 
   return <ConversationShell as="section" className="harness-thread overflow-hidden" presentation="direct" scrolled={scrolled} aria-label={t('harness.detail')}
+    data-session-id={id}
     header={{
-      nav: { back: { onClick: back, label: t('harness.back'), className: 'harness-thread-back' } },
+      nav: layout === 'single' ? { back: { onClick: back, label: t('harness.back'), className: 'harness-thread-back' } }
+        : layout === 'collapsed' ? { extra: <NavIconButton label={t('harness.expandList')} icon={<PanelLeft />} onClick={expandList} /> } : undefined,
       title: <>
-        <HarnessSessionMenu sessions={recent.sessions} currentId={id} onOpenList={back}
+        <HarnessSessionMenu sessions={recent.sessions} currentId={id} onOpenList={showList}
           onOpen={(sessionId) => openHarnessSessions(recent.sessions.find((item) => item.id === sessionId)?.target ?? { id: sessionId })}>
           <Button type="button" variant="ghost" size="bare" className="harness-thread-title" data-testid="harness-title-switcher" title={title}>
             <h2 className="flex min-w-0 items-center gap-1"><span className="truncate">{title}</span><ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /></h2>
@@ -921,7 +1032,7 @@ function HarnessDetail({ id, summary, harness, back, chooseProject, openSession 
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon-sm" data-testid="harness-more-actions" aria-label={t('harness.sessionActions')} title={t('harness.sessionActions')}><Ellipsis /></Button></DropdownMenuTrigger>
           <DropdownMenuContent data-assistant-floating align="end">
-            <DropdownMenuItem onSelect={back}><ListIcon />{t('harness.recent.listFallback')}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={showList}><ListIcon />{t('harness.recent.listFallback')}</DropdownMenuItem>
             {projectName && <DropdownMenuItem onSelect={chooseProject}><FolderOpen />{t('harness.chatProject', { project: projectName })}</DropdownMenuItem>}
             {session?.sourceSessionId && <DropdownMenuItem onSelect={() => openSession(session.sourceSessionId!)}><GitBranch />{t('harness.sourceSession')}</DropdownMenuItem>}
           </DropdownMenuContent>

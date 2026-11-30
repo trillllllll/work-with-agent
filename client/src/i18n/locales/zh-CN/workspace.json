@@ -460,6 +460,12 @@
     "back": "返回会话列表",
     "conversation": "会话消息",
     "moreSessions": "加载更多会话",
+    "sessionList": "会话列表",
+    "collapseList": "收起会话列表",
+    "expandList": "展开会话列表",
+    "pinned": "已置顶",
+    "sessionActionsFor": "会话操作：{{title}}",
+    "approvals": { "count": "{{count}} 条会话待确认", "showAll": "只看待确认 · 点按显示全部" },
     "moreHistory": "加载更早的消息",
     "settings": {
       "provider": "模型供应商",
