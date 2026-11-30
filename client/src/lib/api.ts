@@ -210,6 +210,7 @@ export function parseApproval(item: any): Approval {
     ...(stored.requestedOperations ? { requestedOperations: stored.requestedOperations } : {}),
     ...(stored.reversesApprovalId !== undefined ? { reversesApprovalId: stored.reversesApprovalId } : {}),
     ...(stored.assistantMessageId ? { assistantMessageId: stored.assistantMessageId } : {}),
+    ...(stored.proposalId ? { proposalId: stored.proposalId } : {}),
   };
 }
 

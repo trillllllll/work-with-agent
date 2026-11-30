@@ -268,6 +268,8 @@ export const en: Record<string, string> = {
   "服务器不需要绑定到另一台服务器": "The server does not bind to another server",
   "冲突不存在或已处理": "Conflict does not exist or is already resolved",
   "会话不存在": "Session does not exist",
+  "历史位置无效，请重新打开会话": "Invalid history position. Reopen the conversation.",
+  "每页条数须在 1 到 200 之间": "Page size must be between 1 and 200",
   "原用户消息不存在": "Original user message does not exist",
   "无法组装上下文": "Unable to assemble the context",
   "来源版本无效": "Source version is invalid",

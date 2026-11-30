@@ -210,7 +210,7 @@ export async function prepareTaskBatch(input: {
     }
     return response;
   });
-  publishWorkspaceChange({ kind: 'pending_approval', proposalId: prepared.proposalId, approvalId: prepared.approvalId });
+  publishWorkspaceChange({ kind: 'pending_approval', proposalId: prepared.proposalId, approvalId: prepared.approvalId, conversationId: input.conversationId });
   return prepared;
 }
 
