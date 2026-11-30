@@ -7,7 +7,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 33,
+      "controlCount": 34,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -18,7 +18,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 37,
+      "controlCount": 40,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -29,7 +29,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 29,
+      "controlCount": 35,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -40,7 +40,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 382,
+      "controlCount": 385,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -51,7 +51,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 33,
+      "controlCount": 46,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -62,7 +62,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 29,
+      "controlCount": 31,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -73,12 +73,34 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 42,
+      "controlCount": 43,
       "uncovered": [],
       "wrongPaint": []
     },
     {
       "route": "library",
+      "theme": "light",
+      "viewport": 1586,
+      "pageWidth": 1586,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 47,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "learning",
+      "theme": "light",
+      "viewport": 1586,
+      "pageWidth": 1586,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 32,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "knowledge/brief",
       "theme": "light",
       "viewport": 1586,
       "pageWidth": 1586,
@@ -89,24 +111,13 @@
       "wrongPaint": []
     },
     {
-      "route": "knowledge/brief",
-      "theme": "light",
-      "viewport": 1586,
-      "pageWidth": 1586,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 41,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
       "route": "knowledge/memories",
       "theme": "light",
       "viewport": 1586,
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 35,
+      "controlCount": 39,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -117,7 +128,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 42,
+      "controlCount": 46,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -128,7 +139,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 28,
+      "controlCount": 41,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -139,7 +150,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 28,
+      "controlCount": 32,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -150,7 +161,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 30,
+      "controlCount": 34,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -161,7 +172,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 29,
+      "controlCount": 33,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -172,7 +183,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 30,
+      "controlCount": 35,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -183,7 +194,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 25,
+      "controlCount": 29,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -194,7 +205,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 33,
+      "controlCount": 46,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -205,7 +216,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 35,
+      "controlCount": 39,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -216,7 +227,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 25,
+      "controlCount": 29,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -227,7 +238,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 54,
+      "controlCount": 53,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -238,7 +249,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 54,
+      "controlCount": 53,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -249,7 +260,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 41,
+      "controlCount": 45,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -260,7 +271,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 38,
+      "controlCount": 42,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -271,7 +282,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 42,
+      "controlCount": 46,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -282,7 +293,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 70,
+      "controlCount": 49,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -293,7 +304,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 44,
+      "controlCount": 48,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -304,7 +315,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 37,
+      "controlCount": 41,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -315,7 +326,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 38,
+      "controlCount": 46,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -326,7 +337,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 30,
+      "controlCount": 34,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -348,7 +359,18 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 50,
+      "controlCount": 55,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "board?topicId=51c6770e-3cfc-4c91-a6ec-56982091d554",
+      "theme": "light",
+      "viewport": 1586,
+      "pageWidth": 1586,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 46,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -359,7 +381,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 13,
+      "controlCount": 7,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -370,7 +392,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 18,
+      "controlCount": 13,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -381,7 +403,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 10,
+      "controlCount": 8,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -392,45 +414,12 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 363,
+      "controlCount": 358,
       "uncovered": [],
       "wrongPaint": []
     },
     {
       "route": "quadrant",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 14,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "focus",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 10,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "stats",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 23,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "library",
       "theme": "light",
       "viewport": 390,
       "pageWidth": 390,
@@ -441,117 +430,18 @@
       "wrongPaint": []
     },
     {
-      "route": "knowledge/brief",
+      "route": "focus",
       "theme": "light",
       "viewport": 390,
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 22,
+      "controlCount": 4,
       "uncovered": [],
       "wrongPaint": []
     },
     {
-      "route": "knowledge/memories",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 16,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "knowledge/extractions",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 23,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "reviews",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 9,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "proposals",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 9,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "skills",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 11,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "connections",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 10,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "runs",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 11,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "worktrees",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 6,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "search",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 14,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "tags",
+      "route": "stats",
       "theme": "light",
       "viewport": 390,
       "pageWidth": 390,
@@ -562,62 +452,7 @@
       "wrongPaint": []
     },
     {
-      "route": "archived",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 6,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "settings",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 16,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "settings/model",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 25,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "settings/local",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 12,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "settings/skills",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 9,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "settings/projects",
+      "route": "library",
       "theme": "light",
       "viewport": 390,
       "pageWidth": 390,
@@ -628,62 +463,18 @@
       "wrongPaint": []
     },
     {
-      "route": "settings/ui",
+      "route": "learning",
       "theme": "light",
       "viewport": 390,
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 41,
+      "controlCount": 5,
       "uncovered": [],
       "wrongPaint": []
     },
     {
-      "route": "settings/data",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 15,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "settings/about",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 8,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "changes",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 12,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "trash",
-      "theme": "light",
-      "viewport": 390,
-      "pageWidth": 390,
-      "fontSize": "14px",
-      "background": "rgb(234, 230, 222)",
-      "controlCount": 8,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "chat",
+      "route": "knowledge/brief",
       "theme": "light",
       "viewport": 390,
       "pageWidth": 390,
@@ -694,13 +485,640 @@
       "wrongPaint": []
     },
     {
+      "route": "knowledge/memories",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 12,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "knowledge/extractions",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 19,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "reviews",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 14,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "proposals",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 5,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "skills",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 7,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "connections",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 6,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "runs",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 8,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "worktrees",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 2,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "search",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 19,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "tags",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 12,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "archived",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 2,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 11,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/model",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 15,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/local",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 7,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/skills",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 4,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/projects",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 8,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/ui",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 11,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/data",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 10,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/about",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 3,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "changes",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 11,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "trash",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 3,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "chat",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 10,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
       "route": "more",
       "theme": "light",
       "viewport": 390,
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(234, 230, 222)",
-      "controlCount": 31,
+      "controlCount": 28,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "board?topicId=51c6770e-3cfc-4c91-a6ec-56982091d554",
+      "theme": "light",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 19,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "today",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 7,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "inbox",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 13,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "topics",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 8,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "plan",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 358,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "quadrant",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 19,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "focus",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 4,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "stats",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 16,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "library",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 13,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "learning",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 5,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "knowledge/brief",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 18,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "knowledge/memories",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 12,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "knowledge/extractions",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 19,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "reviews",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 14,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "proposals",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 5,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "skills",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 7,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "connections",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 6,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "runs",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 8,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "worktrees",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 2,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "search",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 19,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "tags",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 12,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "archived",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 2,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 11,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/model",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 15,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/local",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 7,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/skills",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 4,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/projects",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 8,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/ui",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 11,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/data",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 10,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/about",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 3,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "changes",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 11,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "trash",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 3,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "chat",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 10,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "more",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 28,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "board?topicId=51c6770e-3cfc-4c91-a6ec-56982091d554",
+      "theme": "light",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(234, 230, 222)",
+      "controlCount": 19,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -711,7 +1129,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 33,
+      "controlCount": 34,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -722,7 +1140,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 37,
+      "controlCount": 40,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -733,7 +1151,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 29,
+      "controlCount": 35,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -744,7 +1162,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 382,
+      "controlCount": 385,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -755,7 +1173,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 33,
+      "controlCount": 46,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -766,7 +1184,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 29,
+      "controlCount": 31,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -777,12 +1195,34 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 42,
+      "controlCount": 43,
       "uncovered": [],
       "wrongPaint": []
     },
     {
       "route": "library",
+      "theme": "dark",
+      "viewport": 1586,
+      "pageWidth": 1586,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 47,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "learning",
+      "theme": "dark",
+      "viewport": 1586,
+      "pageWidth": 1586,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 32,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "knowledge/brief",
       "theme": "dark",
       "viewport": 1586,
       "pageWidth": 1586,
@@ -793,24 +1233,13 @@
       "wrongPaint": []
     },
     {
-      "route": "knowledge/brief",
-      "theme": "dark",
-      "viewport": 1586,
-      "pageWidth": 1586,
-      "fontSize": "14px",
-      "background": "rgb(30, 36, 43)",
-      "controlCount": 41,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
       "route": "knowledge/memories",
       "theme": "dark",
       "viewport": 1586,
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 35,
+      "controlCount": 39,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -821,7 +1250,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 42,
+      "controlCount": 46,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -832,7 +1261,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 28,
+      "controlCount": 41,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -843,7 +1272,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 28,
+      "controlCount": 32,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -854,45 +1283,12 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 30,
+      "controlCount": 34,
       "uncovered": [],
       "wrongPaint": []
     },
     {
       "route": "connections",
-      "theme": "dark",
-      "viewport": 1586,
-      "pageWidth": 1586,
-      "fontSize": "14px",
-      "background": "rgb(30, 36, 43)",
-      "controlCount": 29,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "runs",
-      "theme": "dark",
-      "viewport": 1586,
-      "pageWidth": 1586,
-      "fontSize": "14px",
-      "background": "rgb(30, 36, 43)",
-      "controlCount": 30,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "worktrees",
-      "theme": "dark",
-      "viewport": 1586,
-      "pageWidth": 1586,
-      "fontSize": "14px",
-      "background": "rgb(30, 36, 43)",
-      "controlCount": 25,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "search",
       "theme": "dark",
       "viewport": 1586,
       "pageWidth": 1586,
@@ -903,7 +1299,7 @@
       "wrongPaint": []
     },
     {
-      "route": "tags",
+      "route": "runs",
       "theme": "dark",
       "viewport": 1586,
       "pageWidth": 1586,
@@ -914,13 +1310,46 @@
       "wrongPaint": []
     },
     {
+      "route": "worktrees",
+      "theme": "dark",
+      "viewport": 1586,
+      "pageWidth": 1586,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 29,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "search",
+      "theme": "dark",
+      "viewport": 1586,
+      "pageWidth": 1586,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 46,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "tags",
+      "theme": "dark",
+      "viewport": 1586,
+      "pageWidth": 1586,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 39,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
       "route": "archived",
       "theme": "dark",
       "viewport": 1586,
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 25,
+      "controlCount": 29,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -931,7 +1360,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 54,
+      "controlCount": 53,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -942,7 +1371,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 54,
+      "controlCount": 53,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -953,23 +1382,12 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 41,
+      "controlCount": 45,
       "uncovered": [],
       "wrongPaint": []
     },
     {
       "route": "settings/skills",
-      "theme": "dark",
-      "viewport": 1586,
-      "pageWidth": 1586,
-      "fontSize": "14px",
-      "background": "rgb(30, 36, 43)",
-      "controlCount": 38,
-      "uncovered": [],
-      "wrongPaint": []
-    },
-    {
-      "route": "settings/projects",
       "theme": "dark",
       "viewport": 1586,
       "pageWidth": 1586,
@@ -980,13 +1398,24 @@
       "wrongPaint": []
     },
     {
+      "route": "settings/projects",
+      "theme": "dark",
+      "viewport": 1586,
+      "pageWidth": 1586,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 46,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
       "route": "settings/ui",
       "theme": "dark",
       "viewport": 1586,
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 70,
+      "controlCount": 49,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -997,7 +1426,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 44,
+      "controlCount": 48,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1008,7 +1437,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 37,
+      "controlCount": 41,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1019,7 +1448,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 38,
+      "controlCount": 46,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1030,7 +1459,7 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 30,
+      "controlCount": 34,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1052,7 +1481,18 @@
       "pageWidth": 1586,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 50,
+      "controlCount": 55,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "board?topicId=51c6770e-3cfc-4c91-a6ec-56982091d554",
+      "theme": "dark",
+      "viewport": 1586,
+      "pageWidth": 1586,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 46,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1063,7 +1503,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 13,
+      "controlCount": 7,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1074,7 +1514,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 18,
+      "controlCount": 13,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1085,7 +1525,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 10,
+      "controlCount": 8,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1096,7 +1536,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 363,
+      "controlCount": 358,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1107,7 +1547,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 14,
+      "controlCount": 19,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1118,7 +1558,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 10,
+      "controlCount": 4,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1129,7 +1569,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 23,
+      "controlCount": 16,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1140,7 +1580,18 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 19,
+      "controlCount": 13,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "learning",
+      "theme": "dark",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 5,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1151,7 +1602,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 22,
+      "controlCount": 18,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1162,7 +1613,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 16,
+      "controlCount": 12,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1173,7 +1624,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 23,
+      "controlCount": 19,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1184,7 +1635,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 9,
+      "controlCount": 14,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1195,7 +1646,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 9,
+      "controlCount": 5,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1206,7 +1657,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 11,
+      "controlCount": 7,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1217,7 +1668,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 10,
+      "controlCount": 6,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1228,7 +1679,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 11,
+      "controlCount": 8,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1239,7 +1690,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 6,
+      "controlCount": 2,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1250,7 +1701,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 14,
+      "controlCount": 19,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1261,7 +1712,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 16,
+      "controlCount": 12,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1272,7 +1723,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 6,
+      "controlCount": 2,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1283,7 +1734,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 16,
+      "controlCount": 11,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1294,7 +1745,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 25,
+      "controlCount": 15,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1305,7 +1756,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 12,
+      "controlCount": 7,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1316,7 +1767,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 9,
+      "controlCount": 4,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1327,7 +1778,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 13,
+      "controlCount": 8,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1338,7 +1789,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 41,
+      "controlCount": 11,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1349,7 +1800,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 15,
+      "controlCount": 10,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1360,7 +1811,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 8,
+      "controlCount": 3,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1371,7 +1822,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 12,
+      "controlCount": 11,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1382,7 +1833,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 8,
+      "controlCount": 3,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1393,7 +1844,7 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 18,
+      "controlCount": 10,
       "uncovered": [],
       "wrongPaint": []
     },
@@ -1404,7 +1855,392 @@
       "pageWidth": 390,
       "fontSize": "14px",
       "background": "rgb(30, 36, 43)",
-      "controlCount": 31,
+      "controlCount": 28,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "board?topicId=51c6770e-3cfc-4c91-a6ec-56982091d554",
+      "theme": "dark",
+      "viewport": 390,
+      "pageWidth": 390,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 19,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "today",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 7,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "inbox",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 13,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "topics",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 8,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "plan",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 358,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "quadrant",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 19,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "focus",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 4,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "stats",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 16,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "library",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 13,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "learning",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 5,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "knowledge/brief",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 18,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "knowledge/memories",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 12,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "knowledge/extractions",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 19,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "reviews",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 14,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "proposals",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 5,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "skills",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 7,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "connections",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 6,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "runs",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 8,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "worktrees",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 2,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "search",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 19,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "tags",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 12,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "archived",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 2,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 11,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/model",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 15,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/local",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 7,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/skills",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 4,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/projects",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 8,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/ui",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 11,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/data",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 10,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "settings/about",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 3,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "changes",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 11,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "trash",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 3,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "chat",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 10,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "more",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 28,
+      "uncovered": [],
+      "wrongPaint": []
+    },
+    {
+      "route": "board?topicId=51c6770e-3cfc-4c91-a6ec-56982091d554",
+      "theme": "dark",
+      "viewport": 320,
+      "pageWidth": 320,
+      "fontSize": "14px",
+      "background": "rgb(30, 36, 43)",
+      "controlCount": 19,
       "uncovered": [],
       "wrongPaint": []
     }

@@ -64,14 +64,18 @@ description: Dovun 前端设计规范：设计或实现页面、面板、弹窗�
 
 界面元素按离用户的远近分五层。层号越大，阴影越重；高层可以盖住低层，反过来不行。新加元素先确定它在哪一层，阴影只从对应档位里选。
 
-| 层 | 放什么 | 阴影 | 盖住下层时 |
-| --- | --- | --- | --- |
-| 0 背景 | 页面底色、时间网格、时间段、现在线 | 无 | — |
-| 1 内容 | 任务卡片、列表行、内容卡片 | `--surface-card-shadow`（轻） | — |
-| 2 固定区 | sticky 页头、工具栏、日期头 | 静止时无；内容滚到下面后出现底边线和短阴影 | 必须有提示，让人知道内容在下面继续 |
-| 3 浮动 | 浮动按钮、侧栏按钮、AI 按钮 | 比卡片重一级 | 内容区底部留出让位距离，最后一项不被挡住 |
-| 4 临时层 | 菜单、Popover、弹窗、任务面板 | `--surface-overlay-shadow`（最重） | 打开时下层不可点；临时层之间的开关互不误伤 |
+| 层 | 放什么 | z | 阴影 | 盖住下层时 |
+| --- | --- | --- | --- | --- |
+| 0 背景 | 页面底色、时间网格、时间段、现在线 | 不设 | 无 | — |
+| 1 内容 | 任务卡片、列表行、内容卡片 | 只在自己的 isolate 容器里用 0–9 | `--surface-card-shadow` | — |
+| 2 固定区 | sticky 页头、工具栏、分组头、助手顶栏和输入区 | `--layer-sticky` | 静止时无；内容滚到下面后细线加 `--surface-sticky-shadow` | 必须有提示，让人知道内容在下面继续 |
+| 3 浮动 | 手机导航/助手按钮、回到最新、批量操作条、右下角一列 | `--layer-float` | `--surface-float-shadow` | 内容区底部留出 `--dovun-float-clearance`，最后一项不被挡住 |
+| 4 临时层 | 抽屉、弹窗、菜单、提示 | `--layer-sheet` / `--layer-dialog` / `--layer-dialog-raised` / `--layer-popover` / `--layer-toast` / `--layer-tooltip` | `--surface-overlay-shadow` | 弹窗打开时下层不可点；菜单永远在弹窗之上 |
 
+档位定义在 `client/src/styles/control-surfaces.css`，阴影 token 由 `scripts/design-tokens.mjs` 生成。
+
+- 不写裸数字 z（`z-50`、`z-[80]`、`z-index: 999`），也不用 `shadow-lg` 这类不在 token 里的阴影。
+- 钉在右下角的东西（专注计时、未同步提示、上传进度）用 `CornerStackItem`（`components/ui/corner-stack.tsx`），不要各自 `fixed right-4 bottom-4`。
 - 工具栏里的普通按钮属于所在层的一部分，不另加浮起阴影。
 - 排查遮挡、点不到、阴影主次不清时，用 `dovun-layer-map` 画层级图。
 

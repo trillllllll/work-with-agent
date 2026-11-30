@@ -28,7 +28,7 @@
 .task-inline-measure .task-inline-info { display: inline-flex; }
 .task-inline-schedule { display: inline-flex; align-items: center; gap: 3px; flex: none; white-space: nowrap; color: var(--muted-foreground); font-size: 11px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .task-inline-schedule svg { width: 13px; height: 13px; }
-.task-tag-popover { max-width: calc(100vw - 24px); max-height: min(320px, 70vh); overflow-y: auto; z-index: 85; }
+.task-tag-popover { max-width: calc(100vw - 24px); max-height: min(320px, 70vh); overflow-y: auto; z-index: var(--layer-popover); }
 .task-tag-popover .task-tag-chip { overflow-wrap: anywhere; }
 .task-row .task-drag-handle { width: 10px; flex: none; }
 .task-row .task-expand, .task-expand-placeholder { width: 18px; flex: none; }

@@ -108,8 +108,32 @@
 }
 
 /* Triggerless workspace dialogs leave the real assistant rail interactive. */
-:root { --dovun-right-reserved: 360px; --layer-dialog: 50; --layer-workspace-dialog: 80; --layer-floating: 90; --layer-tooltip: 100; }
-.surface-modal-backdrop { position: fixed; inset: 0; z-index: var(--layer-workspace-dialog); background: var(--overlay-backdrop); backdrop-filter: blur(var(--overlay-backdrop-blur)); }
+:root { --dovun-right-reserved: 360px; }
+/* Five layers, one z tier each (dovun-frontend-design「界面的五层」). Layer 0–1 never set a global z;
+   cards order themselves inside their own isolated container with 0–9. */
+:root {
+  --layer-sticky: 10;        /* 2 fixed region: sticky page headers, toolbars, group heads, composers */
+  --layer-float: 20;         /* 3 floating: corner stack, floating nav/assistant buttons, bulk bars */
+  --layer-sheet: 30;         /* 4 resident sheets: mobile task sheet */
+  --layer-dialog: 50;        /* 4 dialogs, settings window, full-screen previews */
+  --layer-dialog-raised: 60; /* 4 dialogs opened over a dialog, non-modal workspace dialogs */
+  --layer-popover: 70;       /* 4 menus, popovers, selects: above every dialog */
+  --layer-toast: 80;         /* 4 toasts and status notices */
+  --layer-tooltip: 90;
+}
+/* Layer 3 corner stack (components/ui/corner-stack.tsx): one column, bottom-up, never overlapping. */
+.dovun-corner-stack { position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: var(--layer-float); display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 8px; max-width: calc(100vw - 32px); pointer-events: none; }
+.dovun-corner-stack:empty { display: none; }
+.dovun-corner-item { pointer-events: auto; max-width: 100%; }
+@media (min-width: 1024px) { :root:has(.app-backdrop[data-assistant-open]) .dovun-corner-stack { right: calc(var(--dovun-right-reserved) + 16px); } }
+/* Phones: the floating row (nav · assistant, 44px at bottom 16) sits below the stack, so content and the stack clear it. */
+@media (max-width: 1023px) {
+  :root { --dovun-float-clearance: calc(76px + env(safe-area-inset-bottom)); }
+  .dovun-corner-stack { bottom: calc(16px + 44px + 12px + env(safe-area-inset-bottom)); }
+  .dovun-workspace:has(> :is(.mobile-global-nav, .mobile-global-assistant)) > .dovun-main:not([data-under-sheet]) { padding-bottom: var(--dovun-float-clearance); }
+}
+[data-sonner-toaster] { z-index: var(--layer-toast) !important; }
+.surface-modal-backdrop { position: fixed; inset: 0; z-index: var(--layer-dialog-raised); background: var(--overlay-backdrop); backdrop-filter: blur(var(--overlay-backdrop-blur)); }
 @media (min-width: 1280px) { :root { --dovun-right-reserved: 400px; } }
 @media (min-width: 1440px) { :root { --dovun-right-reserved: 456px; } }
 @media (min-width: 1024px) {

@@ -106,7 +106,7 @@ export function ChangesList(props: ChangesListProps) {
   const groups = groupChangesByDay(props.items);
   return <div className="mt-2">
     {groups.map((group) => <section key={group.day} className="mt-2">
-      <h2 className="sticky top-0 z-[1] bg-[var(--glass-bg-strong)] py-2 text-[13px] font-semibold">{t(`changes.days.${group.day as ChangeDay}`)}</h2>
+      <h2 className="sticky top-0 z-[1] border-b border-[var(--glass-divider)] bg-[var(--glass-bg-strong)] py-2 text-[13px] font-semibold">{t(`changes.days.${group.day as ChangeDay}`)}</h2>
       <Surface as="div" tone="sheet" className="overflow-hidden rounded-2xl">
         {group.items.map((item, index) => <ChangeRow key={item.id} item={item} pending={props.pendingIds.has(item.id)} divided={index > 0} onUndo={props.onUndo} />)}
       </Surface>

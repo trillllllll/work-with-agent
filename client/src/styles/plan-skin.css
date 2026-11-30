@@ -250,7 +250,7 @@
   inset-inline: 0;
   height: 0;
   border-top: 1.5px solid var(--plan-now-ink);
-  z-index: 10;
+  z-index: 1;
   pointer-events: none;
 }
 

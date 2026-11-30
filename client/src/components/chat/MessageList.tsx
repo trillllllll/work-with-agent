@@ -169,7 +169,7 @@ export function MessageList({ messages, activeRunId, emptyState, notice, approva
         </div>
       </div>
       {showJump && (
-        <Button size="sm" variant="secondary" className="assistant-jump absolute right-3 bottom-3 rounded-full shadow-card" onClick={jumpToBottom}>
+        <Button size="sm" variant="secondary" className="assistant-jump absolute right-3 bottom-3 rounded-full shadow-[var(--surface-float-shadow)]" onClick={jumpToBottom}>
           <ArrowDown />{t('messageList.jumpToBottom')}
         </Button>
       )}

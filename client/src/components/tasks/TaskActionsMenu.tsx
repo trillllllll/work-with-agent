@@ -115,7 +115,7 @@ export function TaskMenuButton() {
   const { task, busy, setMenuOpen } = useMenu();
   return <DropdownMenu modal={false} onOpenChange={setMenuOpen}>
     <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" disabled={busy} aria-label={t('taskActions.actionsAria', { title: task.title })} onMouseDown={stopDrag} onTouchStart={stopDrag} onPointerDown={stopDrag}><MoreHorizontal /></Button></DropdownMenuTrigger>
-    <DropdownMenuContent side="left" align="start" sideOffset={8} className="z-[80] w-auto p-0" onClick={containMenuEvent} onPointerDown={containMenuEvent}><MenuItems parts={dropdownParts} /></DropdownMenuContent>
+    <DropdownMenuContent side="left" align="start" sideOffset={8} className="w-auto p-0" onClick={containMenuEvent} onPointerDown={containMenuEvent}><MenuItems parts={dropdownParts} /></DropdownMenuContent>
   </DropdownMenu>;
 }
 
@@ -131,7 +131,7 @@ export function TaskActions({ task, group = [], index = 0, children, ...actions 
   return <MenuContext.Provider value={value}>
     <ContextMenu modal={false} onOpenChange={setContextOpen}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="z-[80] w-auto p-0"><MenuItems parts={contextParts} /></ContextMenuContent>
+      <ContextMenuContent className="w-auto p-0"><MenuItems parts={contextParts} /></ContextMenuContent>
     </ContextMenu>
     <TaskDialogs dialog={dialog} onOpenChange={setDialog} tasks={allTasks.data ?? []} />
   </MenuContext.Provider>;

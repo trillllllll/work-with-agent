@@ -132,7 +132,7 @@ export function WorkspaceModal({ suspended = false, assistantOpen, assistantSlot
             <Button
               type="button"
               data-testid="workspace-assistant-fab"
-              className="absolute right-4 z-10 h-11 rounded-full px-4 shadow-lg"
+              className="absolute right-4 z-10 h-11 rounded-full px-4 shadow-[var(--surface-float-shadow)]"
               style={{ bottom: 'calc(16px + env(safe-area-inset-bottom))' }}
               onClick={onOpenAssistant}
             >

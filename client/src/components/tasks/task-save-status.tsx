@@ -1,7 +1,7 @@
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover.js';
 import { Button } from '@/components/ui/button.js';
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { CornerStackItem } from '@/components/ui/corner-stack.js';
 import { useTranslation } from 'react-i18next';
 import { CloudOff } from 'lucide-react';
 import { t as translate } from '../../i18n/index.js';
@@ -79,7 +79,7 @@ export function UnsyncedTasksButton({ onOpenTask }: { onOpenTask: (taskId: strin
   const uploads = listUploads().filter((upload) => upload.state === 'compressing' || upload.state === 'uploading');
   const count = unsynced.length + uploads.length;
   if (!count) return null;
-  return createPortal(<div className="task-unsynced-dock"><Popover open={open} onOpenChange={setOpen}>
+  return <CornerStackItem slot="sync"><div className="task-unsynced-dock"><Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger asChild>
     <Button variant="plain" size="bare" type="button" className="task-unsynced-button" aria-label={t('saveStatus.unsyncedLabel', { count })} >
       <CloudOff className="size-4" aria-hidden />
@@ -98,7 +98,7 @@ export function UnsyncedTasksButton({ onOpenTask }: { onOpenTask: (taskId: strin
         <span className="task-unsynced-state">{upload.state === 'compressing' ? t('saveStatus.compressing') : t('saveStatus.uploading')}</span>
       </div>)}
     </PopoverContent>
-  </Popover></div>, document.body);
+  </Popover></div></CornerStackItem>;
 }
 
 function useStateReducer(): [number, () => void] {

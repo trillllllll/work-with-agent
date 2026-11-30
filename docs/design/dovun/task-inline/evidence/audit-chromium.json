@@ -5,7 +5,7 @@
       "theme": "light",
       "width": 1586,
       "rowHeight": 48,
-      "titleWidth": 569.515625,
+      "titleWidth": 381.515625,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -15,7 +15,7 @@
       "theme": "light",
       "width": 1280,
       "rowHeight": 48,
-      "titleWidth": 459.515625,
+      "titleWidth": 397.359375,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -25,7 +25,7 @@
       "theme": "light",
       "width": 1024,
       "rowHeight": 48,
-      "titleWidth": 421.515625,
+      "titleWidth": 378.796875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -35,7 +35,7 @@
       "theme": "light",
       "width": 578,
       "rowHeight": 48,
-      "titleWidth": 137.09375,
+      "titleWidth": 158.09375,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -45,7 +45,7 @@
       "theme": "light",
       "width": 390,
       "rowHeight": 48,
-      "titleWidth": 77.46875,
+      "titleWidth": 73.71875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -55,7 +55,7 @@
       "theme": "light",
       "width": 320,
       "rowHeight": 48,
-      "titleWidth": 63.703125,
+      "titleWidth": 58.46875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -65,7 +65,7 @@
       "theme": "dark",
       "width": 1586,
       "rowHeight": 48,
-      "titleWidth": 569.515625,
+      "titleWidth": 381.515625,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -75,7 +75,7 @@
       "theme": "dark",
       "width": 1280,
       "rowHeight": 48,
-      "titleWidth": 459.515625,
+      "titleWidth": 397.359375,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -85,7 +85,7 @@
       "theme": "dark",
       "width": 1024,
       "rowHeight": 48,
-      "titleWidth": 421.515625,
+      "titleWidth": 378.796875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -95,7 +95,7 @@
       "theme": "dark",
       "width": 578,
       "rowHeight": 48,
-      "titleWidth": 137.09375,
+      "titleWidth": 158.09375,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -105,7 +105,7 @@
       "theme": "dark",
       "width": 390,
       "rowHeight": 48,
-      "titleWidth": 77.46875,
+      "titleWidth": 73.71875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -115,7 +115,7 @@
       "theme": "dark",
       "width": 320,
       "rowHeight": 48,
-      "titleWidth": 63.703125,
+      "titleWidth": 58.46875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -125,7 +125,7 @@
       "theme": "light",
       "width": 1586,
       "rowHeight": 48,
-      "titleWidth": 556.1875,
+      "titleWidth": 368.1875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -135,7 +135,7 @@
       "theme": "light",
       "width": 1280,
       "rowHeight": 48,
-      "titleWidth": 446.1875,
+      "titleWidth": 384.03125,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -145,7 +145,7 @@
       "theme": "light",
       "width": 1024,
       "rowHeight": 48,
-      "titleWidth": 408.1875,
+      "titleWidth": 365.46875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -155,7 +155,7 @@
       "theme": "light",
       "width": 578,
       "rowHeight": 48,
-      "titleWidth": 149.5,
+      "titleWidth": 144.765625,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -165,7 +165,7 @@
       "theme": "light",
       "width": 390,
       "rowHeight": 48,
-      "titleWidth": 80.234375,
+      "titleWidth": 76.484375,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -175,7 +175,7 @@
       "theme": "light",
       "width": 320,
       "rowHeight": 48,
-      "titleWidth": 63.703125,
+      "titleWidth": 58.46875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -185,7 +185,7 @@
       "theme": "dark",
       "width": 1586,
       "rowHeight": 48,
-      "titleWidth": 556.1875,
+      "titleWidth": 368.1875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -195,7 +195,7 @@
       "theme": "dark",
       "width": 1280,
       "rowHeight": 48,
-      "titleWidth": 446.1875,
+      "titleWidth": 384.03125,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -205,7 +205,7 @@
       "theme": "dark",
       "width": 1024,
       "rowHeight": 48,
-      "titleWidth": 408.1875,
+      "titleWidth": 365.46875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -215,7 +215,7 @@
       "theme": "dark",
       "width": 578,
       "rowHeight": 48,
-      "titleWidth": 149.5,
+      "titleWidth": 144.765625,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -225,7 +225,7 @@
       "theme": "dark",
       "width": 390,
       "rowHeight": 48,
-      "titleWidth": 80.234375,
+      "titleWidth": 76.484375,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false
@@ -235,7 +235,7 @@
       "theme": "dark",
       "width": 320,
       "rowHeight": 48,
-      "titleWidth": 63.703125,
+      "titleWidth": 58.46875,
       "sameLine": true,
       "overflow": false,
       "rowOverflow": false

@@ -1243,7 +1243,7 @@
 /* 格式浮条与链接弹层 */
 .task-format-toolbar {
   position: fixed;
-  z-index: 50;
+  z-index: var(--layer-popover);
   display: flex;
   align-items: center;
   gap: 2px;
@@ -1315,7 +1315,7 @@
 
 .format-link-popover {
   position: fixed;
-  z-index: 55;
+  z-index: calc(var(--layer-popover) + 1);
   left: 50%;
   bottom: 24px;
   width: min(320px, calc(100vw - 32px));
@@ -1376,12 +1376,7 @@
 .task-save-warning { color: var(--warning); }
 .task-save-error { color: var(--destructive); }
 
-.task-unsynced-dock {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 40;
-}
+.task-unsynced-dock { display: flex; justify-content: flex-end; }
 
 .task-unsynced-button {
   display: inline-flex;
@@ -1393,7 +1388,7 @@
   border-radius: 999px;
   background: var(--popover);
   color: var(--popover-foreground);
-  box-shadow: var(--task-popover-shadow);
+  box-shadow: var(--surface-float-shadow);
   font-size: 13px;
   cursor: pointer;
 }

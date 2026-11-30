@@ -99,7 +99,7 @@ function MultiMenu({ label, ariaLabel, selected, options, onToggle }: { label: s
         <ChevronDown className="size-3.5 text-muted-foreground" />
       </Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" className="z-[80] max-h-80 w-56">
+    <DropdownMenuContent align="start" className="max-h-80 w-56">
       {options.map((option) => <DropdownMenuCheckboxItem key={option.value} checked={selected.includes(option.value)} onSelect={(event) => event.preventDefault()} onCheckedChange={() => onToggle(option.value)}>{option.label}</DropdownMenuCheckboxItem>)}
     </DropdownMenuContent>
   </DropdownMenu>;
@@ -125,7 +125,7 @@ function DesktopFilters({ filters, connections, onList, onRange }: { filters: Ch
           <ChevronDown className="size-3.5 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="z-[80] w-48">
+      <DropdownMenuContent align="start" className="w-48">
         <DropdownMenuRadioGroup value={filters.range} onValueChange={(value) => onRange(value as ChangeDateRange)}>
           {CHANGE_RANGES.map((value) => <DropdownMenuRadioItem key={value} value={value}>{t(`changes.ranges.${value}`)}</DropdownMenuRadioItem>)}
         </DropdownMenuRadioGroup>
@@ -193,7 +193,7 @@ function MobileFilters({ filters, connections, onReplace }: { filters: ChangeFil
       {count > 0 ? `${t('changes.filterButton')} (${count})` : t('changes.filterButton')}
     </Button>
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent surface="glass" showCloseButton aria-describedby={undefined} overlayClassName="!z-[80]" className="!top-auto !bottom-0 !left-0 !z-[80] !flex max-h-[86dvh] w-full !max-w-none !translate-x-0 !translate-y-0 flex-col gap-0 !rounded-t-2xl !rounded-b-none p-0">
+      <DialogContent surface="glass" showCloseButton aria-describedby={undefined} overlayClassName="!z-[var(--layer-dialog-raised)]" className="!top-auto !bottom-0 !left-0 !z-[var(--layer-dialog-raised)] !flex max-h-[86dvh] w-full !max-w-none !translate-x-0 !translate-y-0 flex-col gap-0 !rounded-t-2xl !rounded-b-none p-0">
         <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-muted" />
         <DialogTitle className="py-3 pl-12 pr-4 text-left text-base">{t('changes.filterButton')}</DialogTitle>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">

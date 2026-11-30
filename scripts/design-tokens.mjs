@@ -63,8 +63,10 @@ for (const name of ['light', 'dark']) {
     'workbench-coral': dark ? '#e2a18b' : '#cf7659', 'workbench-muted-coral': dark ? '#392d2c' : '#f6e9e1',
     'overlay-width': `${g.dialogWidth}px`, 'overlay-backdrop': rgba(g.backdropColor, g.backdropOpacity / 100), 'overlay-backdrop-blur': `${g.backdropBlur}px`,
   };
+  const roles = {};
   for (const role of ['button', 'input', 'card', 'overlay']) {
     const p = { ...g, background: g[`${role}Bg`], primaryBg: g.brand, ...t[role] }, prefix = `surface-${role}`;
+    roles[role] = p;
     Object.assign(vars, {
       [`${prefix}-bg`]: p.background, [`${prefix}-paint`]: paint(p), [`${prefix}-border`]: `${p.borderWidth}px solid ${rgba(p.borderColor, p.borderOpacity / 100)}`,
       [`${prefix}-shadow`]: shadow(p, dark, role === 'input'), [`${prefix}-focus`]: focus(p, dark), [`${prefix}-radius`]: `${p.radius}px`,
@@ -85,6 +87,10 @@ for (const name of ['light', 'dark']) {
     if (role === 'overlay') Object.assign(vars, { 'overlay-width': `${p.dialogWidth}px`, 'overlay-backdrop': rgba(p.backdropColor, p.backdropOpacity / 100), 'overlay-backdrop-blur': `${p.backdropBlur}px` });
   }
   vars['glass-shadow'] = 'var(--surface-card-shadow)';
+  // Elevation tiers between card (layer 1) and overlay (layer 4); see dovun-frontend-design「界面的五层」.
+  const card = roles.card, overlay = roles.overlay, mid = key => (card[key] + overlay[key]) / 2;
+  vars['surface-sticky-shadow'] = `0 8px 12px -8px ${rgba(card.shadowColor, Math.min(1, card.shadowOpacity / 100 * 1.6))}`;
+  vars['surface-float-shadow'] = shadow({ ...card, shadowX: 0, shadowY: mid('shadowY'), shadowBlur: mid('shadowBlur'), shadowSpread: mid('shadowSpread'), shadowOpacity: mid('shadowOpacity') }, dark);
   css += `${dark ? '.dark' : ':root'} {\n  color-scheme: ${name};\n${Object.entries(vars).map(([k, v]) => `  --${k}: ${v};`).join('\n')}\n}\n`;
 }
 if (process.argv.includes('--check')) {
