@@ -28,10 +28,20 @@ test.afterAll(() => e2eDatabase.$disconnect());
 
 async function openLibrary(page: Page) {
   await page.goto('/#/library');
-  await expect(page.getByRole('heading', { name: '资料库', exact: true })).toBeVisible();
+  const heading = page.getByRole('heading', { name: '资料库', exact: true });
   const back = page.getByRole('button', { name: '返回文件列表', exact: true });
+  // A restored document hides the list title, so wait for whichever of the two views shows.
+  await expect(heading.or(back)).toBeVisible();
   // Leaving a document first persists its local draft, so the list appears asynchronously.
   if (await back.isVisible()) { await back.click(); await expect(page.getByTestId('library-list')).toBeVisible(); }
+  await expect(heading).toBeVisible();
+}
+
+// Row checkboxes and batch actions only appear after multi-select is turned on from the toolbar menu.
+async function startSelecting(page: Page) {
+  await page.getByTestId('library-surface').getByRole('button', { name: '更多', exact: true }).click();
+  await page.getByRole('menuitem', { name: '选择多项', exact: true }).click();
+  await expect(page.getByRole('group', { name: '批量操作', exact: true })).toBeVisible();
 }
 
 async function readDocument(page: Page) {
@@ -52,17 +62,21 @@ test('桌面文档占据主工作面，手机返回列表后访问文件夹', as
   const material = await createMaterial(request, '布局合同', '用于测量三栏宽度的正文');
   await page.setViewportSize({ width: 1600, height: 1000 });
   await openLibrary(page);
-  await page.getByTestId(`library-row-${material.id}`).click();
-
   const surface = page.getByTestId('library-surface');
   const folders = page.getByTestId('library-folders');
-  const preview = page.getByTestId('document-pane').first();
   await expect(folders).toBeVisible();
+  await page.getByTestId(`library-row-${material.id}`).click();
+
+  const preview = page.getByTestId('document-pane').first();
   await expect(preview).toBeVisible();
-  const fw = (await folders.boundingBox())!.width;
-  const pw = (await preview.boundingBox())!.width;
-  expect(Math.abs(fw - 190)).toBeLessThanOrEqual(1);
-  expect(pw).toBeGreaterThan(600);
+  // An open document keeps only its own workspace and back button; the list title, find row and folders step aside.
+  await expect(folders).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '资料库', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('搜索资料', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '返回文件列表', exact: true })).toBeVisible();
+  const sw = (await surface.boundingBox())!.width;
+  const ww = (await page.getByTestId('document-workspace').boundingBox())!.width;
+  expect(ww).toBeGreaterThanOrEqual(sw - 60);
   await expect(page.getByTestId('library-list')).toBeHidden();
   const workspaceBackground = await page.locator('.dovun-main').evaluate(el => getComputedStyle(el).backgroundColor);
   await expect(surface).toHaveCSS('background-color', workspaceBackground);
@@ -72,7 +86,11 @@ test('桌面文档占据主工作面，手机返回列表后访问文件夹', as
   await expect(page.getByTestId('library-folders')).toBeHidden();
   await expect(preview).toBeVisible();
   await page.getByRole('button', { name: '返回文件列表', exact: true }).click();
-  await expect(page.getByRole('button', { name: '文件夹', exact: true })).toBeVisible();
+  // Phones reach folders through the scope button next to search; its name carries the current scope.
+  await expect(page.getByRole('button', { name: '文件夹：全部资料', exact: true })).toBeVisible();
+  // The back button also lands on the opened row and marks it.
+  await expect(page.getByTestId(`library-row-${material.id}`)).toBeFocused();
+  await expect(page.getByTestId(`library-row-${material.id}`)).toContainText('刚看过');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
@@ -138,20 +156,40 @@ test('关闭预览后焦点回到资料行，离开任务后保留搜索和选�
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('document-pane').first()).toBeHidden();
   await expect(row).toBeFocused();
+  await expect(row).toContainText('刚看过');
   const search = page.getByLabel('搜索资料', { exact: true });
   await search.fill('可返回的资料');
-  await page.getByLabel('类型筛选', { exact: true }).selectOption('text');
-  await row.getByRole('checkbox', { name: '选择 可返回的资料', exact: true }).check();
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  const filters = page.getByRole('dialog', { name: '筛选', exact: true });
+  await filters.getByRole('button', { name: '文本', exact: true }).click();
+  await expect(filters.getByRole('button', { name: '文本', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await filters.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(filters).toBeHidden();
+  await expect(page.getByRole('button', { name: '筛选 · 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '移除筛选 文本', exact: true })).toBeVisible();
+  // On desktop the leading checkbox starts multi-select by itself; it only checks and never opens.
+  const check = row.getByRole('checkbox', { name: '选择 可返回的资料', exact: true });
+  await row.hover();
+  await check.check();
+  await expect(page.getByRole('group', { name: '批量操作', exact: true })).toContainText('已选 1 项');
+  await expect(page.getByTestId('document-pane').first()).toBeHidden();
+  // A desktop row click still opens the document, even with a selection kept.
   await row.click();
+  await expect(page.getByTestId('document-pane').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: '资料库', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '文件信息', exact: true }).click();
   await page.getByRole('button', { name: '从资料打开的任务', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '任务详情', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '关闭工作侧栏', exact: true }).click();
-  await expect(search).toHaveValue('可返回的资料');
-  await expect(page.getByLabel('类型筛选', { exact: true })).toHaveValue('text');
   await expect(page.getByTestId('document-pane').first()).toBeVisible();
   await page.getByRole('button', { name: '返回文件列表', exact: true }).click();
-  await expect(row.getByRole('checkbox', { name: '选择 可返回的资料', exact: true })).toBeChecked();
+  await expect(check).toBeChecked();
+  const bulk = page.getByRole('group', { name: '批量操作', exact: true });
+  await expect(bulk).toContainText('已选 1 项');
+  // Leaving multi-select brings back the find row with the kept query and filter.
+  await bulk.getByRole('button', { name: '取消选择', exact: true }).click();
+  await expect(search).toHaveValue('可返回的资料');
+  await expect(page.getByRole('button', { name: '筛选 · 1', exact: true })).toBeVisible();
 });
 
 test('亮色和暗色在三种宽度下都没有横向溢出', async ({ page, request }) => {
@@ -242,19 +280,26 @@ test('搜索后批量移动，整理版本冲突时对话框保持打开', async
   await page.getByLabel('搜索资料', { exact: true }).fill('批次移动独特词');
   const row = page.getByTestId(`library-row-${material.id}`);
   await expect(row).toBeVisible();
+  await startSelecting(page);
   await row.getByRole('checkbox', { name: '选择 批次移动独特词', exact: true }).check();
   await page.getByRole('button', { name: '移动', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '批量整理', exact: true });
   await dialog.getByLabel('移动到文件夹', { exact: true }).selectOption(folder.id);
   await dialog.getByRole('button', { name: '应用', exact: true }).click();
   await expect(dialog).toBeHidden();
+  await expect(page.getByText('已移动 1 项到「批次文件夹」', { exact: true })).toBeVisible();
   expect((await readMaterial(request, material.id)).folderId).toBe(folder.id);
+  // A fully applied batch leaves multi-select and brings the search row back.
+  await expect(page.getByRole('group', { name: '批量操作', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('搜索资料', { exact: true })).toBeVisible();
+  await expect(row.getByRole('checkbox')).not.toBeChecked();
 
   const conflicted = await createMaterial(request, '冲突整理独特词', '冲突整理独特词 的正文');
   const tag = await createTag(request, '冲突标签');
   await page.getByLabel('搜索资料', { exact: true }).fill('冲突整理独特词');
   const conflictRow = page.getByTestId(`library-row-${conflicted.id}`);
   await expect(conflictRow).toBeVisible();
+  await startSelecting(page);
   await conflictRow.getByRole('checkbox', { name: '选择 冲突整理独特词', exact: true }).check();
   const loaded = page.waitForResponse((response) => response.request().method() === 'GET' && new URL(response.url()).pathname === `/api/v1/library/materials/${conflicted.id}`);
   await page.getByRole('button', { name: '移动', exact: true }).click();
@@ -278,17 +323,33 @@ test('搜索后批量移动，整理版本冲突时对话框保持打开', async
   await expect(conflictDialog).toContainText(/已完成 \d+ 份，\d+ 份未完成/);
   await expect(conflictRow.getByRole('checkbox', { name: '选择 冲突整理独特词', exact: true })).toBeChecked();
   await page.unroute('**/api/v1/commands');
+  // A partial failure keeps multi-select on with the unfinished item still selected.
+  await conflictDialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(conflictDialog).toBeHidden();
+  const bulk = page.getByRole('group', { name: '批量操作', exact: true });
+  await expect(bulk).toContainText('已选 1 项');
+  await expect(conflictRow.getByRole('checkbox', { name: '选择 冲突整理独特词', exact: true })).toBeChecked();
+  await expect(page.getByLabel('搜索资料', { exact: true })).toHaveCount(0);
 });
 
-test('窄资料库的搜索框铺满模块宽度', async ({ page }) => {
+test('窄资料库的搜索、筛选和文件夹在同一行，搜索占满其余宽度', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openLibrary(page);
   const surface = await page.getByTestId('library-surface').boundingBox();
   const search = await page.getByLabel('搜索资料', { exact: true }).boundingBox();
-  expect(surface).toBeTruthy();
-  expect(search).toBeTruthy();
-  expect(search!.width).toBeGreaterThanOrEqual(surface!.width - 34);
+  const filter = await page.getByRole('button', { name: '筛选', exact: true }).boundingBox();
+  const folder = await page.getByRole('button', { name: '文件夹：全部资料', exact: true }).boundingBox();
+  expect(surface && search && filter && folder).toBeTruthy();
+  // One row: the two 44px icon buttons sit beside the search box.
+  for (const box of [filter!, folder!]) {
+    expect(Math.abs(box.y + box.height / 2 - (search!.y + search!.height / 2))).toBeLessThanOrEqual(2);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  // Frame padding 16 + 16, two 44px buttons and two 8px gaps leave the rest to search.
+  expect(search!.width).toBeGreaterThanOrEqual(surface!.width - 32 - 88 - 16 - 2);
   expect(search!.height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('引用打开旧版本，而不是替换后的最新版', async ({ page, request }) => {
@@ -333,12 +394,17 @@ test('引用打开旧版本，而不是替换后的最新版', async ({ page, re
 test('空资料库新建的标签可以马上用于整理', async ({ page, request }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await openLibrary(page);
-  await page.getByLabel('新标签名称', { exact: true }).fill('空库标签');
-  await page.getByRole('button', { name: '新建标签', exact: true }).click();
+  // The tag section title carries the "+" that opens the name dialog.
+  await page.getByTestId('library-folders').getByRole('button', { name: '新建标签', exact: true }).click();
+  const create = page.getByRole('dialog', { name: '新建标签', exact: true });
+  await create.getByLabel('新标签名称', { exact: true }).fill('空库标签');
+  await create.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(create).toBeHidden();
   await expect(page.getByRole('button', { name: '空库标签', exact: true })).toBeVisible();
   const material = await createMaterial(request, '待贴标签', '待贴标签 的正文');
   await page.reload();
   await expect(page.getByRole('heading', { name: '资料库', exact: true })).toBeVisible();
+  await startSelecting(page);
   await page.getByRole('checkbox', { name: '选择 待贴标签', exact: true }).check();
   await page.getByTestId('library-surface').getByRole('button', { name: '标签', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '批量整理', exact: true });
@@ -377,6 +443,7 @@ test('批量移除一个标签时保留另一个', async ({ page, request }) => 
   await organize(request, material.id, { tagIds: [keep.id, drop.id] });
   await page.setViewportSize({ width: 1400, height: 900 });
   await openLibrary(page);
+  await startSelecting(page);
   await page.getByRole('checkbox', { name: '选择 双标签资料', exact: true }).check();
   await page.getByTestId('library-surface').getByRole('button', { name: '标签', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '批量整理', exact: true });
@@ -384,6 +451,7 @@ test('批量移除一个标签时保留另一个', async ({ page, request }) => 
   await dialog.getByRole('radio', { name: '移除选中标签', exact: true }).check();
   await dialog.getByRole('button', { name: '应用', exact: true }).click();
   await expect(dialog).toBeHidden();
+  await expect(page.getByText('已更新 1 项的标签', { exact: true })).toBeVisible();
   const current = await readMaterial(request, material.id);
   expect(current.tags.map((tag) => tag.name)).toEqual(['保留甲']);
 });
@@ -420,7 +488,9 @@ test('会话资料带着空解析位置时预览仍显示正文', async ({ page,
   await preview.getByRole('button', { name: '文件信息', exact: true }).click();
   await expect(preview).toContainText('会话正文可见乙');
   await expect(preview).toContainText('暂不支持此格式的正文解析');
-  await expect(page.getByRole('heading', { name: '资料库', exact: true })).toBeVisible();
+  // The open document replaces the list chrome; only the back button leads to the list.
+  await expect(page.getByRole('heading', { name: '资料库', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '返回文件列表', exact: true })).toBeVisible();
   expect(errors.join('\n')).not.toMatch(/locator/);
 
   await page.setViewportSize({ width: 700, height: 800 });
@@ -731,8 +801,10 @@ test('批量关联可以搜索任务名称，并一次选中多个带清单和�
   await openLibrary(page);
   const row = page.getByTestId(`library-row-${material.id}`);
   await expect(row).toBeVisible();
+  await startSelecting(page);
   await row.getByRole('checkbox', { name: '选择 批量关联资料', exact: true }).check();
-  await page.getByRole('button', { name: '关联任务', exact: true }).click();
+  await page.getByRole('button', { name: '更多批量操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '关联任务', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '批量整理', exact: true });
   await dialog.getByRole('textbox', { name: '搜索任务', exact: true }).fill('海盐关联');
   const rowA = dialog.getByTestId(`task-picker-row-${firstId}`);
@@ -748,6 +820,8 @@ test('批量关联可以搜索任务名称，并一次选中多个带清单和�
   await expect(dialog).toContainText('已选 2 个任务');
   await dialog.getByRole('button', { name: '应用', exact: true }).click();
   await expect(dialog).toBeHidden();
+  await expect(page.getByText('已关联 1 项', { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: '批量操作', exact: true })).toHaveCount(0);
 
   const linked = await request.get(`${base}/api/v1/library/materials/${material.id}/tasks?limit=40`);
   const linkedBody = await linked.json() as { data?: { items?: Array<{ id: string }> } };
@@ -795,21 +869,137 @@ test('预览里可以一次关联多个任务', async ({ page, request }) => {
   expect(ids).toEqual([firstId, secondId].sort());
 });
 
+test('批量操作只在启用多选后出现，行菜单可以直接选中一项', async ({ page, request }) => {
+  const first = await createMaterial(request, '多选入口甲', '多选入口甲正文');
+  const second = await createMaterial(request, '多选入口乙', '多选入口乙正文');
+  for (const width of [1400, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await openLibrary(page);
+    const surface = page.getByTestId('library-surface');
+    const search = page.getByLabel('搜索资料', { exact: true });
+    await expect(search).toBeVisible();
+    const phone = width === 390;
+    const firstRow = page.getByTestId(`library-row-${first.id}`);
+    const secondRow = page.getByTestId(`library-row-${second.id}`);
+    await expect(surface.getByRole('group', { name: '批量操作', exact: true })).toHaveCount(0);
+    // Phones add the check column only in multi-select; desktop keeps quiet hover/focus checkboxes, all unchecked.
+    if (phone) await expect(surface.getByRole('checkbox')).toHaveCount(0);
+    else {
+      await expect(firstRow.getByRole('checkbox')).not.toBeChecked();
+      // Checking the leading box starts multi-select directly; unchecking the only item leaves it again.
+      await firstRow.hover();
+      await firstRow.getByRole('checkbox').check();
+      await expect(surface.getByRole('group', { name: '批量操作', exact: true })).toContainText('已选 1 项');
+      await expect(page.getByTestId('document-pane').first()).toBeHidden();
+      await firstRow.getByRole('checkbox').uncheck();
+      await expect(surface.getByRole('group', { name: '批量操作', exact: true })).toHaveCount(0);
+      await expect(search).toBeVisible();
+    }
+    // Filters live in a popover, not in a permanent row.
+    await expect(page.getByLabel('关联任务筛选', { exact: true })).toHaveCount(0);
+
+    await surface.getByRole('button', { name: '更多 多选入口甲', exact: true }).click();
+    await page.getByRole('menuitem', { name: '选择', exact: true }).click();
+    const bulk = surface.getByRole('group', { name: '批量操作', exact: true });
+    await expect(bulk).toContainText('已选 1 项');
+    // The selection bar replaces the search row: exit, count, move and tags; the rest sits under "more".
+    await expect(search).toHaveCount(0);
+    await expect(bulk.getByRole('button', { name: '取消选择', exact: true })).toBeVisible();
+    await expect(bulk.getByRole('button', { name: '移动', exact: true })).toBeVisible();
+    await expect(bulk.getByRole('button', { name: '标签', exact: true })).toBeVisible();
+    await expect(bulk.getByRole('button', { name: '关联任务', exact: true })).toHaveCount(0);
+    await expect(bulk.getByRole('button', { name: '归档', exact: true })).toHaveCount(0);
+    await bulk.getByRole('button', { name: '更多批量操作', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: '关联任务', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: '归档…', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: '归档…', exact: true })).toHaveCount(0);
+    await expect(bulk).toBeVisible();
+
+    await expect(firstRow.getByRole('checkbox')).toBeChecked();
+    if (phone) {
+      // On phones a row click while selecting toggles it instead of opening the document.
+      await secondRow.click();
+      await expect(secondRow.getByRole('checkbox')).toBeChecked();
+      await expect(bulk).toContainText('已选 2 项');
+      await expect(page.getByTestId('document-pane').first()).toBeHidden();
+      await secondRow.click();
+      await expect(secondRow.getByRole('checkbox')).not.toBeChecked();
+    } else {
+      // On desktop the checkbox is the selection target; the row itself keeps opening (covered in the return-focus test).
+      await secondRow.getByRole('checkbox').check();
+      await expect(bulk).toContainText('已选 2 项');
+      await expect(page.getByTestId('document-pane').first()).toBeHidden();
+      await secondRow.getByRole('checkbox').uncheck();
+      await expect(bulk).toContainText('已选 1 项');
+    }
+    await surface.getByRole('checkbox', { name: '全选本页', exact: true }).check();
+    await expect(secondRow.getByRole('checkbox')).toBeChecked();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+
+    await bulk.getByRole('button', { name: '取消选择', exact: true }).click();
+    await expect(surface.getByRole('group', { name: '批量操作', exact: true })).toHaveCount(0);
+    if (phone) await expect(surface.getByRole('checkbox')).toHaveCount(0);
+    else for (const box of await surface.getByRole('checkbox').all()) await expect(box).not.toBeChecked();
+    await expect(search).toBeVisible();
+    // Normal mode opens the document again.
+    await secondRow.click();
+    await expect(page.getByTestId('document-pane').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('document-pane').first()).toBeHidden();
+    await expect(secondRow).toBeFocused();
+  }
+});
+
+test('手机把新建文档和添加合在一个加号里，桌面分开显示', async ({ page }) => {
+  const addItems = ['Markdown 文件', '文本文件', '链接', '文件…', '文件夹…', 'Dovun 文档包…'];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLibrary(page);
+  const surface = page.getByTestId('library-surface');
+  await expect(surface.getByRole('button', { name: '新建文档', exact: true })).toHaveCount(0);
+  await expect(surface.getByRole('button', { name: '添加', exact: true })).toHaveCount(0);
+  await surface.getByRole('button', { name: '新建或导入', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: '新建文档', exact: true })).toBeVisible();
+  for (const name of addItems) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: '新建文档', exact: true })).toHaveCount(0);
+  // Phone menus still reach multi-select and local drafts.
+  await surface.getByRole('button', { name: '更多', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: '选择多项', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: '本机草稿', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await expect(surface.getByRole('button', { name: '新建文档', exact: true })).toBeVisible();
+  await expect(surface.getByRole('button', { name: '新建或导入', exact: true })).toHaveCount(0);
+  await surface.getByRole('button', { name: '添加', exact: true }).click();
+  for (const name of addItems) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: '新建文档', exact: true })).toHaveCount(0);
+});
+
 test('批量归档先确认，成功横幅可撤销', async ({ page, request }) => {
   const first = await createMaterial(request, '归档验收一', '内容一');
   const second = await createMaterial(request, '归档验收二', '内容二');
   await openLibrary(page);
+  await startSelecting(page);
   await page.getByTestId(`library-row-${first.id}`).getByRole('checkbox').check();
   await page.getByTestId(`library-row-${second.id}`).getByRole('checkbox').check();
-  await page.getByRole('button', { name: '归档', exact: true }).click();
+  await page.getByRole('button', { name: '更多批量操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '归档…', exact: true }).click();
   const confirmDialog = page.getByRole('dialog', { name: '归档所选资料？' });
   await expect(confirmDialog).toBeVisible();
   await expect(confirmDialog).toContainText('完成后可在成功提示中撤销。');
   await confirmDialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(page.getByTestId(`library-row-${first.id}`)).toBeVisible();
-  await page.getByRole('button', { name: '归档', exact: true }).click();
+  // Cancelling keeps the selection.
+  await expect(page.getByRole('group', { name: '批量操作', exact: true })).toContainText('已选 2 项');
+  await page.getByRole('button', { name: '更多批量操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '归档…', exact: true }).click();
   await page.getByRole('dialog', { name: '归档所选资料？' }).getByRole('button', { name: '归档', exact: true }).click();
   await expect(page.getByTestId(`library-row-${first.id}`)).toHaveCount(0);
+  await expect(page.getByRole('group', { name: '批量操作', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('搜索资料', { exact: true })).toBeVisible();
   const undo = page.getByRole('button', { name: '撤销', exact: true });
   await expect(undo).toBeVisible();
   await undo.click();

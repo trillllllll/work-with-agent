@@ -59,6 +59,7 @@ export function DocumentWorkspace({ scopeKey, onOpenTask }: { scopeKey: string; 
   const state = useOpenDocuments(scopeKey);
   const [ratio, setRatio] = useState(50);
   const [creatingError, setCreatingError] = useState('');
+  const [barMenuOpen, setBarMenuOpen] = useState(false);
   const registry = useMemo(() => scopeKey ? getDocumentRegistry(scopeKey) : null, [scopeKey]);
   useEffect(() => {
     if (!state.create || !registry) return;
@@ -101,6 +102,11 @@ export function DocumentWorkspace({ scopeKey, onOpenTask }: { scopeKey: string; 
       </div>
       <NativeSelect className="document-mobile-tabs" aria-label={t('document.opened')} value={state.active ?? ''} onChange={(event) => { const key = event.target.value; void leaveCurrent(() => documentTabs.activate(scopeKey, key)); }}><option value="" disabled>{t('document.opened')}</option>{state.tabs.map((tab) => <option key={tab.key} value={tab.key}>{tab.title || t('document.untitled')}{tab.revision != null ? ` · v${tab.revision}` : ''}</option>)}</NativeSelect>
       <NativeSelect className="document-compare" aria-label={t('document.compare')} value={state.secondary ?? ''} onChange={(event) => { const key = event.target.value || null; void leaveCurrent(() => documentTabs.split(scopeKey, key)); }}><option value="">{secondary ? t('document.endCompare') : t('document.compare')}</option>{state.tabs.map((tab) => <option value={tab.key} key={tab.key}>{tab.title || t('document.untitled')}{tab.revision != null ? ` · v${tab.revision}` : ''}</option>)}</NativeSelect>
+      {/* Low-frequency workspace actions; phones have no tab strip, so closing the current document lives here too. */}
+      {(active || secondary) && <ActionMenu open={barMenuOpen} onOpenChange={setBarMenuOpen} trigger={<Button size="icon-sm" variant="ghost" className="document-bar-more" aria-label={t('document.more')} title={t('document.more')}><MoreHorizontal aria-hidden /></Button>}>
+        {secondary && <ActionMenuItem onSelect={() => { setBarMenuOpen(false); void leaveCurrent(() => documentTabs.split(scopeKey, null)); }}>{t('document.endCompare')}</ActionMenuItem>}
+        {active && <ActionMenuItem onSelect={() => { setBarMenuOpen(false); void leaveCurrent(() => { documentTabs.close(scopeKey, active.key); forgetTabEditPermit(scopeKey, active); }, [active]); }}>{t('document.closeCurrent')}</ActionMenuItem>}
+      </ActionMenu>}
     </div>
     {creatingError && <p role="alert" className="document-notice">{creatingError}</p>}
     {state.create && !active && <p role="status" className="document-notice">{t('document.loading')}</p>}

@@ -56,7 +56,8 @@
   line-height: 30px;
 }
 
-.library-title-links { display: flex; gap: 8px; }
+.library-title-group { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.library-title-links { display: flex; flex: none; align-items: center; gap: 8px; }
 
 .library-toolbar {
   display: flex;
@@ -115,6 +116,111 @@ label.library-btn {
 .library-btn.library-more { width: 36px; padding: 0; }
 
 .library-folder-button { display: none; }
+
+/* The find row and the selection bar share one slot: multi-select swaps one for the other. */
+.library-findbar-tools { display: flex; min-width: 0; flex: none; align-items: center; gap: 8px; }
+
+.library-selectbar-count {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-filter-pop {
+  display: grid;
+  width: min(320px, calc(100vw - 32px));
+  gap: 12px;
+  padding: 12px;
+}
+
+.library-filter-section { display: grid; gap: 6px; min-width: 0; }
+.library-filter-section > p { margin: 0; }
+.library-chip-row { display: flex; min-width: 0; flex-wrap: wrap; gap: 6px; }
+.library-filter-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+.library-caption {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 12px;
+}
+
+.library-caption > .library-name { max-width: 100%; }
+.library-caption-clear.library-btn { height: 28px; padding: 0 8px; }
+
+.library-name-line { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.library-kind-icon { display: inline-flex; flex: none; color: var(--lib-muted); }
+.library-kind-icon svg { width: 16px; height: 16px; stroke-width: 1.75; }
+.library-just-viewed { flex: none; }
+
+.library-row[data-checked="true"] { background: var(--lib-selected); }
+
+/* Desktop check boxes wait for hover or keyboard focus; once anything is selected they all stay visible. */
+.library-table[data-selecting="false"] .library-check-hit { opacity: 0; transition: opacity 120ms; }
+.library-table[data-selecting="false"] .library-row:hover .library-check-hit,
+.library-table[data-selecting="false"] .library-row:focus-within .library-check-hit,
+.library-table[data-selecting="false"] thead:hover .library-check-hit,
+.library-table[data-selecting="false"] .library-check-hit:focus-within { opacity: 1; }
+
+@media (hover: none) {
+  .library-table[data-selecting="false"] .library-check-hit { opacity: 1; }
+}
+
+/* The filter icon on phones shows when filters are on, since the count no longer fits as text. */
+.library-btn[data-active="true"] { border-color: var(--lib-focus); color: var(--lib-focus); }
+
+/* A document takes the whole body: the list, its title, find row and folders are not rendered. */
+.library-page[data-document-open="true"] .library-body.has-document { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+.library-page[data-document-open="true"] .library-document-list { display: none; }
+
+/* The folder nav is a plain column beside the list; the list is the only card. */
+.library-panel.library-folders { border-color: transparent; background: transparent; box-shadow: none; }
+
+/* Row and nav item menus stay quiet until the item is hovered or focused; touch screens always show them. */
+.library-row .library-more,
+.library-folders .library-folder-row .library-more { opacity: 0; transition: opacity 120ms; }
+.library-row:hover .library-more,
+.library-row:focus-within .library-more,
+.library-row .library-more[data-state="open"],
+.library-folders .library-folder-row:hover .library-more,
+.library-folders .library-folder-row:focus-within .library-more,
+.library-folders .library-folder-row .library-more[data-state="open"] { opacity: 1; }
+
+@media (hover: none) {
+  .library-row .library-more,
+  .library-folders .library-folder-row .library-more { opacity: 1; }
+}
+
+.library-nav-section {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 0 10px;
+}
+
+.library-nav-section > p { margin: 0; }
+.library-btn.library-nav-add { width: 28px; height: 28px; }
+
+.library-filter-chip {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.library-table .library-col-check { width: 48px; }
+.library-table .library-col-count { width: 96px; }
+.library-table .library-col-actions { width: 52px; }
 
 .library-body {
   display: grid;
@@ -350,15 +456,22 @@ label.library-btn {
 @container library (max-width: 759px) {
   .library-frame { padding: 16px; }
   .library-folders { display: none; }
-  .library-folder-button { display: inline-flex; }
-  .library-toolbar { height: auto; min-height: 0; flex-direction: column; align-items: stretch; gap: 8px; }
-  .library-toolbar-group { display: flex; min-width: 0; align-items: center; gap: 8px; }
-  .library-search { width: 100%; height: 44px; flex: none; }
+  .library-titlebar,
+  .library-toolbar { height: auto; min-height: 44px; }
+  .library-findbar .library-search { height: 44px; font-size: 16px; }
   .library-toolbar .library-btn,
+  .library-titlebar .library-btn,
   .library-toolbar .library-select { height: 44px; }
+  .library-selectbar-close { width: 44px; height: 44px; }
   .library-body { margin-top: 16px; }
   .library-col-optional { display: none; }
   .library-check-hit { width: 44px; height: 44px; }
+  .library-filter-chip { height: 36px; }
+  .library-btn.library-more { width: 44px; height: 44px; }
+  .library-row .library-more,
+  .library-folders .library-folder-row .library-more { opacity: 1; }
+  .library-table .library-col-count { width: 72px; }
+  .library-table .library-col-actions { width: 56px; }
   .library-task-option input { width: 44px; height: 44px; }
   .library-preview { position: fixed; inset: 0; z-index: var(--layer-dialog); width: 100%; height: 100%; border-radius: 0; }
   .library-upload-queue { width: calc(100vw - 32px); }
@@ -366,13 +479,18 @@ label.library-btn {
 
 .library-surface[data-narrow="true"] .library-frame { padding: 16px; }
 .library-surface[data-narrow="true"] .library-folders { display: none; }
-.library-surface[data-narrow="true"] .library-folder-button { display: inline-flex; }
-.library-surface[data-narrow="true"] .library-toolbar { height: auto; min-height: 0; flex-direction: column; align-items: stretch; gap: 8px; }
-.library-surface[data-narrow="true"] .library-toolbar-group { display: flex; min-width: 0; align-items: center; gap: 8px; }
-.library-surface[data-narrow="true"] .library-search { width: 100%; height: 44px; flex: none; }
+.library-surface[data-narrow="true"] .library-titlebar,
+.library-surface[data-narrow="true"] .library-toolbar { height: auto; min-height: 44px; }
+.library-surface[data-narrow="true"] .library-findbar .library-search { height: 44px; font-size: 16px; }
 .library-surface[data-narrow="true"] .library-toolbar .library-btn,
+.library-surface[data-narrow="true"] .library-titlebar .library-btn,
 .library-surface[data-narrow="true"] .library-toolbar .library-select { height: 44px; }
-.library-surface[data-narrow="true"] .library-toolbar .library-more { width: 44px; }
+.library-surface[data-narrow="true"] .library-selectbar-close { width: 44px; height: 44px; }
+.library-surface[data-narrow="true"] .library-btn.library-more { width: 44px; height: 44px; }
+.library-surface[data-narrow="true"] .library-row .library-more,
+.library-surface[data-narrow="true"] .library-folders .library-folder-row .library-more { opacity: 1; }
+.library-surface[data-narrow="true"] .library-col-optional { display: none; }
+.library-surface[data-narrow="true"] .library-check-hit { width: 44px; height: 44px; }
 .library-surface[data-narrow="true"] .library-body { margin-top: 16px; }
 
 .library-preview-host {
@@ -401,6 +519,10 @@ label.library-btn {
 }
 
 @media (max-width: 759px) {
+  /* The filter popover renders in a portal, outside the library container, so it follows the viewport. */
+  .library-filter-pop .library-btn,
+  .library-filter-pop .library-select { height: 44px; }
+  .library-filter-pop .library-filter-chip { height: 36px; }
   .library-task-option input { width: 44px; height: 44px; }
   .library-upload-queue { width: calc(100vw - 32px); }
   .library-surface.material-picker {
