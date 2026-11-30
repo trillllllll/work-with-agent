@@ -30,10 +30,19 @@ type Props = {
   filterBar?: ReactNode;
   /** Clears the menu filters from the visible summary line. */
   onClearFilters?: () => void;
+  /** List page in Board layout on a phone: the layout switch lives inside "···" (passed in via filterBar). */
+  compactBoard?: boolean;
 };
 
-export function ListPageHeader({ page, title, scoped, archived, today, detail, briefNotes, filterSummary, layout, onLayout, onOpenKnowledge, onEditTopic, onNewTask, filterBar, onClearFilters }: Props) {
+export function ListPageHeader({ page, title, scoped, archived, today, detail, briefNotes, filterSummary, layout, onLayout, onOpenKnowledge, onEditTopic, onNewTask, filterBar, onClearFilters, compactBoard = false }: Props) {
   const { t } = useTranslation('tasks');
+  // List page in Board layout (the approved board redesign). List and Quadrant layouts keep the header below unchanged.
+  const listBoard = page === 'board' && layout === 'board' && Boolean(detail);
+  const layoutButtons = <>
+    <Button variant={layout === 'list' ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('listPageHeader.listLayout')} title={t('listPageHeader.listLayout')} aria-pressed={layout === 'list'} onClick={() => onLayout('list')}><LayoutList /></Button>
+    <Button variant={layout === 'board' ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('listPageHeader.boardLayout')} title={t('listPageHeader.boardLayout')} aria-pressed={layout === 'board'} onClick={() => onLayout('board')}><Kanban /></Button>
+    <Button variant={layout === 'quadrant' ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('listPageHeader.quadrantLayout')} title={t('listPageHeader.quadrantLayout')} aria-pressed={layout === 'quadrant'} onClick={() => onLayout('quadrant')}><Grid2X2 /></Button>
+  </>;
   const summary = filterSummary && onClearFilters ? <TaskFilterSummary summary={filterSummary} onClear={onClearFilters} /> : filterSummary ? <p className="text-xs text-muted-foreground">{filterSummary}</p> : null;
   if (page === 'inbox') return (
     <header className="dovun-page-header dovun-inbox-header">
@@ -54,7 +63,7 @@ export function ListPageHeader({ page, title, scoped, archived, today, detail, b
     </header>
   );
   return (
-    <header className={`dovun-page-header mb-5${page === 'today' ? ' dovun-today-header' : ''}`}>
+    <header className={`dovun-page-header mb-5${page === 'today' ? ' dovun-today-header' : ''}${listBoard ? ' list-board-header' : ''}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           {page === 'today' && <p className="dovun-page-date">{new Intl.DateTimeFormat(intlLocale(), { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date(`${today}T12:00:00`))}</p>}<h1 className="text-xl font-semibold tracking-tight">{title}</h1>
@@ -65,12 +74,16 @@ export function ListPageHeader({ page, title, scoped, archived, today, detail, b
 
           {archived && <p className="text-sm text-muted-foreground">{t('listPageHeader.archivedReadonly')}</p>}
         </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+        {listBoard ? <div className="list-board-head-actions ml-auto flex items-center justify-end gap-1.5">
+          {!archived && <Button aria-label={t('listPageHeader.newTask')} onClick={onNewTask}><Plus /><span>{t('listPageHeader.newShort')}<span className="list-board-label-long">{t('listPageHeader.newTaskSuffix')}</span></span></Button>}
+          {!compactBoard && <Surface as="div" tone="input" className="flex gap-0.5 rounded-xl" role="group" aria-label={t('listPageHeader.viewLayout')}>{layoutButtons}</Surface>}
+          {filterBar}
+        </div> : <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           {page === 'board' && detail && !archived && <Button variant="ghost" size="icon" aria-label={t('listPageHeader.editList', { name: detail.name })} onClick={onEditTopic}><Pencil /></Button>}
           {scoped && <Surface as="div" tone="input" className={cn('flex rounded-xl', page === 'board' ? 'gap-0.5' : 'glass-control p-1')}>{page === 'board' ? <><Button variant={layout === 'list' ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('listPageHeader.listLayout')} onClick={() => onLayout('list')}><LayoutList /></Button><Button variant={layout === 'board' ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('listPageHeader.boardLayout')} onClick={() => onLayout('board')}><Kanban /></Button><Button variant={layout === 'quadrant' ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('listPageHeader.quadrantLayout')} onClick={() => onLayout('quadrant')}><Grid2X2 /></Button></> : page !== 'quadrant' && <><Button variant={layout === 'list' ? 'secondary' : 'ghost'} size="sm" onClick={() => onLayout('list')}>{t('listPageHeader.listLayout')}</Button><Button variant={layout === 'board' ? 'secondary' : 'ghost'} size="sm" onClick={() => onLayout('board')}>{t('listPageHeader.boardLayout')}</Button></>}</Surface>}
           {(scoped || page === 'today') && !archived && page !== 'board' && page !== 'quadrant' && <Button onClick={onNewTask}><Plus />{t('listPageHeader.newTask')}</Button>}
           {(page !== 'board' || detail) && filterBar}
-        </div>
+        </div>}
       </div>
     </header>
   );

@@ -10,6 +10,7 @@
 @import "./styles/plan-porcelain.css";
 @import "./styles/workspace-porcelain.css";
 @import "./styles/glass-chrome.css";
+@import "./styles/list-board.css";
 
 @custom-variant dark (&:is(.dark *));
 

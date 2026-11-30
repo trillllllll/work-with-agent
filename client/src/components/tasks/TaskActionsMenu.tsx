@@ -10,8 +10,9 @@ import { useTask, useTasks } from '@/hooks/useTodo.js';
 import { Button } from '@/components/ui/button.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog.js';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu.js';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu.js';
+import { cn } from '@/lib/utils.js';
 import { QuickCapture } from './QuickCapture.js';
 import { HandoffPanel } from '@/components/workspace/HandoffPanel.js';
 import { KnowledgePage } from '@/components/workspace/KnowledgePage.js';
@@ -33,9 +34,17 @@ export type TaskActionProps = {
   onSave: (task: Task, patch: Partial<TaskDraft>) => Promise<Task | undefined>;
   onCreate: (input: { title: string; topicId: string | null; parentId: string | null }) => Promise<unknown>;
   onReorder?: (tasks: Task[], parentId: string | null) => Promise<unknown>;
+  /**
+   * Where the status choices live. 'submenu' (default) is the "Status" submenu used by list rows and details.
+   * 'top' is the List board: a "Move to" group at the top listing every other status, with transitions
+   * the server does not allow shown disabled instead of hidden.
+   */
+  statusPlacement?: 'submenu' | 'top';
+  /** Extra class on the dropdown and context menu panels (List board phone sheet). */
+  menuClassName?: string;
 };
-type ItemProps = { children: ReactNode; disabled?: boolean; variant?: 'default' | 'destructive'; onSelect?: (event: Event) => void; 'aria-label'?: string };
-type Parts = { Item: (props: ItemProps) => ReactNode; Separator: () => ReactNode; Sub: (props: { children: ReactNode }) => ReactNode; SubTrigger: (props: { children: ReactNode }) => ReactNode; SubContent: (props: { children: ReactNode }) => ReactNode };
+type ItemProps = { children: ReactNode; disabled?: boolean; variant?: 'default' | 'destructive'; onSelect?: (event: Event) => void; 'aria-label'?: string; title?: string };
+type Parts = { Item: (props: ItemProps) => ReactNode; Label: (props: { children: ReactNode }) => ReactNode; Separator: () => ReactNode; Sub: (props: { children: ReactNode }) => ReactNode; SubTrigger: (props: { children: ReactNode }) => ReactNode; SubContent: (props: { children: ReactNode }) => ReactNode };
 type MenuContext = TaskActionProps & {
   task: Task;
   group: Task[];
@@ -64,14 +73,16 @@ function TruncatedLabel({ text }: { text: string }) {
   return <span className="min-w-0 truncate" title={text}>{text}</span>;
 }
 const dropdownParts: Parts = {
-  Item: (props) => <DropdownMenuItem variant={props.variant} disabled={props.disabled} aria-label={props['aria-label']} onSelect={(event) => props.onSelect?.(event)}>{props.children}</DropdownMenuItem>,
+  Item: (props) => <DropdownMenuItem variant={props.variant} disabled={props.disabled} aria-label={props['aria-label']} title={props.title} onSelect={(event) => props.onSelect?.(event)}>{props.children}</DropdownMenuItem>,
+  Label: (props) => <DropdownMenuLabel>{props.children}</DropdownMenuLabel>,
   Separator: () => <DropdownMenuSeparator />,
   Sub: (props) => <DropdownMenuSub>{props.children}</DropdownMenuSub>,
   SubTrigger: (props) => <DropdownMenuSubTrigger className={subTriggerClass}>{props.children}</DropdownMenuSubTrigger>,
   SubContent: (props) => <DropdownMenuSubContent className="w-auto max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))] p-0"><SubPanel>{props.children}</SubPanel></DropdownMenuSubContent>,
 };
 const contextParts: Parts = {
-  Item: (props) => <ContextMenuItem variant={props.variant} disabled={props.disabled} aria-label={props['aria-label']} onSelect={(event) => props.onSelect?.(event)}>{props.children}</ContextMenuItem>,
+  Item: (props) => <ContextMenuItem variant={props.variant} disabled={props.disabled} aria-label={props['aria-label']} title={props.title} onSelect={(event) => props.onSelect?.(event)}>{props.children}</ContextMenuItem>,
+  Label: (props) => <ContextMenuLabel>{props.children}</ContextMenuLabel>,
   Separator: () => <ContextMenuSeparator />,
   Sub: (props) => <ContextMenuSub>{props.children}</ContextMenuSub>,
   SubTrigger: (props) => <ContextMenuSubTrigger className={subTriggerClass}>{props.children}</ContextMenuSubTrigger>,
@@ -83,12 +94,33 @@ function openDialog(setDialog: (kind: DialogKind) => void, kind: Exclude<DialogK
 }
 function MenuItems({ parts }: { parts: Parts }) {
   const { t } = useTranslation('tasks');
+  const { Item, Label, Separator, Sub, SubTrigger, SubContent } = parts;
+  const { task, readonly, busy, onOpen, onSave, statusPlacement = 'submenu' } = useMenu();
+  const save = (patch: Partial<TaskDraft>) => { void onSave(task, patch); };
+  const allowed = availableTaskStatuses(task);
+  const current = statuses.find((item) => item.value === task.status)?.label ?? task.status;
+  if (statusPlacement === 'top') return <div className="min-w-44 p-1">
+    {!readonly && <><Label>{t('taskActions.moveToStatus')}</Label>{statuses.filter((item) => item.value !== task.status).map((item) => {
+      const permitted = allowed.includes(item.value);
+      return <Item key={item.value} disabled={busy || !permitted} title={permitted ? undefined : t('taskActions.transitionNotAllowed', { from: current, to: item.label })} onSelect={() => save({ status: item.value })}>{item.label}</Item>;
+    })}<Separator /></>}
+    <Item onSelect={() => onOpen(task.id)}>{t('taskActions.openDetail')}</Item>
+    <CommonItems parts={parts} />
+  </div>;
+  return <div className="min-w-44 p-1">
+    {!readonly && <Sub><SubTrigger>{t('taskActions.status')}</SubTrigger><SubContent>{statuses.filter((item) => allowed.includes(item.value)).map((item) => <Item key={item.value} disabled={busy || task.status === item.value} onSelect={() => save({ status: item.value })}>{item.label}</Item>)}</SubContent></Sub>}
+    <CommonItems parts={parts} />
+  </div>;
+}
+
+/** Everything after the status choices; identical for both placements. */
+function CommonItems({ parts }: { parts: Parts }) {
+  const { t } = useTranslation('tasks');
   const { Item, Separator, Sub, SubTrigger, SubContent } = parts;
   const { task, topics, group, index, parents, hasChildren, readonly, busy, onMove, onDelete, onSave, onReorder, setDialog } = useMenu();
   const save = (patch: Partial<TaskDraft>) => { void onSave(task, patch); };
   const show = (kind: Exclude<DialogKind, null>) => openDialog(setDialog, kind);
-  return <div className="min-w-44 p-1">
-    {!readonly && <Sub><SubTrigger>{t('taskActions.status')}</SubTrigger><SubContent>{statuses.filter((item) => availableTaskStatuses(task).includes(item.value)).map((item) => <Item key={item.value} disabled={busy || task.status === item.value} onSelect={() => save({ status: item.value })}>{item.label}</Item>)}</SubContent></Sub>}
+  return <>
     {!readonly && canHaveSubtasks(task) && <Item disabled={busy} onSelect={() => show('children')}>{t('taskActions.addSubtask')}</Item>}
     {!readonly && <Sub><SubTrigger>{t('taskActions.makeSubtask')}</SubTrigger><SubContent>
       <Item disabled={busy || hasChildren || !task.parentId} onSelect={() => save({ parentId: null })}>{t('taskActions.noParent')}</Item>
@@ -107,15 +139,15 @@ function MenuItems({ parts }: { parts: Parts }) {
     {!readonly && <Item disabled={busy} onSelect={() => show('handoff')}>{t('taskActions.handoff')}</Item>}
     {!readonly && onReorder && <><Separator /><Item disabled={busy || index === 0} aria-label={t('taskActions.moveUpAria', { title: task.title })} onSelect={() => { const next = reorderTaskGroup(group, task.id, group[index - 1]?.id ?? ''); if (next) void onReorder(next, task.parentId ?? null); }}><ArrowUp />{t('taskActions.moveUp')}</Item><Item disabled={busy || index === group.length - 1} aria-label={t('taskActions.moveDownAria', { title: task.title })} onSelect={() => { const next = reorderTaskGroup(group, task.id, group[index + 1]?.id ?? ''); if (next) void onReorder(next, task.parentId ?? null); }}><ArrowDown />{t('taskActions.moveDown')}</Item></>}
     {!readonly && <><Separator /><Item variant="destructive" aria-label={t('shared.deleteTask', { title: task.title })} onSelect={() => onDelete(task)}><Trash2 />{t('taskActions.trash')}</Item></>}
-  </div>;
+  </>;
 }
 
-export function TaskMenuButton() {
+export function TaskMenuButton({ className }: { className?: string } = {}) {
   const { t } = useTranslation('tasks');
-  const { task, busy, setMenuOpen } = useMenu();
+  const { task, busy, setMenuOpen, menuClassName } = useMenu();
   return <DropdownMenu modal={false} onOpenChange={setMenuOpen}>
-    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" disabled={busy} aria-label={t('taskActions.actionsAria', { title: task.title })} onMouseDown={stopDrag} onTouchStart={stopDrag} onPointerDown={stopDrag}><MoreHorizontal /></Button></DropdownMenuTrigger>
-    <DropdownMenuContent side="left" align="start" sideOffset={8} className="w-auto p-0" onClick={containMenuEvent} onPointerDown={containMenuEvent}><MenuItems parts={dropdownParts} /></DropdownMenuContent>
+    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" className={className} disabled={busy} aria-label={t('taskActions.actionsAria', { title: task.title })} onMouseDown={stopDrag} onTouchStart={stopDrag} onPointerDown={stopDrag}><MoreHorizontal /></Button></DropdownMenuTrigger>
+    <DropdownMenuContent side="left" align="start" sideOffset={8} className={cn('w-auto p-0', menuClassName)} onClick={containMenuEvent} onPointerDown={containMenuEvent}><MenuItems parts={dropdownParts} /></DropdownMenuContent>
   </DropdownMenu>;
 }
 
@@ -128,10 +160,11 @@ export function TaskActions({ task, group = [], index = 0, children, ...actions 
   const parents = (allTasks.data ?? []).filter((candidate) => candidate.id !== task.id && !candidate.parentId && candidate.topicId === task.topicId);
   const hasChildren = (allTasks.data ?? []).some((candidate) => candidate.parentId === task.id) || Boolean(task.children?.length);
   const value: MenuContext = { ...actions, task, group, index, parents, hasChildren, setDialog, setMenuOpen: setDropdownOpen };
+  const { menuClassName } = actions;
   return <MenuContext.Provider value={value}>
     <ContextMenu modal={false} onOpenChange={setContextOpen}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="w-auto p-0"><MenuItems parts={contextParts} /></ContextMenuContent>
+      <ContextMenuContent className={cn('w-auto p-0', menuClassName)}><MenuItems parts={contextParts} /></ContextMenuContent>
     </ContextMenu>
     <TaskDialogs dialog={dialog} onOpenChange={setDialog} tasks={allTasks.data ?? []} />
   </MenuContext.Provider>;

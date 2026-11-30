@@ -52,7 +52,11 @@
     "listLayout": "List",
     "boardLayout": "Board",
     "quadrantLayout": "Quadrants",
-    "newTask": "New task"
+    "newTask": "New task",
+    "newShort": "New",
+    "newTaskSuffix": " task",
+    "newTaskHint": "Adds to the To do column of “{{name}}”.",
+    "editListItem": "Edit list…"
   },
   "quickCapture": {
     "subtaskName": "Subtask name",
@@ -140,6 +144,9 @@
     "moveDownAria": "Move task down: {{title}}",
     "trash": "Move to trash",
     "actionsAria": "Task actions: {{title}}",
+    "moveToStatus": "Move to",
+    "transitionNotAllowed": "Can't move straight from “{{from}}” to “{{to}}”",
+    "openDetail": "Open details",
     "subtasksTitle": "Subtasks",
     "subtasksDescription": "Subtasks stay on the same list as this task.",
     "noSubtasks": "No subtasks yet.",

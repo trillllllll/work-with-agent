@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from 'react';
+import { useRef, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import { PanelHeader } from '@/components/ui/panel-header.js';
@@ -58,10 +58,14 @@ type MenuProps = Pick<Props, 'page' | 'scoped' | 'filters' | 'topics' | 'tags' |
   showCompleted?: { checked: boolean; onChange: (checked: boolean) => void };
   /** Optional sort group (Inbox, list pages). Sorting is not a filter: no dot, and Clear keeps it. */
   sort?: { value: string; onChange: (value: string) => void };
+  /** Optional page groups before the filters (List board on phones: the layout switch). Not a filter. */
+  leading?: ReactNode;
+  /** Optional page actions after "Clear filters" (List board: "Edit list"). */
+  footer?: ReactNode;
 };
 
 /** Page "···" menu that holds the page's low-frequency filters (Today: list and tag; other task pages add status, dates, sort). */
-export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, onClear, showCompleted, sort, triggerRef }: MenuProps) {
+export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, onClear, showCompleted, sort, triggerRef, leading, footer }: MenuProps) {
   const { t } = useTranslation('tasks');
   const { parts, summary } = describeMenuFilters(page, scoped, filters, topics, tags);
   // Same page rules as describeTaskFilters, so every filter the menu can set is also counted and cleared.
@@ -70,7 +74,8 @@ export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, 
   const dates = useFilterPanel(triggerRef);
   const startDateRef = useRef<HTMLInputElement>(null);
   return <>
-    <FilterMenu triggerRef={dates.triggerRef} onCloseAutoFocus={dates.onMenuCloseFocus} label={t('taskFilter.more')} activeLabel={t('taskFilter.moreFiltered', { summary })} count={parts.length} onClear={onClear} clearLabel={t('taskFilter.clear')}>
+    <FilterMenu triggerRef={dates.triggerRef} onCloseAutoFocus={dates.onMenuCloseFocus} label={t('taskFilter.more')} activeLabel={t('taskFilter.moreFiltered', { summary })} count={parts.length} onClear={onClear} clearLabel={t('taskFilter.clear')} footer={footer}>
+      {leading}
       {showCompleted && <FilterMenuToggle checked={showCompleted.checked} onChange={showCompleted.onChange}>{translate('plan:shared.showCompleted')}</FilterMenuToggle>}
       {sort && <FilterMenuRadio title={t('taskFilter.sort')} value={sort.value} onChange={sort.onChange} options={[{ value: 'manual', label: t('taskFilter.manual') }, { value: 'date', label: t('taskFilter.byDate') }, { value: 'priority', label: t('taskFilter.byPriority') }]} />}
       {showStatus && <FilterMenuRadio title={t('taskFilter.status')} value={filters.status} onChange={(status) => onChange({ status })} options={[{ value: 'all', label: t('taskFilter.anyStatus') }, { value: 'open', label: t('taskFilter.incomplete') }, { value: 'done', label: t('taskFilter.completed') }]} />}
