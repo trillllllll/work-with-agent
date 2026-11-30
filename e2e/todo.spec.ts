@@ -474,7 +474,7 @@ test.describe('无需模型的基础 Todo（桌面与移动）', () => {
     const item = await data(await request.post(`${apiUrl}/api/tasks`, { data: { topicId: list.id, title: '需要保留的任务' } }));
     await page.goto('/#/topics');
     await page.getByRole('button', { name: '编辑清单：保留结构', exact: true }).last().click();
-    await page.getByRole('dialog', { name: '编辑清单', exact: true }).getByRole('button', { name: '归档清单', exact: true }).click();
+    await page.getByRole('dialog', { name: '编辑清单', exact: true }).getByRole('button', { name: '归档清单…', exact: true }).click();
     await page.getByRole('dialog', { name: '归档清单', exact: true }).getByRole('button', { name: '归档清单', exact: true }).click();
     await page.getByRole('button', { name: '确认影响并执行', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '编辑清单', exact: true })).toBeHidden();

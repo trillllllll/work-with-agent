@@ -421,7 +421,22 @@
     "stillExploring": "当前仍在探索",
     "archive": "归档清单",
     "saving": "正在保存…",
-    "save": "保存清单"
+    "save": "保存清单",
+    "editDescription": "修改后点“保存清单”生效。",
+    "close": "关闭",
+    "sectionBasic": "基本",
+    "required": "必填",
+    "nameRequired": "清单名称不能为空",
+    "goalHint": "显示在清单页顶部，助手进入清单时读取",
+    "clearDue": "清除",
+    "more": "描述与探索属性",
+    "peekDescription": "已填描述",
+    "peekExploring": "探索中",
+    "peekSeparator": "，",
+    "archiveHint": "任务保留归属，从日常视图隐藏，可在“已归档”恢复。",
+    "archiveAction": "归档清单…",
+    "dirty": "有未保存的修改",
+    "saveFailed": "清单未保存。你的输入仍保留，可以修改后重试；若提示已在别处修改，关闭后重新打开可看到最新内容。"
   },
   "trash": {
     "title": "回收站",

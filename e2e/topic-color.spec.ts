@@ -29,7 +29,7 @@ test('清单颜色留在方块上，探索只多一枚标签', async ({ page, re
   await page.getByRole('button', { name: '编辑清单：颜色样本', exact: true }).first().click();
   const edit = page.getByRole('dialog', { name: '编辑清单', exact: true });
   await expect(edit.getByRole('button', { name: '蓝', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await edit.getByText('探索属性与目标', { exact: true }).click();
+  await edit.getByText('描述与探索属性', { exact: true }).click();
   await edit.getByLabel('当前仍在探索', { exact: true }).check();
   await edit.getByRole('button', { name: '保存清单', exact: true }).click();
   await expect(edit).toBeHidden();
