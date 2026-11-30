@@ -9,6 +9,25 @@
   "boardColumn": {
     "addTask": "Add task"
   },
+  "listBoard": {
+    "loading": "Loading tasks…",
+    "noMatches": "No tasks match these filters.",
+    "clearFilters": "Clear filters",
+    "count_one": "{{count}} item",
+    "count_other": "{{count}} items",
+    "emptyList": "No tasks yet. Use “New task” at the top right to add the first one; new tasks appear in this column.",
+    "hiddenByStatus": "Hidden by the status filter",
+    "none": "Nothing here",
+    "showMoreDone": "Show {{count}} more",
+    "collapseDone": "Collapse completed",
+    "parentTitle": "Parent task: {{title}}",
+    "parentPrefix": "Parent task: ",
+    "overdue": "overdue",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "yesterday": "Yesterday",
+    "monthDay": "{{month}}/{{day}}"
+  },
   "quadrant": {
     "high": {
       "title": "Important and urgent",

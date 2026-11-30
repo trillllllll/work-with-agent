@@ -1,0 +1,81 @@
+/* ---------- List page, Board layout (#/board → 看板) ----------
+ * Four status columns in workflow order. Wide: side by side. Narrower: the same four columns scroll
+ * sideways instead of wrapping 2×2. Phone: one column at a time with the next one peeking, plus dots.
+ * Scoped to .is-list-board / .list-board-*; the Inbox board and other layouts are untouched. */
+
+:root .dovun-task-content.is-list-board { max-width: 1240px; }
+
+.list-board-header .list-board-head-actions { flex: none; flex-wrap: nowrap; }
+
+.list-board-shell { container: list-board / inline-size; }
+.list-board { position: relative; display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
+.list-board-column { flex: 0 0 288px; min-width: 0; min-height: 220px; display: flex; flex-direction: column; padding: 6px; border-radius: 14px; scroll-snap-align: start; }
+@container list-board (min-width: 880px) {
+  .list-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; scroll-snap-type: none; }
+  .list-board-column { flex: none; }
+}
+
+.list-board-column-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 8px 6px; }
+.list-board-column-head h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.list-board-count { color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.list-board-cards { display: flex; flex-direction: column; gap: 4px; }
+.list-board-column-empty { margin: 0; padding: 18px 10px; color: var(--muted-foreground); font-size: 12px; text-align: center; }
+.list-board-column-empty.is-lead { padding: 28px 12px; line-height: 1.7; }
+.list-board-fold { justify-content: flex-start; width: 100%; margin-top: 4px; color: var(--muted-foreground); }
+.list-board-skeleton { height: 64px; border-radius: 10px; }
+.list-board-skeleton.is-short { height: 44px; }
+.list-board-empty { padding: 48px 16px; color: var(--muted-foreground); text-align: center; }
+.list-board-empty p { margin: 0 0 12px; }
+
+/* Card: checkbox | title + meta | "···". Each is its own target. */
+.list-board-card { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; gap: 2px; align-items: start; padding: 8px 4px 9px 2px; border-radius: 10px; cursor: pointer; transition: background-color .12s, border-color .12s; }
+.list-board-card:hover { border-color: color-mix(in srgb, var(--ring) 25%, transparent); }
+.list-board-card[data-selected] { border-color: var(--ring); }
+.list-board-card.is-flash { animation: list-board-flash 1.2s ease-out; }
+@keyframes list-board-flash { from { background-color: color-mix(in srgb, var(--ring) 22%, transparent); } }
+.list-board-check { display: grid; place-items: center; width: 28px; height: 28px; margin-top: -3px; cursor: pointer; }
+.list-board-check .task-checkbox { width: 17px; height: 17px; margin: 0; }
+.list-board-card-main { min-width: 0; padding-top: 2px; }
+.list-board-card-title { display: -webkit-box; width: 100%; overflow: hidden; text-align: left; font-size: 13px; font-weight: 500; line-height: 1.45; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.list-board-card-title:hover { color: var(--brand-link, inherit); }
+.list-board-card[data-status='done'] .list-board-card-title { color: var(--muted-foreground); text-decoration: line-through; }
+.list-board-parent { display: flex; align-items: center; gap: 3px; min-width: 0; margin: 2px 0 0; color: var(--muted-foreground); font-size: 11.5px; }
+.list-board-parent svg { flex: none; width: 12px; height: 12px; }
+.list-board-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 5px; color: var(--muted-foreground); font-size: 11.5px; }
+.list-board-meta > span { display: inline-flex; align-items: center; gap: 3px; }
+.list-board-meta svg { width: 12px; height: 12px; }
+.list-board-meta .is-high, .list-board-meta .is-late { color: var(--destructive); }
+.list-board-meta .is-medium, .list-board-meta .is-soon { color: var(--warning); }
+.list-board-tag { padding: 0 6px; border-radius: 5px; background: var(--workspace-hover); }
+.list-board-result { display: -webkit-box; margin: 5px 0 0; overflow: hidden; color: var(--success); font-size: 11.5px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.list-board-card .list-board-card-more { width: 28px; height: 28px; margin-top: -3px; opacity: 0; transition: opacity .12s; }
+.list-board-card:hover .list-board-card-more, .list-board-card:focus-within .list-board-card-more, .list-board-card .list-board-card-more[data-state='open'] { opacity: 1; }
+@media (hover: none) { .list-board-card .list-board-card-more { opacity: 1; } }
+
+.list-board-pager { display: none; }
+
+/* Phone: one column plus the edge of the next; bigger targets. */
+@container list-board (max-width: 599px) {
+  .list-board { gap: 10px; scrollbar-width: none; }
+  .list-board::-webkit-scrollbar { display: none; }
+  .list-board-column { flex: 0 0 calc(100cqw - 40px); min-height: 360px; }
+  .list-board-card { grid-template-columns: 36px minmax(0, 1fr) 36px; padding: 10px 4px 11px 2px; }
+  .list-board-check, .list-board-card .list-board-card-more { width: 36px; height: 36px; margin-top: -7px; }
+  .list-board-card-title { font-size: 14px; }
+  .list-board-pager { display: flex; justify-content: center; gap: 6px; margin: 2px 0 10px; }
+  .list-board-pager i { width: 6px; height: 6px; border-radius: 3px; background: var(--workspace-divider); transition: width .2s, background-color .2s; }
+  .list-board-pager i.is-on { width: 16px; background: var(--muted-foreground); }
+}
+
+@media (max-width: 639px) {
+  .list-board-label-long { display: none; }
+  /* Card menus open as a bottom sheet. Radix positions the wrapper inline, so the overrides need !important. */
+  [data-radix-popper-content-wrapper]:has(> .list-board-menu) { position: fixed !important; inset: auto 8px 8px 8px !important; transform: none !important; min-width: 0 !important; }
+  .list-board-menu { width: 100% !important; max-height: 72dvh; border-radius: 18px; }
+  .list-board-menu [role^='menuitem'] { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .list-board-card, .list-board-card .list-board-card-more, .list-board-pager i { transition: none; }
+  .list-board-card.is-flash { animation: none; }
+}

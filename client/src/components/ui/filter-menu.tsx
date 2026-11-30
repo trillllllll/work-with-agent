@@ -25,6 +25,8 @@ type FilterMenuProps = {
   triggerClassName?: string;
   /** Lets a page send focus back here after a sheet or popover it opened from the menu closes. */
   triggerRef?: Ref<HTMLButtonElement>;
+  /** Optional page actions after the clear item (e.g. "Edit list"). Absent on most pages. */
+  footer?: ReactNode;
 };
 
 /**
@@ -32,7 +34,7 @@ type FilterMenuProps = {
  * The trigger sits at the trailing end of the page header; active filters show a dot and a
  * summarised accessible name; the last item clears filters. Radix returns focus to the trigger on close.
  */
-export function FilterMenu({ label, activeLabel, count, onClear, clearLabel, children, open, onOpenChange, onCloseAutoFocus, triggerClassName, triggerRef }: FilterMenuProps) {
+export function FilterMenu({ label, activeLabel, count, onClear, clearLabel, children, open, onOpenChange, onCloseAutoFocus, triggerClassName, triggerRef, footer }: FilterMenuProps) {
   const { t } = useTranslation('tasks');
   const active = count > 0;
   const name = active && activeLabel ? activeLabel : label;
@@ -46,6 +48,7 @@ export function FilterMenu({ label, activeLabel, count, onClear, clearLabel, chi
       {active && <DropdownMenuLabel>{t('taskFilter.filterWithCount', { count })}</DropdownMenuLabel>}
       {children}
       {onClear && clearLabel && <DropdownMenuItem disabled={!active} onSelect={onClear}>{clearLabel}</DropdownMenuItem>}
+      {footer}
     </DropdownMenuContent>
   </DropdownMenu>;
 }
