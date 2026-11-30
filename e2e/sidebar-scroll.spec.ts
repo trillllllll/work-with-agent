@@ -66,10 +66,12 @@ test('侧栏滚动条浮出且不占宽，边缘按剩余内容渐隐', async ({
 
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.getByRole('button', { name: '打开 AI 助手', exact: true }).click();
+  // 窄图标栏改用上下箭头（见 compact-nav-arrows.spec.ts）：不再有浮动滑块和渐隐。
   const compact = page.locator('.assistant-compact-nav .sidebar-scroll');
   await expect(compact).toBeVisible();
+  await expect(page.locator('.assistant-compact-nav .sidebar-scroll-thumb')).toHaveCount(0);
   await expect.poll(() => compact.evaluate((node) => {
     const rail = node.parentElement as HTMLElement;
-    return { gap: rail.clientWidth - node.clientWidth, fade: (rail.className.includes('fade-b') || rail.className.includes('fade-tb') || rail.className.includes('fade-t')) === (node.scrollHeight > node.clientHeight + 1) };
-  })).toEqual({ gap: 0, fade: true });
+    return { rail: rail.classList.contains('compact-nav-rail'), fade: /fade-/.test(rail.className), scrollbar: getComputedStyle(node).scrollbarWidth };
+  })).toEqual({ rail: true, fade: false, scrollbar: 'none' });
 });

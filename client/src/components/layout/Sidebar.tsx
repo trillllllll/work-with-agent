@@ -14,6 +14,7 @@ import { NavCount } from '@/components/layout/NavCount.js';
 import { HarnessSessionMenu, harnessSessionStatus, resumeHarnessTarget, useRecentHarnessSessions } from '@/components/workspace/HarnessSessionMenu.js';
 import { ThemeToggle } from '@/components/layout/ThemeToggle.js';
 import { SidebarScroll } from '@/components/layout/SidebarScroll.js';
+import { CompactNavScroll } from '@/components/layout/CompactNavScroll.js';
 
 type SidebarProps = {
   compact?: boolean; route: View; page: View; topics: Topic[]; topicsLoading: boolean;
@@ -56,9 +57,11 @@ export function Sidebar({ compact, route, page, topics, topicsLoading, selectedT
   </div>;
   const groupItems = (id: string, views: readonly View[]) => id === 'lists' ? <>{link('inbox')}<TopicList variant="sidebar" topics={topics} loading={topicsLoading} selectedTopicId={page === 'board' ? selectedTopicId : ''} onSelect={onSelectTopic} onEdit={onEditTopic} />{link('tags')}{link('archived')}</> : views.map(link);
 
+  // 窄图标栏用上下箭头翻组，宽栏和手机抽屉保留浮动滑块。
+  const Scroll = compact ? CompactNavScroll : SidebarScroll;
   return <aside className={`app-sidebar${compact ? ' assistant-compact-nav' : ''}`} style={{ gridColumn: 1, gridRow: 1 }}>
     <div className="sidebar-header"><BrandMark compact={compact} />{!compact && <ThemeToggle />}</div>
-    <SidebarScroll>
+    <Scroll>
       <nav aria-label={t('sidebar.mainNav')} className="sidebar-nav">
         {link('search')}
         {navigationGroups.filter(group => group.id !== 'system').map(group => {
@@ -77,7 +80,7 @@ export function Sidebar({ compact, route, page, topics, topicsLoading, selectedT
           </Disclosure>;
         })}
       </nav>
-    </SidebarScroll>
+    </Scroll>
     <footer className="sidebar-footer"><nav aria-label={t('sidebar.aiAssistant')} className="sidebar-nav">{link('chat')}{harnessLink}</nav><nav aria-label={t('sidebar.tools')} className="sidebar-nav sidebar-nav-follow">{['changes', 'trash', 'settings'].map(view => link(view as View))}</nav>{compact && <ThemeToggle />}</footer>
   </aside>;
 }

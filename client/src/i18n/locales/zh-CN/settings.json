@@ -182,7 +182,9 @@
     "inbox": "收集箱",
     "organize": "整理",
     "work": "工作",
-    "tools": "工具"
+    "tools": "工具",
+    "scrollUp": "向上翻看导航",
+    "scrollDown": "向下翻看导航"
   },
   "morePage": {
     "title": "工作区",
