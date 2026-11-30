@@ -578,6 +578,106 @@ describe('TaskTextSyncCoordinator', () => {
     coordinator.dispose();
   });
 
+  // ---------- 组词开始、首次草稿更新之前收到远端文字 ----------
+
+  const composeBase: TextVersion = { revision: 1, title: '标题', description: '旧正文' };
+
+  it('组词刚开始、本地还没写入时收到远端正文：组词期间不改草稿，结束后显示最新远端', async () => {
+    const { coordinator, clock, transport, open } = await setup();
+    await open('task-1', composeBase);
+    const seen: string[] = [];
+    const stop = coordinator.subscribe('task-1', (event) => { if (event.record) seen.push(event.record.draft.description); });
+    coordinator.setComposing('task-1', true);
+    coordinator.externalUpdate('task-1', { revision: 2, title: '标题', description: '远端正文' });
+    await flush();
+    // 草稿一变，DescriptionEditor 就会 setContent，替换输入法正在组词的 DOM。
+    expect(seen).not.toContain('远端正文');
+    expect(coordinator.getRecord('task-1')?.draft.description).toBe('旧正文');
+    coordinator.setComposing('task-1', false);
+    await flush();
+    const record = coordinator.getRecord('task-1');
+    expect(record?.draft.description).toBe('远端正文');
+    expect(record?.base.revision).toBe(2);
+    expect(record?.conflicts).toEqual({});
+    expect(seen[seen.length - 1]).toBe('远端正文');
+    clock.advance(5_000);
+    await flush();
+    expect(transport.sent).toHaveLength(0);
+    stop();
+    coordinator.dispose();
+  });
+
+  it('组词期间收到远端正文、随后组词写入本地：结束后进入冲突，不用旧基线覆盖远端', async () => {
+    const { coordinator, clock, transport, open } = await setup();
+    await open('task-1', composeBase);
+    coordinator.setComposing('task-1', true);
+    coordinator.externalUpdate('task-1', { revision: 2, title: '标题', description: '远端正文' });
+    // 编辑器在组词中、组词结束时各报告一次基于旧文档的完整正文。
+    coordinator.onUserEdit('task-1', { title: '标题', description: '旧正文中' });
+    coordinator.onUserEdit('task-1', { title: '标题', description: '旧正文中文' });
+    coordinator.setComposing('task-1', false);
+    await flush();
+    const record = coordinator.getRecord('task-1');
+    expect(record?.draft.description).toBe('旧正文中文');
+    expect(record?.conflicts.description).toEqual({ base: '旧正文', local: '旧正文中文', remote: '远端正文', remoteRevision: 2 });
+    expect(coordinator.status('task-1')).toBe('conflict');
+    clock.advance(5_000);
+    await flush();
+    expect(transport.sent).toHaveLength(0);
+    coordinator.dispose();
+  });
+
+  it('组词期间连续收到多版远端文字，只按最新版本合并；只影响正在组词的任务', async () => {
+    const { coordinator, open } = await setup();
+    await open('task-1', composeBase);
+    await open('task-2', { revision: 1, title: '乙', description: '乙正文' });
+    coordinator.setComposing('task-1', true);
+    coordinator.externalUpdate('task-1', { revision: 3, title: '标题', description: '第三版' });
+    coordinator.externalUpdate('task-1', { revision: 2, title: '标题', description: '第二版' });
+    coordinator.externalUpdate('task-2', { revision: 2, title: '乙', description: '乙远端' });
+    await flush();
+    expect(coordinator.getRecord('task-2')?.draft.description).toBe('乙远端');
+    expect(coordinator.getRecord('task-1')?.draft.description).toBe('旧正文');
+    coordinator.setComposing('task-1', false);
+    await flush();
+    expect(coordinator.getRecord('task-1')?.draft.description).toBe('第三版');
+    expect(coordinator.getRecord('task-1')?.base.revision).toBe(3);
+    coordinator.dispose();
+  });
+
+  // ---------- A 有草稿且保存在途 → 切到 B → 回到 A ----------
+
+  it('A 保存在途时切到 B 编辑再回到 A：A 草稿与回包只落在 A，B 的保存只带 B 的正文', async () => {
+    const { coordinator, clock, transport } = await setup();
+    await coordinator.openTask('task-a', { revision: 1, title: 'A', description: 'a0' });
+    coordinator.onUserEdit('task-a', { title: 'A', description: 'a1' });
+    clock.advance(2_000);
+    expect(await until(() => transport.pending.length === 1)).toBe(true);
+    expect(transport.sent[0].path).toBe('/api/tasks/task-a');
+
+    await coordinator.openTask('task-b', { revision: 1, title: 'B', description: 'b0' });
+    coordinator.onUserEdit('task-b', { title: 'B', description: 'b1' });
+    // 回到 A：列表快照仍是旧 revision，不能覆盖 A 未确认的草稿。
+    await coordinator.openTask('task-a', { revision: 1, title: 'A', description: 'a0' });
+    let reopened: string | null = null;
+    const stop = coordinator.subscribe('task-a', (event) => { reopened ??= event.record?.draft.description ?? null; });
+    expect(reopened).toBe('a1');
+
+    transport.succeed(0, { revision: 2, title: 'A', description: 'a1' });
+    await flush();
+    expect(coordinator.getRecord('task-a')?.base).toEqual({ revision: 2, title: 'A', description: 'a1' });
+    expect(coordinator.getRecord('task-a')?.draft.description).toBe('a1');
+    expect(coordinator.getRecord('task-b')?.draft).toEqual({ title: 'B', description: 'b1' });
+
+    clock.advance(2_000);
+    expect(await until(() => transport.pending.length === 2)).toBe(true);
+    expect(transport.sent[1].path).toBe('/api/tasks/task-b');
+    expect(JSON.parse(transport.sent[1].bodyJson)).toMatchObject({ description: 'b1' });
+    expect(transport.sent.filter((request) => request.path === '/api/tasks/task-a')).toHaveLength(1);
+    stop();
+    coordinator.dispose();
+  });
+
   // ---------- 详情只拿到 taskId：服务端文字与本地草稿的先后顺序 ----------
 
   it('服务端详情先于 IndexedDB 读取：不建空草稿，标题和正文都用服务端文字', async () => {

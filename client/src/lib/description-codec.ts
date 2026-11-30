@@ -205,7 +205,7 @@ function convertTable(node: Extract<Content, { type: 'table' }>): JSONContent | 
   for (const [rowIndex, row] of node.children.entries()) {
     const cells: JSONContent[] = [];
     for (const cell of row.children) {
-      const inline = convertInline(cell.children, false);
+      const inline = convertInline(cell.children, false, true);
       if (!inline) return null;
       const type = rowIndex === 0 ? 'tableHeader' : 'tableCell';
       cells.push({ type, content: [{ type: 'paragraph', content: inline }] });
@@ -215,12 +215,17 @@ function convertTable(node: Extract<Content, { type: 'table' }>): JSONContent | 
   return { type: 'table', attrs: { alignments }, content: rows };
 }
 
-function convertInline(nodes: readonly Content[], inContainer: boolean): JSONContent[] | null {
+/** `tableCell`: GFM cells cannot hold line breaks, so a `<br>` there is the cell's line break. */
+function convertInline(nodes: readonly Content[], inContainer: boolean, tableCell = false): JSONContent[] | null {
   const out: JSONContent[] = [];
   for (const node of nodes) {
     switch (node.type) {
       case 'text':
         out.push({ type: 'text', text: node.value });
+        break;
+      case 'html':
+        if (!tableCell || !/^<br\s*\/?>$/i.test(node.value)) return null;
+        out.push({ type: 'hardBreak' });
         break;
       case 'inlineCode':
         out.push({ type: 'text', text: node.value, marks: [{ type: 'code' }] });
@@ -231,7 +236,7 @@ function convertInline(nodes: readonly Content[], inContainer: boolean): JSONCon
       case 'strong':
       case 'emphasis':
       case 'delete': {
-        const inner = convertInline(node.children, true);
+        const inner = convertInline(node.children, true, tableCell);
         if (!inner) return null;
         const mark = { type: node.type === 'strong' ? 'bold' : node.type === 'emphasis' ? 'italic' : 'strike' };
         out.push(...inner.map((child) => applyMark(child, mark)));
@@ -250,7 +255,7 @@ function convertInline(nodes: readonly Content[], inContainer: boolean): JSONCon
           const label = node.children.map((child) => (child.type === 'text' ? child.value : '')).join('');
           out.push({ type: 'materialReference', attrs: { materialId, label } });
         } else {
-          const inner = convertInline(node.children, true);
+          const inner = convertInline(node.children, true, tableCell);
           if (!inner) return null;
           const mark = { type: 'link', attrs: { href: node.url, ...(node.title != null ? { title: node.title } : {}) } };
           out.push(...inner.map((child) => applyMark(child, mark)));
@@ -361,10 +366,18 @@ function serializeTable(node: JSONContent): string {
   if (!rows.length) return '';
   const alignments = Array.isArray(node.attrs?.alignments) ? (node.attrs!.alignments as Array<'left' | 'center' | 'right' | null>) : [];
   const width = Math.max(...rows.map((row) => (row.content ?? []).length), alignments.length);
+  // The editor lets a cell hold several blocks (Enter splits the paragraph); a GFM cell is one line.
+  // Every text block's line is kept and joined with `<br>`, which the parser reads back as a line break.
   const cellText = (cell: JSONContent | undefined): string => {
     if (!cell) return '';
-    const paragraph = (cell.content ?? []).find((child) => child.type === 'paragraph');
-    return serializeInline(paragraph?.content, { indent: '', inTable: true });
+    const lines: string[] = [];
+    const collect = (node: JSONContent) => {
+      if (node.type === 'paragraph' || node.type === 'heading') lines.push(serializeInline(node.content, { indent: '', inTable: true }));
+      else if (node.type === 'codeBlock') lines.push(...codeBlockText(node).split('\n').map((line) => serializeInline([{ type: 'text', text: line }], { indent: '', inTable: true })));
+      else (node.content ?? []).forEach(collect);
+    };
+    (cell.content ?? []).forEach(collect);
+    return lines.join('<br>');
   };
   const renderRow = (row: JSONContent): string => {
     const cells: string[] = [];
@@ -397,11 +410,20 @@ function serializeInline(nodes: readonly JSONContent[] | undefined, context: Inl
         out += codeSpan(text);
       } else {
         let piece = escapeText(text, { atLineStart, inTable: context.inTable === true });
+        // `** a **` is not emphasis in CommonMark: delimiters next to whitespace stay literal asterisks.
+        // Selected text often ends with a space, so the whitespace moves outside the emphasis delimiters.
+        if (marks.some((mark) => mark.type === 'bold' || mark.type === 'italic' || mark.type === 'strike')) {
+          const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(piece)!;
+          let wrapped = core;
+          if (core) for (const mark of marks) {
+            if (mark.type === 'bold') wrapped = `**${wrapped}**`;
+            else if (mark.type === 'italic') wrapped = `*${wrapped}*`;
+            else if (mark.type === 'strike') wrapped = `~~${wrapped}~~`;
+          }
+          piece = `${lead}${wrapped}${trail}`;
+        }
         for (const mark of marks) {
-          if (mark.type === 'bold') piece = `**${piece}**`;
-          else if (mark.type === 'italic') piece = `*${piece}*`;
-          else if (mark.type === 'strike') piece = `~~${piece}~~`;
-          else if (mark.type === 'link') {
+          if (mark.type === 'link') {
             const href = typeof mark.attrs?.href === 'string' ? mark.attrs.href : '';
             const title = typeof mark.attrs?.title === 'string' ? ` "${mark.attrs.title.replace(/"/g, '\\"')}"` : '';
             piece = `[${piece}](${escapeUrl(href)}${title})`;
@@ -410,7 +432,8 @@ function serializeInline(nodes: readonly JSONContent[] | undefined, context: Inl
         out += piece;
       }
     } else if (node.type === 'hardBreak') {
-      out += '  \n';
+      // A newline would end the table row.
+      out += context.inTable ? '<br>' : '  \n';
     } else if (node.type === 'image') {
       out += serializeImage(node);
     } else if (node.type === 'materialReference') {
@@ -467,9 +490,12 @@ function escapeText(text: string, options: { atLineStart: boolean; inTable: bool
     else if (options.inTable && ch === '|') out += '\\|';
     else if (atLineStart && '#>+-='.includes(ch)) out += `\\${ch}`;
     else if (atLineStart && /[0-9]/.test(ch)) {
-      const match = text.slice(index).match(/^[0-9]+[.)]/);
-      out += match ? `\\${ch}` : ch;
-    } else out += ch;
+      // A backslash before a digit is not an escape and would stay as visible text; escape the list delimiter instead.
+      const match = text.slice(index).match(/^[0-9]{1,9}(?=[.)](?:[ \t]|$))/);
+      if (match) { out += `${match[0]}\\${text[index + match[0].length]}`; index += match[0].length; }
+      else out += ch;
+    } else if (ch === '&' && /^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/.test(text.slice(index))) out += '\\&';
+    else out += ch;
   }
   return out;
 }

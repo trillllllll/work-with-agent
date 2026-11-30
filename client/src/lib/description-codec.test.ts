@@ -384,6 +384,55 @@ describe('description codec', () => {
     expect(parseDescription(output, 'task-a').doc).toEqual(edited);
   });
 
+  const paragraphOf = (...content: JSONContent[]): JSONContent => ({ type: 'paragraph', content });
+  const textOf = (text: string, ...marks: string[]): JSONContent => ({ type: 'text', text, ...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}) });
+  const plainText = (node: JSONContent | undefined) => (node?.content ?? []).map((child) => child.text ?? '').join('');
+
+  it('单元格里回车分出的段落和换行保存后不丢，重新打开仍是表格', () => {
+    const { model } = parseDescription('', 'task-a');
+    const cell = (type: string, ...content: JSONContent[]): JSONContent => ({ type, content });
+    const edited: JSONContent = {
+      type: 'doc',
+      content: [{ type: 'table', attrs: { alignments: [null] }, content: [
+        { type: 'tableRow', content: [cell('tableHeader', paragraphOf(textOf('列')))] },
+        { type: 'tableRow', content: [cell('tableCell', paragraphOf(textOf('第一行')), paragraphOf(textOf('第二'), { type: 'hardBreak' }, textOf('第三')))] },
+      ] }],
+    };
+    const output = serializeDescription(model, edited);
+    expect(output).toBe('| 列 |\n| --- |\n| 第一行<br>第二<br>第三 |');
+    const reparsed = parseDescription(output, 'task-a').doc.content ?? [];
+    expect(reparsed.map((node) => node.type)).toEqual(['table']);
+    expect(reparsed[0]?.content?.[1]?.content?.[0]?.content?.[0]?.content).toEqual([
+      textOf('第一行'), { type: 'hardBreak' }, textOf('第二'), { type: 'hardBreak' }, textOf('第三'),
+    ]);
+  });
+
+  it('加粗、斜体、删除线两端的空格放到标记外，重新打开仍有样式', () => {
+    const { model } = parseDescription('', 'task-a');
+    const output = serializeDescription(model, { type: 'doc', content: [paragraphOf(textOf('前文'), textOf(' 重点 ', 'bold'), textOf('后文'), textOf(' ', 'italic'), textOf('删 ', 'strike'))] });
+    expect(output).toBe('前文 **重点** 后文 ~~删~~ ');
+    const nodes = parseDescription(output, 'task-a').doc.content?.[0]?.content ?? [];
+    expect(nodes.find((node) => node.text === '重点')?.marks).toEqual([{ type: 'bold' }]);
+    expect(nodes.find((node) => node.text === '删')?.marks).toEqual([{ type: 'strike' }]);
+    expect(nodes.some((node) => node.text?.includes('*'))).toBe(false);
+  });
+
+  it('行首数字和字符实体按原文保存，不多出反斜杠也不被解码', () => {
+    const { model } = parseDescription('', 'task-a');
+    for (const [text, markdown] of [
+      ['2026.12.01 例会', '2026.12.01 例会'],
+      ['1. 不是列表', '1\\. 不是列表'],
+      ['3) 也不是', '3\\) 也不是'],
+      ['&copy; 与 &#169; 与 &x', '\\&copy; 与 \\&#169; 与 &x'],
+    ]) {
+      const output = serializeDescription(model, { type: 'doc', content: [paragraphOf(textOf(text))] });
+      expect(output).toBe(markdown);
+      const reparsed = parseDescription(output, 'task-a').doc.content ?? [];
+      expect(reparsed.map((node) => node.type)).toEqual(['paragraph']);
+      expect(plainText(reparsed[0])).toBe(text);
+    }
+  });
+
   it('混合列表来源仍整体保留为原文片段（解析端行为不变）', () => {
     const source = '- 甲\n\n- [ ] 乙\n';
     const { doc } = parseDescription(source, 'task-a');

@@ -225,6 +225,111 @@ test('连续输入逐字回显，停顿后才提交一次', async ({ page, reque
   expect(payload.description).toContain('EFGH');
 });
 
+const nextFrames = (page: import('@playwright/test').Page) => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+test('组词刚开始、还没写入草稿时收到远端正文：组词期间不替换编辑器，结束后显示最新远端且不回写旧文', async ({ page, request }) => {
+  const created = await request.post(`${apiUrl}/api/tasks`, { data: { title: '组词同步', description: '旧正文' } });
+  expect(created.ok(), await created.text()).toBe(true);
+  const task = (await created.json()).data as { id: string };
+  const patches: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() === 'PATCH' && new URL(req.url()).pathname === `/api/tasks/${task.id}`) patches.push(req.postData() ?? '');
+  });
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto('/#/inbox');
+  await page.getByTestId(`task-row-${task.id}`).getByRole('button', { name: '组词同步', exact: true }).click();
+  const detail = page.getByRole('dialog', { name: '任务详情', exact: true });
+  const body = detail.getByLabel('详情', { exact: true });
+  await expect(body).toHaveAttribute('contenteditable', 'true');
+  await expect(body).toHaveText('旧正文');
+
+  // 只发 compositionstart，不改 DOM：编辑器还没有任何草稿更新。
+  await body.dispatchEvent('compositionstart', { data: '' });
+  const refetched = page.waitForResponse(async (call) => {
+    if (call.request().method() !== 'GET' || new URL(call.url()).pathname !== `/api/tasks/${task.id}`) return false;
+    return ((await call.json()) as { data?: { description?: string } }).data?.description === '远端正文';
+  });
+  const remote = await request.patch(`${apiUrl}/api/tasks/${task.id}`, { data: { description: '远端正文' } });
+  expect(remote.ok(), await remote.text()).toBe(true);
+  await refetched;
+  await nextFrames(page);
+  // 修复前：协调器立刻把草稿换成远端，DescriptionEditor 在组词中 setContent，输入法正在用的 DOM 被替换。
+  await expect(body).toHaveText('旧正文');
+
+  await body.dispatchEvent('compositionend', { data: '' });
+  await expect(body).toHaveText('远端正文');
+  await expect(detail.getByRole('alert')).toHaveCount(0);
+  await page.waitForTimeout(2_500);
+  expect(patches).toEqual([]);
+  expect(((await (await request.get(`${apiUrl}/api/tasks/${task.id}`)).json()).data as { description: string }).description).toBe('远端正文');
+});
+
+test('A 有草稿且保存在途时切到 B 再回到 A：各自显示自己的正文，保存不串任务', async ({ page, request }) => {
+  const make = async (title: string, description: string) => {
+    const response = await request.post(`${apiUrl}/api/tasks`, { data: { title, description } });
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()).data as { id: string };
+  };
+  const a = await make('任务甲', '甲原文');
+  const b = await make('任务乙', '乙原文');
+  let releaseA = () => {};
+  const heldA = new Promise<void>((resolve) => { releaseA = resolve; });
+  let startedA = () => {};
+  const startedAPromise = new Promise<void>((resolve) => { startedA = resolve; });
+  const patchBodies = new Map<string, string[]>([[a.id, []], [b.id, []]]);
+  page.on('request', (req) => {
+    if (req.method() !== 'PATCH') return;
+    const id = new URL(req.url()).pathname.split('/').pop() ?? '';
+    patchBodies.get(id)?.push(req.postData() ?? '');
+  });
+  await page.route((url) => url.pathname === `/api/tasks/${a.id}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    startedA();
+    await heldA;
+    await route.continue();
+  });
+  const detail = page.getByRole('dialog', { name: '任务详情', exact: true });
+  const body = detail.getByLabel('详情', { exact: true });
+  const open = async (id: string, title: string) => {
+    if (await detail.isVisible()) {
+      await page.getByRole('button', { name: '关闭工作侧栏', exact: true }).click();
+      await expect(detail).toBeHidden();
+    }
+    await page.getByTestId(`task-row-${id}`).getByRole('button', { name: title, exact: true }).click();
+    await expect(detail).toBeVisible();
+    await expect(body).toHaveAttribute('contenteditable', 'true');
+  };
+  const serverDescription = async (id: string) => ((await (await request.get(`${apiUrl}/api/tasks/${id}`)).json()).data as { description: string }).description;
+
+  try {
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.goto('/#/inbox');
+    await open(a.id, '任务甲');
+    await body.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('甲草稿');
+    await startedAPromise;
+
+    await open(b.id, '任务乙');
+    await expect(body).toHaveText('乙原文');
+    await body.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('乙草稿');
+    await expect(body).toHaveText('乙原文乙草稿');
+
+    await open(a.id, '任务甲');
+    await expect(body).toHaveText('甲原文甲草稿');
+    releaseA();
+    await expect.poll(() => serverDescription(a.id), { timeout: 10_000 }).toBe('甲原文甲草稿');
+    await expect.poll(() => serverDescription(b.id), { timeout: 10_000 }).toBe('乙原文乙草稿');
+    await expect(body).toHaveText('甲原文甲草稿');
+    for (const payload of patchBodies.get(a.id) ?? []) expect(payload).not.toContain('乙');
+    for (const payload of patchBodies.get(b.id) ?? []) expect(payload).not.toContain('甲');
+  } finally {
+    releaseA();
+  }
+});
+
 test('粘贴 Markdown 列表、表格和代码块时内容完整', async ({ page, request }) => {
   const created = await request.post(`${apiUrl}/api/tasks`, { data: { title: '粘贴说明' } });
   expect(created.ok(), await created.text()).toBe(true);
