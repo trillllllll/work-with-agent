@@ -191,9 +191,11 @@ function SessionList({ sessions, groupBy, selectedId, opening, open, update, col
   const [renaming, setRenaming] = useState<SessionRow | null>(null);
   const [title, setTitle] = useState('');
   // 指针悬停或焦点在列表上时冻结行序：内容照常更新，只是不换位置；离开后再按新顺序排列。
-  const [frozen, setFrozen] = useState(false);
+  const [pointerInside, setPointerInside] = useState(false);
+  const [focusInside, setFocusInside] = useState(false);
+  const frozen = !hidden && (pointerInside || focusInside);
   const shownOrder = useRef<Record<string, string[]>>({});
-  useEffect(() => { if (hidden) setFrozen(false); }, [hidden]);
+  useEffect(() => { if (hidden) { setPointerInside(false); setFocusInside(false); } }, [hidden]);
   const groups = new Map<string, SessionRow[]>();
   for (const session of sessions) {
     const key = groupBy === 'project' ? session.projectKey : groupBy === 'organization' ? organizationGroup(session)?.key ?? '' : '';
@@ -230,10 +232,11 @@ function SessionList({ sessions, groupBy, selectedId, opening, open, update, col
   const locale = intlLocale();
 
   return <><div className="harness-session-rows" data-frozen={frozen || undefined}
-    onPointerEnter={() => setFrozen(true)}
-    onPointerLeave={(event) => { if (!event.currentTarget.contains(document.activeElement)) setFrozen(false); }}
-    onFocus={() => setFrozen(true)}
-    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !event.currentTarget.matches(':hover')) setFrozen(false); }}>
+    onPointerEnter={(event) => { if (event.pointerType !== 'touch') setPointerInside(true); }}
+    onPointerMove={(event) => { if (event.pointerType !== 'touch' && !pointerInside) setPointerInside(true); }}
+    onPointerLeave={() => setPointerInside(false)}
+    onFocus={() => setFocusInside(true)}
+    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false); }}>
     {ordered.map(([group, entries]) => {
       const heading = groupBy === 'organization' || groupBy === 'project';
       const isCollapsed = heading && Boolean(collapsed[group]);

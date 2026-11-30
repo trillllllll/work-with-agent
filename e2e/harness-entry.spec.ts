@@ -266,6 +266,7 @@ test('desktop split list keeps one session ID, freezes order while hovered and n
   // 悬停冻结：内容更新但不换位置；离开后按新顺序排列。焦点先离开列表。
   await chat.getByRole('textbox', { name: '输入消息' }).focus();
   await page.locator('[data-session-id="split-b"]').hover();
+  await expect(page.getByTestId('harness-list-scroll').locator('[data-frozen]')).toHaveCount(1);
   sessions[2] = { ...sessions[2], title: '丙：刚刚完成', updatedAt: at(59) };
   await expect(page.locator('[data-session-id="split-c"]')).toContainText('丙：刚刚完成', { timeout: 15_000 });
   await expect(page.getByTestId('harness-list-scroll').locator('[data-frozen]')).toHaveCount(1);
