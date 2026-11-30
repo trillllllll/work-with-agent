@@ -588,7 +588,7 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   const filterSummary = page === 'today' ? '' : describeMenuFilters(page, scoped, filters, topics, tags).summary;
   const briefNotes = (briefNotesQuery.data?.manualNotes ?? '').trim();
   // 手机四象限要占满一屏，页面容器另有样式。
-  const mobileQuadrant = page === 'quadrant' && !isDesktop;
+  const mobileQuadrant = quadrantView && !isDesktop;
   const filterBar = <TaskFilterMenu triggerRef={taskMenuTrigger} key={`${page}:${selectedTopicId}`} page={page} scoped={scoped} filters={filters} topics={topics} tags={tags} onChange={updateFilter} onClear={clearFilters} showCompleted={quadrantView ? { checked: showCompleted, onChange: setShowCompleted } : undefined} sort={scoped ? { value: sortMode, onChange: setSortMode } : undefined} />;
   const taskList = <TaskList {...listProps} tasks={tasks} foldDone={foldDone} hierarchical={manualSort} onDragSettled={markDragHint} onReorder={manualSort && !archived ? reorder : undefined} onNest={manualSort && !archived ? nest : undefined} />;
   const taskContent = <div className={`dovun-task-content mx-auto max-w-5xl p-4 pb-10 sm:p-6${page === 'today' ? ' is-today' : ''}${page === 'inbox' ? ' dovun-inbox' : ''}${mobileQuadrant ? ' is-mobile-quadrant' : ''}`}>
