@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api.js';
+import { ORCHESTRATION_OPEN_EVENT, ORCHESTRATION_OPEN_PENDING } from '@/lib/push-open.js';
 import { intlLocale, t as translate } from '@/i18n/index.js';
 import { Button } from '@/components/ui/button.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
@@ -37,15 +38,24 @@ export function OrchestrationButton({ taskId, disabled }: { taskId: string; disa
   const attention = useQuery({ queryKey: ['orchestrations', 'attention'], queryFn: () => api<{ items: Array<{ taskId: string; status: string }> }>('/api/orchestrations/attention'), staleTime: 5_000 });
   const mine = attention.data?.items.find((item) => item.taskId === taskId);
   useEffect(() => {
-    const raw = sessionStorage.getItem('dovun-open-orchestration');
-    if (!raw) return;
-    try {
-      const parsed = JSON.parse(raw) as { taskId?: string; orchestrationId?: string };
-      if (parsed.taskId !== taskId) return;
-      sessionStorage.removeItem('dovun-open-orchestration');
-      setFocusId(parsed.orchestrationId ?? null);
+    const focus = (parsed: { taskId?: unknown; orchestrationId?: unknown } | null) => {
+      if (!parsed || parsed.taskId !== taskId) return false;
+      setFocusId(typeof parsed.orchestrationId === 'string' ? parsed.orchestrationId : null);
       setOpen(true);
-    } catch { sessionStorage.removeItem('dovun-open-orchestration'); }
+      return true;
+    };
+    try {
+      const raw = sessionStorage.getItem(ORCHESTRATION_OPEN_PENDING);
+      if (raw && focus(JSON.parse(raw) as { taskId?: string; orchestrationId?: string })) sessionStorage.removeItem(ORCHESTRATION_OPEN_PENDING);
+    } catch { sessionStorage.removeItem(ORCHESTRATION_OPEN_PENDING); }
+    // A push tap can arrive while this task is already open; the session hand-off
+    // is consumed on mount, this event covers the already-mounted case.
+    const onOpen = (event: Event) => {
+      if (!focus((event as CustomEvent<{ taskId?: string; orchestrationId?: string }>).detail ?? null)) return;
+      try { sessionStorage.removeItem(ORCHESTRATION_OPEN_PENDING); } catch { /* storage unavailable */ }
+    };
+    window.addEventListener(ORCHESTRATION_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(ORCHESTRATION_OPEN_EVENT, onOpen);
   }, [taskId]);
   return <>
     <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setOpen(true)}>{mine ? t('panel.buttonMine', { status: orchestrationStatusLabels[mine.status] ?? mine.status }) : t('panel.buttonStart')}</Button>

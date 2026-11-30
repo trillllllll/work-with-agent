@@ -9,12 +9,22 @@ self.addEventListener('activate', event => { event.waitUntil((async () => {
   await Promise.all(names.filter(name => name.startsWith('dovun-shell-') && name !== SHELL).map(name => caches.delete(name)));
   await self.clients.claim();
 })()); });
-// Task reminders reach installed browsers here even with every tab closed.
+/* A notification target must stay inside this app: no other origin, and no
+ * protocol-relative `//host` escape that merely looks like an application path. */
+const safeTarget = value => {
+  if (typeof value !== 'string' || !value.startsWith('/')) return '/';
+  try {
+    const url = new URL(value, self.location.origin);
+    if (url.origin !== self.location.origin) return '/';
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch { return '/'; }
+};
+// Task reminders and orchestration acceptance reach installed browsers here even with every tab closed.
 self.addEventListener('push', event => {
   let payload = {};
   try { payload = event.data ? event.data.json() : {}; } catch { payload = { body: event.data?.text() }; }
   const title = typeof payload.title === 'string' && payload.title ? payload.title : 'Dovun';
-  const url = typeof payload.url === 'string' && payload.url.startsWith('/') ? payload.url : '/';
+  const url = safeTarget(payload.url);
   event.waitUntil(self.registration.showNotification(title, {
     body: typeof payload.body === 'string' ? payload.body : '',
     tag: typeof payload.tag === 'string' && payload.tag ? payload.tag : 'dovun',
@@ -24,11 +34,13 @@ self.addEventListener('push', event => {
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target = event.notification.data?.url || '/';
+  const target = safeTarget(event.notification.data?.url);
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of windows) {
-      if (!client.url.startsWith(self.location.origin)) continue;
+      let sameOrigin = false;
+      try { sameOrigin = new URL(client.url).origin === self.location.origin; } catch { sameOrigin = false; }
+      if (!sameOrigin) continue;
       await client.focus();
       if (target !== '/') client.postMessage({ type: 'dovun-push-open', url: target });
       return;

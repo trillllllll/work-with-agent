@@ -14,12 +14,19 @@ import { Toaster } from '@/components/ui/sonner';
 import { App } from './App.js';
 import { SessionGate } from './components/workspace/SessionGate.js';
 import { CommandPreviewProvider } from './components/dialogs/CommandPreviewProvider.js';
+import { rememberPushOpen } from './lib/push-open.js';
 import './index.css';
 
 async function start() {
   if (preferenceMigrationError) throw preferenceMigrationError;
   await migrateBrowserDrafts(indexedDB, localStorage);
   if (import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('/offline-worker.js').catch(() => {});
+  // The worker cannot open a round itself. It posts here when a tab is already open; the
+  // app is either mounted (handles it now) or still locked (keeps the target for later).
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
+    const data = event.data as { type?: unknown; url?: unknown } | null;
+    if (data?.type === 'dovun-push-open') rememberPushOpen(data.url);
+  });
   createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="dovun.theme" disableTransitionOnChange>
