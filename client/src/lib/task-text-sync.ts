@@ -50,7 +50,8 @@ export type CoordinatorDeps = {
 };
 
 export type OpenTaskResult = {
-  record: TaskTextDraftV1;
+  /** base 为 null 且没有本地草稿时暂时没有记录，等远端文字到达后再建立。 */
+  record: TaskTextDraftV1 | null;
   /** 存在多份不同遗留草稿时暂停自动同步，等待用户选择。 */
   staleBranches: TaskTextDraftV1[];
 };
@@ -79,6 +80,18 @@ function sameFieldText(field: TextField, a: string, b: string) {
   return field === 'title' ? a.trim() === b.trim() : a === b;
 }
 
+/** 两个候选文字版本取较新的 revision；revision 相同以调用方 base 为准。 */
+function newerText(a: TextVersion | null, b: TextVersion | null): TextVersion | null {
+  if (!a) return b;
+  if (!b) return a;
+  return b.revision > a.revision ? b : a;
+}
+
+/** 空标题且没有正文的版本只可能来自「只有 id 的占位任务」，不能当作真实文字基线。 */
+function usableBase(base: TextVersion | null): TextVersion | null {
+  return base && (base.title.trim().length > 0 || base.description.length > 0) ? base : null;
+}
+
 /**
  * 应用级保存协调器：编辑、本地持久化、outbox 重放、三方合并与安全离开。
  * 本地状态更新和网络回包处理都在同一实例内串行执行。
@@ -101,6 +114,10 @@ export class TaskTextSyncCoordinator {
   private readonly composing = new Set<string>();
   private readonly compositionWaiters = new Map<string, Array<() => void>>();
   private readonly pendingExternal = new Map<string, TextVersion>();
+  /** openTask 仍在读 IndexedDB 时到达的远端文字；记录建立时再合并，不能直接丢弃。 */
+  private readonly pendingOpenText = new Map<string, TextVersion>();
+  /** 已经打开但还没有可信文字、也没有本地草稿的任务；等远端文字来建记录。 */
+  private readonly awaitingText = new Set<string>();
   private readonly pausedStale = new Map<string, TaskTextDraftV1[]>();
   private readonly subscribers = new Map<string, Set<(event: SyncEvent) => void>>();
   private readonly retryExhausted = new Set<string>();
@@ -174,15 +191,21 @@ export class TaskTextSyncCoordinator {
     return `${record.scopeKey}/${record.taskId}/${record.branchId}`;
   }
 
-  /** 打开任务的编辑分支；多份不同遗留草稿时返回暂停列表，等用户显式选择。 */
-  async openTask(taskId: string, base: TextVersion): Promise<OpenTaskResult> {
+  /** 打开任务的编辑分支；多份不同遗留草稿时返回暂停列表，等用户显式选择。
+   *  base 为 null 表示调用方只拿到 taskId（例如规划页），还没有可信的服务端文字：
+   *  有本地草稿就沿用，没有就等远端文字，绝不能把占位任务当作真实基线建立空草稿。 */
+  async openTask(taskId: string, base: TextVersion | null): Promise<OpenTaskResult> {
     const key = this.key(taskId);
     const existing = await this.deps.store.load(this.scopeKey, taskId);
     const mine = existing.find((record) => record.branchId === this.branchId);
+    // 详情查询可能先于 IndexedDB 读取返回；先取回缓存的服务端文字再决定。
+    const pending = this.takePendingOpenText(taskId);
+    const known = usableBase(base);
+    const observed = newerText(known, pending);
     if (mine && !this.records.has(key)) {
       this.records.set(key, mine);
       this.durableVersions.set(key, mine.recordVersion);
-      this.mergeExternal(taskId, base, { immediate: true });
+      this.applyObserved(taskId, known, pending);
       this.flushQueuedEdit(taskId);
       if (mine.outbox) void this.pump(taskId);
       return { record: this.records.get(key)!, staleBranches: [] };
@@ -191,6 +214,7 @@ export class TaskTextSyncCoordinator {
     // 详情会随查询刷新重新打开同一任务，按服务端文字重建记录会丢掉刚输入、尚未落盘的正文。
     const live = this.records.get(key);
     if (mine || live) {
+      this.applyObserved(taskId, known, pending);
       this.flushQueuedEdit(taskId);
       return { record: this.records.get(key) ?? live ?? mine!, staleBranches: mine ? [] : this.pausedStale.get(taskId) ?? [] };
     }
@@ -202,23 +226,54 @@ export class TaskTextSyncCoordinator {
       }
       const liveCount = others.length - adoptable.length;
       if (liveCount === 0 && adoptable.length === 1) {
-        const adopted = await this.adopt(taskId, adoptable[0], base);
+        const adopted = await this.adopt(taskId, adoptable[0], newerText(observed, adoptable[0].base) ?? adoptable[0].base);
+        this.awaitingText.delete(taskId);
         this.flushQueuedEdit(taskId);
         return { record: this.records.get(key) ?? adopted, staleBranches: [] };
       }
       if (liveCount === 0 && adoptable.length > 1) {
         this.pausedStale.set(taskId, adoptable);
-        const record = this.createRecord(taskId, base);
+        if (!observed) {
+          // 还没有可信文字时不建记录，等用户在遗留草稿里选择或详情返回。
+          this.awaitingText.add(taskId);
+          this.queuedEdits.delete(taskId);
+          return { record: null, staleBranches: adoptable };
+        }
+        const record = this.createRecord(taskId, observed);
         this.records.set(key, record);
+        this.awaitingText.delete(taskId);
         this.flushQueuedEdit(taskId);
         return { record: this.records.get(key) ?? record, staleBranches: adoptable };
       }
     }
-    const record = this.createRecord(taskId, base);
+    if (!observed) {
+      // 没有可信文字，也没有本地草稿：不创建记录，等任务详情到达后由 externalUpdate 建立。
+      // 打开过程中输入若已排进队列，它同样带着未知的另一字段，一并丢弃。
+      this.awaitingText.add(taskId);
+      this.queuedEdits.delete(taskId);
+      return { record: null, staleBranches: this.pausedStale.get(taskId) ?? [] };
+    }
+    const record = this.createRecord(taskId, observed);
     this.records.set(key, record);
+    this.awaitingText.delete(taskId);
     this.flushQueuedEdit(taskId);
     void this.persist(taskId, record);
     return { record: this.records.get(key) ?? record, staleBranches: this.pausedStale.get(taskId) ?? [] };
+  }
+
+  private takePendingOpenText(taskId: string): TextVersion | null {
+    const pending = this.pendingOpenText.get(taskId);
+    if (!pending) return null;
+    this.pendingOpenText.delete(taskId);
+    return pending;
+  }
+
+  /** 把打开时观察到的远端文字并入已存在的记录：远端更新优先；调用方 base 只在比本地基线新时使用。 */
+  private applyObserved(taskId: string, base: TextVersion | null, pending: TextVersion | null) {
+    if (pending) this.mergeExternal(taskId, pending, { immediate: true });
+    const record = this.records.get(this.key(taskId));
+    // base 可能只是列表快照。更旧的快照不能把本地草稿标成 server-reset；更旧的服务端状态由 pending 判定。
+    if (base && record && base.revision > record.base.revision) this.mergeExternal(taskId, base, { immediate: true });
   }
 
   /** 显式恢复一个遗留分支为当前窗口的编辑内容；不删除其他分支。 */
@@ -226,7 +281,9 @@ export class TaskTextSyncCoordinator {
     const existing = await this.deps.store.load(this.scopeKey, taskId);
     const target = existing.find((record) => record.branchId === branchId);
     if (!target) return null;
-    const adopted = await this.adopt(taskId, target, target.base);
+    const observed = this.takePendingOpenText(taskId);
+    const adopted = await this.adopt(taskId, target, newerText(observed, target.base) ?? target.base);
+    this.awaitingText.delete(taskId);
     this.pausedStale.delete(taskId);
     return adopted;
   }
@@ -312,6 +369,8 @@ export class TaskTextSyncCoordinator {
     const key = this.key(taskId);
     const record = this.records.get(key);
     if (!record) {
+      // 还在等可信文字时，调用方拼出的完整文本会带上未知的另一字段；不接收也不排队。
+      if (this.awaitingText.has(taskId)) return;
       this.queuedEdits.set(taskId, { ...nextText });
       return;
     }
@@ -682,7 +741,23 @@ export class TaskTextSyncCoordinator {
   mergeExternal(taskId: string, remote: TextVersion, options: { immediate?: boolean } = {}) {
     const key = this.key(taskId);
     const record = this.records.get(key);
-    if (!record) return;
+    if (!record) {
+      if (this.awaitingText.has(taskId)) {
+        // 详情已经打开、但还没有可信文字：现在拿到服务端文字，就用它建记录并补上打开前的输入。
+        this.awaitingText.delete(taskId);
+        this.pendingOpenText.delete(taskId);
+        const created = this.createRecord(taskId, { revision: remote.revision, title: remote.title, description: remote.description });
+        this.records.set(key, created);
+        this.flushQueuedEdit(taskId);
+        void this.persist(taskId, created);
+        this.emit(taskId);
+        return;
+      }
+      // 记录还没建立（IndexedDB 读取中）：先按 revision 记住最新的远端文字，openTask 完成时再合并。
+      const queued = this.pendingOpenText.get(taskId);
+      if (!queued || queued.revision < remote.revision) this.pendingOpenText.set(taskId, { revision: remote.revision, title: remote.title, description: remote.description });
+      return;
+    }
     if (remote.revision < record.base.revision) {
       record.blockedReason = 'server-reset';
       record.recordVersion += 1;
@@ -801,5 +876,7 @@ export class TaskTextSyncCoordinator {
     for (const cancel of this.retryTimers.values()) cancel();
     this.debounceTimers.clear();
     this.retryTimers.clear();
+    this.pendingOpenText.clear();
+    this.awaitingText.clear();
   }
 }

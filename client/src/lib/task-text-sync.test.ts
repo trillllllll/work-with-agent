@@ -76,7 +76,7 @@ async function until(condition: () => boolean, rounds = 60) {
 const scopeKey = '["http://app","http://app","u1"]';
 const base: TextVersion = { revision: 1, title: '标题', description: '' };
 
-async function setup(options: { store?: TaskDraftStore; remoteTasks?: Record<string, TextVersion>; authed?: boolean } = {}) {
+async function setup(options: { store?: TaskDraftStore; remoteTasks?: Record<string, TextVersion>; authed?: boolean; locks?: boolean } = {}) {
   const store = options.store ?? new TaskDraftStore(new IDBFactory());
   const clock = new ManualClock();
   const transport = new TestTransport();
@@ -93,6 +93,7 @@ async function setup(options: { store?: TaskDraftStore; remoteTasks?: Record<str
     newRequestId: () => `req-${++ids}`,
     fetchTaskText: async (taskId) => remoteTasks[taskId] ?? null,
     isAuthed: () => authed,
+    locks: options.locks ? { tryHold: async () => true } : undefined,
   });
   return {
     coordinator, store, clock, transport,
@@ -574,6 +575,154 @@ describe('TaskTextSyncCoordinator', () => {
       if (!cleaned) await new Promise((resolve) => setImmediate(resolve));
     }
     expect(cleaned).toBe(true);
+    coordinator.dispose();
+  });
+
+  // ---------- 详情只拿到 taskId：服务端文字与本地草稿的先后顺序 ----------
+
+  it('服务端详情先于 IndexedDB 读取：不建空草稿，标题和正文都用服务端文字', async () => {
+    const { coordinator, store } = await setup();
+    coordinator.externalUpdate('task-1', { revision: 4, title: '服务端标题', description: '服务端正文' });
+    await coordinator.openTask('task-1', null);
+    await flush();
+    const record = coordinator.getRecord('task-1');
+    expect(record?.draft).toEqual({ title: '服务端标题', description: '服务端正文' });
+    expect(record?.base).toEqual({ revision: 4, title: '服务端标题', description: '服务端正文' });
+    expect(record?.blockedReason).toBeNull();
+    expect((await store.load(scopeKey, 'task-1'))[0]?.draft.title).toBe('服务端标题');
+    coordinator.dispose();
+  });
+
+  it('本地草稿读取先于服务端详情：先不建记录，详情到达后直接建立', async () => {
+    const { coordinator, store } = await setup();
+    await coordinator.openTask('task-1', null);
+    expect(coordinator.getRecord('task-1')).toBeNull();
+    await flush();
+    expect(await store.load(scopeKey, 'task-1')).toEqual([]);
+    coordinator.externalUpdate('task-1', { revision: 4, title: '服务端标题', description: '服务端正文' });
+    await flush();
+    expect(coordinator.getRecord('task-1')?.draft).toEqual({ title: '服务端标题', description: '服务端正文' });
+    coordinator.dispose();
+  });
+
+  it('空占位 base 且没有远端文字：不建立空草稿，详情到达后再建立', async () => {
+    const { coordinator, store } = await setup();
+    await coordinator.openTask('task-1', { revision: 1, title: '', description: '' });
+    expect(coordinator.getRecord('task-1')).toBeNull();
+    await flush();
+    expect(await store.load(scopeKey, 'task-1')).toEqual([]);
+    coordinator.externalUpdate('task-1', { revision: 3, title: '服务端标题', description: '服务端正文' });
+    await flush();
+    expect(coordinator.getRecord('task-1')?.draft).toEqual({ title: '服务端标题', description: '服务端正文' });
+    coordinator.dispose();
+  });
+
+  it('还没有可信文字时不接收文字输入，也不把空字段排队', async () => {
+    const { coordinator } = await setup();
+    await coordinator.openTask('task-1', null);
+    coordinator.onUserEdit('task-1', { title: '抢先标题', description: '' });
+    coordinator.externalUpdate('task-1', { revision: 2, title: '服务端标题', description: '服务端正文' });
+    await flush();
+    expect(coordinator.getRecord('task-1')?.draft).toEqual({ title: '服务端标题', description: '服务端正文' });
+    coordinator.dispose();
+  });
+
+  it('确认没有可信文字前排队的输入，在确认后丢弃，不覆盖服务端另一字段', async () => {
+    const { coordinator } = await setup();
+    const opening = coordinator.openTask('task-1', null);
+    coordinator.onUserEdit('task-1', { title: '加载中输入', description: '' });
+    await opening;
+    coordinator.externalUpdate('task-1', { revision: 2, title: '服务端标题', description: '服务端正文' });
+    await flush();
+    expect(coordinator.getRecord('task-1')?.draft).toEqual({ title: '服务端标题', description: '服务端正文' });
+    coordinator.dispose();
+  });
+
+  it('旧调用方仍传空占位 base：先到的服务端文字不会被空版本覆盖', async () => {
+    const { coordinator } = await setup();
+    coordinator.externalUpdate('task-1', { revision: 4, title: '服务端标题', description: '服务端正文' });
+    await coordinator.openTask('task-1', { revision: 1, title: '', description: '' });
+    await flush();
+    const record = coordinator.getRecord('task-1');
+    expect(record?.draft).toEqual({ title: '服务端标题', description: '服务端正文' });
+    expect(record?.blockedReason).toBeNull();
+    coordinator.dispose();
+  });
+
+  it('旧窗口的未保存草稿优先保留；服务端新正文进入冲突提示而不是被覆盖', async () => {
+    const store = new TaskDraftStore(new IDBFactory());
+    const old: TaskTextDraftV1 = {
+      schemaVersion: 1, scopeKey, taskId: 'task-1', branchId: 'branch-old',
+      recordVersion: 3, editSeq: 2,
+      base: { revision: 3, title: '服务端旧标题', description: '旧正文' },
+      draft: { title: '服务端旧标题', description: '本地未保存正文' },
+      outbox: null, conflicts: {}, blockedReason: null, retryCount: 0, nextRetryAt: null, updatedAt: 2,
+    };
+    await store.put(old);
+    const { coordinator } = await setup({ store, locks: true });
+    coordinator.externalUpdate('task-1', { revision: 4, title: '服务端旧标题', description: '服务端新正文' });
+    await coordinator.openTask('task-1', null);
+    await flush();
+    const record = coordinator.getRecord('task-1');
+    expect(record?.draft.description).toBe('本地未保存正文');
+    expect(record?.conflicts.description).toEqual({ base: '旧正文', local: '本地未保存正文', remote: '服务端新正文', remoteRevision: 4 });
+    expect(coordinator.status('task-1')).toBe('conflict');
+    // 原分支只在迁移成功后删除，草稿内容没有丢失。
+    expect((await store.load(scopeKey, 'task-1')).some((item) => item.branchId === coordinator.branchId)).toBe(true);
+    coordinator.dispose();
+  });
+
+  it('旧列表快照的 base 参与迁移：更新的本地草稿保留，不被标成 server-reset', async () => {
+    const store = new TaskDraftStore(new IDBFactory());
+    const old: TaskTextDraftV1 = {
+      schemaVersion: 1, scopeKey, taskId: 'task-1', branchId: 'branch-old',
+      recordVersion: 2, editSeq: 1,
+      base: { revision: 3, title: '服务端标题', description: '服务端正文' },
+      draft: { title: '服务端标题', description: '本地未保存正文' },
+      outbox: null, conflicts: {}, blockedReason: null, retryCount: 0, nextRetryAt: null, updatedAt: 2,
+    };
+    await store.put(old);
+    const { coordinator } = await setup({ store, locks: true });
+    await coordinator.openTask('task-1', { revision: 1, title: '列表旧标题', description: '列表旧正文' });
+    await flush();
+    const record = coordinator.getRecord('task-1');
+    expect(record?.draft).toEqual({ title: '服务端标题', description: '本地未保存正文' });
+    expect(record?.base.revision).toBe(3);
+    expect(record?.blockedReason).toBeNull();
+    coordinator.dispose();
+  });
+
+  it('切到 B 时，迟到的 A 服务端文字只合并 A，不串写 B', async () => {
+    const { coordinator } = await setup();
+    coordinator.externalUpdate('task-a', { revision: 2, title: 'A', description: 'a server' });
+    await coordinator.openTask('task-a', null);
+    await flush();
+    coordinator.onUserEdit('task-a', { title: 'A', description: 'a local' });
+    coordinator.externalUpdate('task-b', { revision: 1, title: 'B', description: 'b server' });
+    await coordinator.openTask('task-b', null);
+    await flush();
+    coordinator.externalUpdate('task-a', { revision: 3, title: 'A', description: 'a remote newer' });
+    await flush();
+    expect(coordinator.getRecord('task-b')?.draft).toEqual({ title: 'B', description: 'b server' });
+    expect(coordinator.getRecord('task-a')?.draft.description).toBe('a local');
+    expect(coordinator.getRecord('task-a')?.conflicts.description?.remote).toBe('a remote newer');
+    coordinator.dispose();
+  });
+
+  it('重开同一任务：保留未保存草稿，旧列表快照的 base 不会把记录标成 server-reset', async () => {
+    const { coordinator } = await setup();
+    await coordinator.openTask('task-1', null);
+    coordinator.externalUpdate('task-1', { revision: 4, title: '服务端标题', description: '服务端正文' });
+    await flush();
+    coordinator.onUserEdit('task-1', { title: '服务端标题', description: '未保存补充' });
+    await coordinator.openTask('task-1', null);
+    // 列表快照仍停在 revision 1 的空标题：不能当成服务端回滚。
+    await coordinator.openTask('task-1', { revision: 1, title: '', description: '' });
+    await flush();
+    const record = coordinator.getRecord('task-1');
+    expect(record?.draft).toEqual({ title: '服务端标题', description: '未保存补充' });
+    expect(record?.base.revision).toBe(4);
+    expect(record?.blockedReason).toBeNull();
     coordinator.dispose();
   });
 });

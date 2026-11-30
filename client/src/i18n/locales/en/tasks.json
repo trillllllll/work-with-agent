@@ -217,6 +217,7 @@
     "discard": "Discard changes",
     "saveAndContinue": "Save and continue",
     "savingStatus": "Saving…",
+    "textLoading": "Loading task text…",
     "staleTitle": "Several unsynced drafts",
     "staleDescription": "This task has different drafts from other windows, so automatic sync is paused. Choose which draft to keep editing.",
     "updatedAt": "Updated {{time}}",
