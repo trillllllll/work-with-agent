@@ -9,8 +9,9 @@
 // empty temp cwd, so a provider cannot see other cases, earlier attempts, local memory or credentials.
 // Output is validated here before it is stored; invalid output counts as a failed attempt.
 //
-// Only providers registered in PROVIDERS can run. This round ships the controllable synthetic provider only;
-// real external models and credentials are intentionally not configurable.
+// Only providers registered in PROVIDERS run through this worker; only the controllable synthetic provider is
+// registered. The optional Claude Code executor (claude-code.js) is a separate path with its own opt-in and
+// isolation, selected by the runner with provider 'claude-code'. Its output goes through the same validateLabel.
 import { fileURLToPath } from 'node:url';
 import { isId } from '../util.js';
 

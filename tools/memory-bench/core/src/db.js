@@ -143,9 +143,18 @@ CREATE TABLE IF NOT EXISTS run_case_results (
   latency_ms REAL NOT NULL,
   PRIMARY KEY (run_id, case_id)
 );
+
+-- Top-K IDs that were outside the case's labeled candidate pool, or later than asOf. Kept, never dropped.
+CREATE TABLE IF NOT EXISTS run_pool_findings (
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  case_id TEXT NOT NULL,
+  out_of_pool_json TEXT NOT NULL,
+  ineligible_json TEXT NOT NULL,
+  PRIMARY KEY (run_id, case_id)
+);
 `;
 
-const IMMUTABLE_TABLES = ['label_attempts', 'review_events', 'frozen_datasets', 'frozen_cases', 'runs', 'run_case_results'];
+const IMMUTABLE_TABLES = ['label_attempts', 'review_events', 'frozen_datasets', 'frozen_cases', 'runs', 'run_case_results', 'run_pool_findings'];
 
 function immutabilityTriggers() {
   return IMMUTABLE_TABLES.map(

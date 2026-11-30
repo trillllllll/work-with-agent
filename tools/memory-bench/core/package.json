@@ -9,6 +9,8 @@
   },
   "scripts": {
     "smoke": "node --disable-warning=ExperimentalWarning scripts/smoke.js",
+    "test:pipeline": "node --disable-warning=ExperimentalWarning scripts/pipeline-e2e.js",
+    "test": "npm run smoke && npm run test:pipeline",
     "serve": "node --disable-warning=ExperimentalWarning src/cli.js serve",
     "cli": "node --disable-warning=ExperimentalWarning src/cli.js"
   }

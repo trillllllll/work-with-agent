@@ -103,7 +103,7 @@ export function aggregate(scored, k) {
   };
 }
 
-export function evaluateRun(db, { datasetVersion, retriever, k, resultsText }) {
+export function evaluateRun(db, { datasetVersion, retriever, k, resultsText, strictPool = false }) {
   if (typeof retriever !== 'string' || !RETRIEVER_RE.test(retriever)) {
     throw new BenchError('BAD_REQUEST', 'retriever 必须为 name@version', 400);
   }
@@ -115,6 +115,10 @@ export function evaluateRun(db, { datasetVersion, retriever, k, resultsText }) {
   for (const c of ds.cases) if (!results.has(c.caseId)) errors.push({ line: 0, message: `缺少题的检索结果：${c.caseId}` });
   if (errors.length) throw new BenchError('INVALID_RESULTS', `检索结果无效：${errors.length} 个错误`, 400, { errors });
 
+  const poolCheck = checkPool(db, ds.cases, results, k);
+  if (strictPool && poolCheck.cases.length) {
+    throw new BenchError('OUT_OF_POOL', `检索结果的 top-${k} 含候选池之外或晚于 asOf 的 ID（${poolCheck.cases.length} 题）`, 400, { errors: poolCheck.cases });
+  }
   const scored = ds.cases.map((c) => scoreCase(c, results.get(c.caseId), k));
   const metrics = aggregate(scored, k);
   const run = {
@@ -140,8 +144,34 @@ export function evaluateRun(db, { datasetVersion, retriever, k, resultsText }) {
     for (const s of scored) {
       ins.run(run.id, s.caseId, s.decision, s.groupCount, s.groupsHit, s.relevantInK, s.duplicatesInK, s.returnedInK, s.latencyMs);
     }
+    const insPool = db.prepare('INSERT INTO run_pool_findings (run_id, case_id, out_of_pool_json, ineligible_json) VALUES (?, ?, ?, ?)');
+    for (const f of poolCheck.cases) insPool.run(run.id, f.caseId, JSON.stringify(f.outOfPool), JSON.stringify(f.ineligible));
   });
-  return run;
+  // CLI-only detail (not part of GET /runs). Out-of-pool IDs stay in top-K and score as misses; they are never dropped.
+  return { ...run, poolCheck };
+}
+
+/**
+ * Compare each case's top-K with the candidate pool the case was labeled on (cases.evidence_json).
+ * outOfPool: IDs the labelers never saw (pool mismatch: different snapshot, exporter exclusion, retriever bug).
+ * ineligible: IDs in the pool but later than asOf.
+ */
+export function checkPool(db, frozenCases, results, k) {
+  const get = db.prepare('SELECT evidence_json FROM cases WHERE id = ?');
+  const cases = [];
+  let outOfPoolIds = 0;
+  let ineligibleIds = 0;
+  for (const c of frozenCases) {
+    const row = get.get(c.caseId);
+    const evidence = new Map(row ? JSON.parse(row.evidence_json).map((e) => [e.id, e]) : []);
+    const topK = [...new Set(results.get(c.caseId).retrieved.slice(0, k))];
+    const outOfPool = topK.filter((id) => !evidence.has(id));
+    const ineligible = topK.filter((id) => evidence.has(id) && !evidence.get(id).eligible);
+    if (outOfPool.length || ineligible.length) cases.push({ caseId: c.caseId, outOfPool, ineligible });
+    outOfPoolIds += outOfPool.length;
+    ineligibleIds += ineligible.length;
+  }
+  return { outOfPoolIds, ineligibleIds, cases };
 }
 
 function runRow(db, id) {
