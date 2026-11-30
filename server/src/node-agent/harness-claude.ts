@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { providerEnvironment } from '../runner/environment.js';
 import { resolveLocalCli } from './cli.js';
 import { asObject, CodexRejected, type HarnessNotification, type HarnessRuntime } from './harness-codex.js';
-import { readClaudeThread, readClaudeTurns } from './harness-claude-library.js';
+import { claudeApiErrorNotice, readClaudeThread, readClaudeTurns } from './harness-claude-library.js';
 import { codexItems as items, codexText as text } from './harness-history.js';
 import { claudePermissionMode } from './harness-protocol.js';
 
@@ -173,8 +173,10 @@ export class ClaudeHarnessRuntime implements HarnessRuntime {
       const content = parts.filter((part) => part.type === 'text').map((part) => text(part.text)).join('');
       const id = text(message.id) || turn.messageId;
       const tools = parts.filter((part) => part.type === 'tool_use');
-      if (id && content) this.emit('item/completed', { turnId: turn.id, item: { id, type: 'agentMessage', text: content,
-        phase: tools.length ? 'commentary' : 'final_answer',
+      // Synthetic API errors carry raw upstream text; show the same one-line status as imported history.
+      const notice = content ? claudeApiErrorNotice(frame, content) : null;
+      if (id && content) this.emit('item/completed', { turnId: turn.id, item: { id, type: 'agentMessage', text: notice ?? content,
+        phase: notice || tools.length ? 'commentary' : 'final_answer',
       } });
       for (const tool of tools) {
         const id = text(tool.id), name = text(tool.name), input = asObject(tool.input);
