@@ -731,6 +731,7 @@
     "openNote": "Open note",
     "askAssistant": "Ask assistant",
     "askNode": "Explain \"{{title}}\"",
+    "clearSelection": "Clear selection",
     "shortcutHint": "Select a knowledge point to see details. Press M to open or close the figure."
   },
   "figure": {
