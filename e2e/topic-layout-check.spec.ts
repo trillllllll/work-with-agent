@@ -34,9 +34,9 @@ test('清单页只留标题、上下文、录入和任务', async ({ page, reque
   await capture.press('Enter');
   await expect(main.getByRole('button', { name: '从第一行录入', exact: true })).toBeVisible();
 
-  await main.getByRole('button', { name: '筛选', exact: true }).click();
+  await main.locator('.dovun-page-header').getByRole('button', { name: /^更多/ }).click();
   await expect(page.getByRole('textbox', { name: '搜索任务', exact: true })).toHaveCount(0);
-  await page.getByRole('combobox', { name: '筛选完成状态', exact: true }).selectOption('open');
+  await page.getByRole('menuitemradio', { name: '未完成', exact: true }).click();
   await expect(main.getByText('未完成', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await main.getByRole('button', { name: '先做这一条', exact: true }).click();
@@ -45,7 +45,8 @@ test('清单页只留标题、上下文、录入和任务', async ({ page, reque
 
   await main.getByRole('button', { name: '工作上下文', exact: true }).click();
   await expect(page.getByRole('heading', { name: '工作上下文', exact: true })).toBeVisible();
-  await expect(page.getByLabel('所属清单')).toHaveValue(topic.id);
+  await expect(page).toHaveURL(new RegExp(topic.id));
+  await expect(page.getByTestId('context-toolbar').getByRole('button', { name: '所属清单：布局清单，切换清单' })).toBeVisible();
 
   await page.goto('/#/inbox');
   // The capture row is directly below the inbox header, so the header has no second 「新建任务」.
@@ -64,8 +65,8 @@ test('清单页只留标题、上下文、录入和任务', async ({ page, reque
   await expect(main.getByRole('heading', { name: '布局清单', exact: true })).toBeVisible();
   await expect(main.getByText('把下一步放在最上面', { exact: true })).toBeVisible();
   await expect(main.getByRole('textbox', { name: '任务名称', exact: true })).toBeVisible();
-  await main.getByRole('button', { name: '筛选', exact: true }).click();
+  await main.locator('.dovun-page-header').getByRole('button', { name: /^更多/ }).click();
   await expect(page.getByRole('textbox', { name: '搜索任务', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: '筛选完成状态', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: '未完成', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
 });

@@ -1,7 +1,7 @@
+import { GroupedFilterMenu } from '@/components/ui/filter-menu.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { Disclosure, DisclosureTrigger } from '@/components/ui/disclosure.js';
 import { Surface } from '@/components/ui/surface.js';
-import { Checkbox } from '@/components/ui/checkbox.js';
 import { PanelHeader } from '@/components/ui/panel-header.js';
 import { MemoryExtractionJobs } from './MemoryExtractionJobs.js';
 import { usePageContext } from '@/lib/assistant-context.js';
@@ -121,6 +121,7 @@ export function KnowledgePage({
   ] as const;
   const embedded = Boolean(taskId);
   const narrow = useMediaQuery('(max-width: 479px)');
+  const [filterTarget, setFilterTarget] = useState<HTMLDivElement | null>(null);
   const [localTopic, setLocalTopic] = useState(initialTopicId);
   const [localSection, setLocalSection] = useState<KnowledgeTab>(initialTab ?? 'materials');
   const topicId = embedded ? localTopic : (controlledTopicId ?? '');
@@ -251,13 +252,26 @@ export function KnowledgePage({
   };
   const listName = topicId === 'all' ? t('page.allLists') : topicId ? knownTopics.find((topic) => topic.id === topicId)?.name ?? t('page.unknownList') : t('page.inbox');
   const brief = <BriefPanel key={topicId} variant={embedded ? 'embedded' : 'page'} topicId={topicId || null} draft={briefDrafts[topicId] ?? null} updateDraft={updateBriefDraft} />;
-  const materialBrowser = <MaterialBrowser topicId={topicId || null} taskId={taskId} onCreate={() => openNewDocument('richdoc-v1', { topicId: topicId || null })} onEdit={(item) => openDocument({ resourceId: item.id, title: item.title })} />;
+  const backToMain = () => locate(lastPrimary.current);
+  const moreActions = !embedded && <>
+    <DropdownMenuLabel className="ctx-menu-label">{t('page.wc.viewGroup')}</DropdownMenuLabel>
+    <DropdownMenuRadioGroup value={section === 'tree' || section === 'graph' ? section : 'standard'} onValueChange={(value) => { if (value === 'tree' || value === 'graph') locate(value); else backToMain(); }}>
+      <DropdownMenuRadioItem value="standard">{t('page.view.standard')}</DropdownMenuRadioItem>
+      <DropdownMenuRadioItem value="tree">{t('page.view.tree')}</DropdownMenuRadioItem>
+      <DropdownMenuRadioItem value="graph">{t('page.view.graph')}</DropdownMenuRadioItem>
+    </DropdownMenuRadioGroup>
+    <DropdownMenuSeparator />
+    <DropdownMenuItem onSelect={() => locate('extractions')}>{t('page.extractionHistory')}</DropdownMenuItem>
+    <DropdownMenuItem disabled={missing} onSelect={() => setOrganizing(true)}>{t('page.wc.organize')}</DropdownMenuItem>
+    <DropdownMenuItem asChild><a href={`/api/v1/knowledge/export?${scope}`}>{t('page.exportScope')}</a></DropdownMenuItem>
+  </>;
+  const materialBrowser = <MaterialBrowser filterTarget={filterTarget} menuActions={moreActions} topicId={topicId || null} taskId={taskId} onCreate={() => openNewDocument('richdoc-v1', { topicId: topicId || null })} onEdit={(item) => openDocument({ resourceId: item.id, title: item.title })} />;
   const materials = embedded ? materialBrowser : <div className="min-w-0">
     {materialBrowser}
     <p className="ctx-foot">{t('page.wc.materialsFoot', { name: listName })}<a className="ctx-foot-link" href="#/library">{t('page.wc.openLibrary')}</a></p>
   </div>;
   const memories = <MemoryBrowser embedded={embedded} narrow={!embedded && narrow} topicId={topicId} scope={scope} cursor={cursor} setCursor={setCursor} status={memoryStatus} setStatus={(value) => { setMemoryStatus(value); setCursor(0); }} input={memoryInput} setInput={setMemoryInput} submitted={memoryQuery.submitted} onCompositionStart={memoryQuery.onCompositionStart} onCompositionEnd={memoryQuery.onCompositionEnd} opened={opened} setOpened={setOpened} activeEditor={activeEditor} openEditor={openEditor} closeEditor={closeMemoryEditor} onEditorDraftChange={updateEditorDraft} onEditorSave={saveMemoryEditor} editorSaving={memorySaving} auto={auto.data} onShowProposals={() => locate('brief')} onShowMaterials={() => locate('materials')} />;
-  const search = <ContextSearch page={!embedded} topicId={topicId} scope={scope} cursor={cursor} setCursor={setCursor} input={searchInput} setInput={setSearchInput} submitted={searchQuery.submitted} history={searchHistory} setHistory={(value) => { setSearchHistory(value); setCursor(0); }} onCompositionStart={searchQuery.onCompositionStart} onCompositionEnd={searchQuery.onCompositionEnd} onOpenMemory={embedded ? undefined : openMemory} />;
+  const search = <ContextSearch page={!embedded} topicId={topicId} scope={scope} cursor={cursor} setCursor={setCursor} input={searchInput} setInput={setSearchInput} submitted={searchQuery.submitted} history={searchHistory} onCompositionStart={searchQuery.onCompositionStart} onCompositionEnd={searchQuery.onCompositionEnd} onOpenMemory={embedded ? undefined : openMemory} />;
   const pendingCount = auto.data?.pendingProposalCount ?? 0;
   const progress = embedded ? brief : <div className="ctx-desk">
     <section className="ctx-brief-col" data-testid="context-brief" aria-label={t('page.tabs.brief')}>
@@ -272,11 +286,24 @@ export function KnowledgePage({
       </div>
     </aside>
   </div>;
-  const body = missing ? <p role="alert" className="ctx-error">{t('page.missingList')}</p> : section === 'extractions' ? <MemoryExtractionJobs topicId={topicId} /> : section === 'tree' ? <KnowledgeTree topicId={topicId || null} brief={brief} /> : section === 'graph' ? <KnowledgeGraph topicId={topicId || null} /> : section === 'search' ? search : section === 'materials' ? materials : section === 'memories' ? memories : progress;
+  const body = missing ? <p role="alert" className="ctx-error">{t('page.missingList')}</p> : section === 'extractions' ? <MemoryExtractionJobs filterTarget={filterTarget} menuActions={moreActions} topicId={topicId} /> : section === 'tree' ? <KnowledgeTree topicId={topicId || null} brief={brief} /> : section === 'graph' ? <KnowledgeGraph topicId={topicId || null} /> : section === 'search' ? search : section === 'materials' ? materials : section === 'memories' ? memories : progress;
+  const filterGroups = section === 'memories' ? [{
+    title: t('page.memory.statusLabel'), value: memoryStatus, clearValue: 'active',
+    options: ['active', 'history', 'all'].map(value => ({ value, label: t(`page.memory.${value}`) })),
+    onChange: (value: string) => { setMemoryStatus(value as MemoryStatus); setCursor(0); },
+  }] : section === 'search' ? [{
+    title: t('page.tabs.search'), value: searchHistory ? 'history' : 'current', clearValue: 'current',
+    options: [{ value: 'current', label: t('page.search.currentOnly') }, { value: 'history', label: t('page.search.includeHistory') }],
+    onChange: (value: string) => { setSearchHistory(value === 'history'); setCursor(0); },
+  }] : [];
+  const clearSectionFilters = () => { for (const group of filterGroups) group.onChange(group.clearValue); };
   if (embedded) {
     return <section className="work-context work-context-embed space-y-4">
-      <div role="tablist" aria-label={t('page.embeddedTabs')} className="ctx-tabs" onKeyDown={onTabKey}>
-        {([['materials', t('page.tabs.materials')], ['memories', t('page.tabs.memories')], ['brief', t('page.tabs.brief')], ['search', t('page.tabs.search')]] as const).map(([value, label]) => <Button variant="tab" size="bare" key={value} id={`context-tab-${value}`} type="button" role="tab" className="ctx-tab" aria-selected={section === value} tabIndex={section === value ? 0 : -1} onClick={() => locate(value)}>{label}</Button>)}
+      <div className="flex items-center justify-between gap-2">
+        <div role="tablist" aria-label={t('page.embeddedTabs')} className="ctx-tabs" onKeyDown={onTabKey}>
+          {([['materials', t('page.tabs.materials')], ['memories', t('page.tabs.memories')], ['brief', t('page.tabs.brief')], ['search', t('page.tabs.search')]] as const).map(([value, label]) => <Button variant="tab" size="bare" key={value} id={`context-tab-${value}`} type="button" role="tab" className="ctx-tab" aria-selected={section === value} tabIndex={section === value ? 0 : -1} onClick={() => locate(value)}>{label}</Button>)}
+        </div>
+        {filterGroups.length > 0 && <GroupedFilterMenu groups={filterGroups} onClear={clearSectionFilters} />}
       </div>
       {section === 'memories' && <p className="ctx-muted">{t('page.embeddedMemoryNote')}</p>}
       {body}
@@ -286,25 +313,12 @@ export function KnowledgePage({
   const searching = section === 'search';
   const searchMode = narrow && (mobileSearch || searching);
   const viewTitle = section === 'tree' ? t('page.view.tree') : section === 'graph' ? t('page.view.graph') : section === 'extractions' ? t('page.extractionHistory') : t('page.title');
-  const backToMain = () => locate(lastPrimary.current);
   const searchField = <SearchField value={searchInput} onChange={changeSearch} onClear={clearSearch} showClear={Boolean(searchInput) || searching} autoFocus={searchMode && !searching} onCompositionStart={searchQuery.onCompositionStart} onCompositionEnd={searchQuery.onCompositionEnd} />;
-  const moreMenu = <DropdownMenu>
-    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" type="button" className="ctx-icon-btn" aria-label={t('page.more')} title={t('page.more')}><Ellipsis aria-hidden="true" /></Button></DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="ctx-menu">
-      <DropdownMenuLabel className="ctx-menu-label">{t('page.wc.viewGroup')}</DropdownMenuLabel>
-      <DropdownMenuRadioGroup value={section === 'tree' || section === 'graph' ? section : 'standard'} onValueChange={(value) => { if (value === 'tree' || value === 'graph') locate(value); else backToMain(); }}>
-        <DropdownMenuRadioItem value="standard">{t('page.view.standard')}</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="tree">{t('page.view.tree')}</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="graph">{t('page.view.graph')}</DropdownMenuRadioItem>
-      </DropdownMenuRadioGroup>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onSelect={() => locate('extractions')}>{t('page.extractionHistory')}</DropdownMenuItem>
-      <DropdownMenuItem disabled={missing} onSelect={() => setOrganizing(true)}>{t('page.wc.organize')}</DropdownMenuItem>
-      <DropdownMenuItem asChild><a href={`/api/v1/knowledge/export?${scope}`}>{t('page.exportScope')}</a></DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>;
-  const headerActions = subView ? moreMenu
-    : searchMode ? null
+  const sectionMenu = !missing && (section === 'materials' || section === 'extractions');
+  const moreMenu = sectionMenu ? <div ref={setFilterTarget} className="min-w-0" /> : <GroupedFilterMenu label={t('page.more')} groups={filterGroups} onClear={clearSectionFilters}>
+    {moreActions}
+  </GroupedFilterMenu>;
+  const headerActions = subView || searchMode ? moreMenu
       : narrow ? <><Button variant="ghost" size="icon" type="button" className="ctx-icon-btn" aria-label={t('page.search.label')} title={t('page.search.label')} onClick={() => setMobileSearch(true)}><Search aria-hidden="true" /></Button>{moreMenu}</>
         : <>{searchField}{moreMenu}</>;
   const nav = subView
@@ -672,11 +686,6 @@ function MemoryBrowser({ embedded, narrow, topicId, scope, cursor, setCursor, st
   return <div className="ctx-stack">
     {!trueEmpty && <div className="ctx-sheet-bar">
       <Input aria-label={t('page.memory.searchLabel')} className="ctx-field ctx-mem-search" placeholder={t('page.memory.searchPlaceholder')} value={input} onChange={(event) => setInput(event.target.value)} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd} />
-      <NativeSelect aria-label={t('page.memory.statusLabel')} className="ctx-select" value={status} onChange={(event) => setStatus(event.target.value as MemoryStatus)}>
-        <option value="active">{t('page.memory.active')}</option>
-        <option value="history">{t('page.memory.history')}</option>
-        <option value="all">{t('page.memory.all')}</option>
-      </NativeSelect>
       {(list.data?.total ?? 0) > 0 && <span className="ctx-muted">{t('page.memory.results', { count: list.data?.total ?? 0 })}</span>}
       <div className="ctx-sheet-end"><Button variant="default" type="button" className="ctx-btn ctx-btn-primary" onClick={() => openEditor()}>{t('page.memory.addManual')}</Button></div>
     </div>}
@@ -728,7 +737,7 @@ function RetireButton({ item }: { item: Resource }) {
   return <Button variant="outline" type="button" className="ctx-btn" disabled={busy} onClick={() => void run(() => submitCommands([{ kind: 'memory.retire', targetId: item.id, expectedRevision: item.revision, input: { reason: '用户将该记忆设为历史' } }]), t('page.memory.retired'))}>{t('page.memory.makeHistory')}</Button>; // i18n-ignore
 }
 
-function ContextSearch({ page, topicId, scope, cursor, setCursor, input, setInput, submitted, history, setHistory, onCompositionStart, onCompositionEnd, onOpenMemory }: {
+function ContextSearch({ page, topicId, scope, cursor, setCursor, input, setInput, submitted, history, onCompositionStart, onCompositionEnd, onOpenMemory }: {
   /** On the work-context page the input lives in the page header; the embedded dialog keeps its own. */
   page: boolean;
   topicId: string;
@@ -739,7 +748,6 @@ function ContextSearch({ page, topicId, scope, cursor, setCursor, input, setInpu
   setInput: (value: string) => void;
   submitted: string;
   history: boolean;
-  setHistory: (value: boolean) => void;
   onCompositionStart: () => void;
   onCompositionEnd: () => void;
   onOpenMemory?: (id: string) => void;
@@ -751,17 +759,14 @@ function ContextSearch({ page, topicId, scope, cursor, setCursor, input, setInpu
     enabled: Boolean(submitted),
     retry: false,
   });
-  const historyToggle = <label className={page ? 'ctx-check' : 'ctx-muted'}><Checkbox checked={history} onChange={(event) => setHistory(event.target.checked)} />{t('page.search.includeHistory')}</label>;
   return <div className="ctx-stack" aria-label={page ? t('page.tabs.search') : undefined} role={page ? 'region' : undefined}>
     {page
       ? <div className="ctx-sheet-bar">
         {submitted && hits.isSuccess && <span className="ctx-muted">{t('page.wc.searchTotal', { query: submitted, count: hits.data.total })}</span>}
-        {historyToggle}
         {!narrowHint() && <span className="ctx-sheet-end ctx-muted">{t('page.wc.searchEsc')}</span>}
       </div>
       : <div className="ctx-actions">
         <Input aria-label={t('page.search.label')} className="ctx-field max-w-md" placeholder={t('page.search.placeholder')} value={input} onChange={(event) => setInput(event.target.value)} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd} />
-        {historyToggle}
       </div>}
     {page && !submitted && !input.trim() && <p className="ctx-muted">{t('page.wc.searchPrompt')}</p>}
     {hits.error && <p role="alert" className="ctx-error">{hits.error.message}<Button variant="outline" type="button" className="ctx-btn" onClick={() => void hits.refetch()}>{t('page.search.retry')}</Button></p>}

@@ -1,3 +1,4 @@
+import { GroupedFilterMenu } from '@/components/ui/filter-menu.js';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -5,7 +6,6 @@ import { api } from '@/lib/api.js';
 import { intlLocale } from '@/i18n/index.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.js';
 import { orchestrationStatusLabels } from './labels.js';
 import { formatCost, formatDuration, formatMissing, formatTokens } from './format.js';
 
@@ -24,7 +24,7 @@ function statusLabel(status: string, t: (key: string) => string) {
   return orchestrationStatusLabels[status] ?? status;
 }
 
-export function OrchestrationRunsList() {
+export function OrchestrationRunsList({ filterTarget }: { filterTarget?: HTMLElement | null }) {
   const { t } = useTranslation('workspace');
   const { t: orchestration } = useTranslation('orchestration');
   const [status, setStatus] = useState<(typeof STATUSES)[number]>('all');
@@ -49,19 +49,12 @@ export function OrchestrationRunsList() {
     window.dispatchEvent(new CustomEvent('dovun-open-task', { detail: { taskId: item.taskId } }));
   };
   return <div className="workspace-sheet workspace-run-list space-y-3 p-4">
-    <div className="flex flex-wrap gap-2">
-      <Select value={status} onValueChange={(value) => setStatus(value as (typeof STATUSES)[number])}>
-        <SelectTrigger className="h-9 w-[11rem] rounded-xl text-sm" aria-label={t('runs.statusFilter')}><SelectValue /></SelectTrigger>
-        <SelectContent>{STATUSES.map((value) => <SelectItem key={value} value={value}>{statusLabel(value, t)}</SelectItem>)}</SelectContent>
-      </Select>
-      <Select value={projectId} onValueChange={setProjectId}>
-        <SelectTrigger className="h-9 w-[11rem] rounded-xl text-sm" aria-label={t('runs.projectFilter')}><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{t('runs.allProjects')}</SelectItem>
-          {(projects.data ?? []).map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    </div>
+    <GroupedFilterMenu target={filterTarget} groups={[
+      { title: t('runs.statusFilter'), value: status, clearValue: 'all', options: STATUSES.map(value => ({ value, label: statusLabel(value, t) })),
+        onChange: value => setStatus(value as (typeof STATUSES)[number]) },
+      { title: t('runs.projectFilter'), value: projectId, clearValue: 'all', onChange: setProjectId,
+          options: [{ value: 'all', label: t('runs.allProjects') }, ...(projects.data ?? []).map(project => ({ value: project.id, label: project.name }))] },
+    ]} onClear={() => { setStatus('all'); setProjectId('all'); }} />
     {feed.isLoading && <p className="text-sm text-muted-foreground">{t('handoff.loading')}</p>}
     {feed.isError && <p role="alert" className="text-sm text-destructive">{feed.error.message}</p>}
     {!feed.isLoading && !feed.isError && !items.length && <p className="py-8 text-sm text-muted-foreground">{t('runs.emptyOrchestrations')}</p>}

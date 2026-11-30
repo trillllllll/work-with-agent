@@ -163,8 +163,8 @@ test('A01 A03: learning page reads old notes and filters matching content withou
   await expect(results.getByText(seeded.nodeTitle, { exact: true })).toBeVisible();
   await expect(results).toContainText(`${seeded.mapTitle} / 学习记录`);
   await expect(results).toContainText('提交时保留原始答案和题目版本');
-  await page.getByRole('combobox', { name: '掌握状态筛选', exact: true }).click();
-  await page.getByRole('option', { name: '需巩固', exact: true }).click();
+  await page.locator('.learning-page > header').getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('menuitemradio', { name: '需巩固', exact: true }).click();
   await expect(results).toContainText('没有找到匹配的知识点');
   await search.fill('人工安排');
   await expect(results.getByText(seeded.reviewTitle, { exact: true })).toBeVisible();

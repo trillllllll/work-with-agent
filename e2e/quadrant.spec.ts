@@ -11,24 +11,14 @@ async function data(response: Awaited<ReturnType<APIRequestContext['get']>>) {
 test.beforeEach(resetE2eDatabase);
 test.afterAll(async () => { await e2eDatabase.$disconnect(); });
 
-// 桌面四象限保留筛选行和「显示已完成」开关；手机（<1024px）两者都在页头与今天页同一个「···」菜单里。
 const moreMenu = (page: Page) => page.locator('.dovun-page-header').getByRole('button', { name: /^更多/ });
-async function filterStatus(page: Page, isMobile: boolean, label: '已完成' | '未完成' | '全部状态') {
-  if (isMobile) {
-    await moreMenu(page).click();
-    await page.getByRole('menuitemradio', { name: label, exact: true }).click();
-    return;
-  }
-  await page.getByRole('button', { name: '筛选', exact: true }).click();
-  await page.getByLabel('筛选完成状态').selectOption({ label });
+async function filterStatus(page: Page, label: '已完成' | '未完成' | '全部状态') {
+  await moreMenu(page).click();
+  await page.getByRole('menuitemradio', { name: label, exact: true }).click();
 }
-async function showCompleted(page: Page, isMobile: boolean) {
-  if (isMobile) {
-    await moreMenu(page).click();
-    await page.getByRole('menuitemcheckbox', { name: '显示已完成', exact: true }).click();
-    return;
-  }
-  await page.getByRole('checkbox', { name: '显示已完成', exact: true }).check();
+async function showCompleted(page: Page) {
+  await moreMenu(page).click();
+  await page.getByRole('menuitemcheckbox', { name: '显示已完成', exact: true }).click();
 }
 
 // 拖到某一格：按下后页面主滚动区可能被 dnd-kit 自动滚动（指针在 main 底部 20% 内时），
@@ -70,7 +60,7 @@ async function dragToLane(page: Page, source: ReturnType<Page['locator']>, targe
   await session.detach();
 }
 
-test('四象限按已完成筛选，显示开关和计数跟随结果', async ({ page, request, isMobile }) => {
+test('四象限按已完成筛选，显示开关和计数跟随结果', async ({ page, request }) => {
   const active = await data(await request.post(`${apiUrl}/api/tasks`, { data: { title: '仍待处理', priority: 'medium' } }));
   const completed = await data(await request.post(`${apiUrl}/api/tasks`, { data: { title: '已经做完', priority: 'medium' } }));
   await data(await request.patch(`${apiUrl}/api/tasks/${completed.id}`, { data: { status: 'done' } }));
@@ -80,17 +70,17 @@ test('四象限按已完成筛选，显示开关和计数跟随结果', async ({
   const lane = page.getByRole('region', { name: '重要但不紧急，计划安排', exact: true });
   const count = lane.getByTestId('quadrant-count-medium');
   await expect(activeRow).toBeVisible();
-  await filterStatus(page, Boolean(isMobile), '已完成');
+  await filterStatus(page, '已完成');
   await expect(activeRow).toHaveCount(0);
   await expect(count).toHaveText('0');
-  await showCompleted(page, Boolean(isMobile));
+  await showCompleted(page);
   await expect(count).toHaveText('1');
   await lane.getByText('已完成 · 1', { exact: true }).click();
   await expect(completedRow).toBeVisible();
   await expect(activeRow).toHaveCount(0);
 });
 
-test('四象限复用优先级，并支持全局、清单和拖动保存', async ({ page, request, isMobile }) => {
+test('四象限复用优先级，并支持全局、清单和拖动保存', async ({ page, request }) => {
   const list = await data(await request.post(`${apiUrl}/api/topics`, { data: { name: '四象限清单' } }));
   const high = await data(await request.post(`${apiUrl}/api/tasks`, { data: { topicId: list.id, title: '立即处理', priority: 'high' } }));
   await data(await request.post(`${apiUrl}/api/tasks`, { data: { topicId: list.id, title: '计划安排', priority: 'medium' } }));
@@ -107,7 +97,7 @@ test('四象限复用优先级，并支持全局、清单和拖动保存', async
   // 徽章只数当前可见任务：已完成隐藏时不计入，打开显示后计入
   const plannedRegion = page.getByRole('region', { name: '重要但不紧急，计划安排', exact: true });
   await expect(plannedRegion.getByTestId('quadrant-count-medium')).toHaveText('1');
-  await showCompleted(page, Boolean(isMobile));
+  await showCompleted(page);
   await expect(plannedRegion.getByTestId('quadrant-count-medium')).toHaveText('2');
   await page.getByText('已完成 · 1', { exact: true }).click();
   await expect(page.getByTestId(`task-row-${completed.id}`)).toBeVisible();

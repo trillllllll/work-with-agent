@@ -249,6 +249,7 @@
     "moreBulkActions": "More bulk actions",
     "filter": "Filter",
     "filterActive": "Filter · {{n}}",
+    "moreFiltered": "More ({{n}} filters on)",
     "filterAll": "All",
     "filterLists": "Linked list",
     "filterDone": "Done",

@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button.js';
 import { ChoiceList } from '@/components/ui/choice-list.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog.js';
+import { FilterMenu, useFilterPanel } from '@/components/ui/filter-menu.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
 import { Input } from '@/components/ui/input.js';
 import { HarnessStartDialog } from './HarnessStartDialog.js';
@@ -316,7 +317,8 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
   const sessions = allSessions.filter((session) => (session.harness ?? codex.id) === selected.id);
   const current = allSessions.find((session) => session.id === id);
   const [createOpen, setCreateOpen] = useState(false);
-  const [picker, setPicker] = useState<'list' | 'new' | 'chat' | null>(null);
+  const listProjectPanel = useFilterPanel();
+  const [picker, setPicker] = useState<'new' | 'chat' | null>(null);
   const projects = useQuery({ queryKey: ['harness-projects'], queryFn: () => api<Project[]>('/api/projects') });
   const [locationId, setLocationId] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -377,6 +379,7 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
     ?? catalog.find((item) => item.nodeId === chosenLocation.nodeId && item.path === chosenLocation.path));
   const matchesProject = (locationId: string) => !project || locationId === project || Boolean(selectedProject &&
     allLocations.some((item) => item.id === locationId && item.nodeId === selectedProject.nodeId && item.path === selectedProject.path));
+  const projectSummary = selectedProject?.projectName ?? project ?? '';
   const projectComputer = selectedProject && nodes.get(selectedProject.nodeId);
   const visibleSessions = sessions.filter((session) => matchesProject(session.locationId));
   const verifiedLocations = catalog.filter((item) => {
@@ -497,7 +500,7 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
         <div className="workspace-page harness-session-page">
           {navigation}
           <header className="flex items-center justify-between gap-2">
-            <h1>{t('harness.tab')}</h1>
+            <h1 className="min-w-0 flex-1">{t('harness.tab')}</h1>
             {canCreate && <HarnessStartDialog open={createOpen} onOpenChange={changeCreateOpen} harnessName={selected.name}
               locations={locations} value={choice?.id ?? ''} onSelect={setLocationId} onStart={start}
               unavailable={projectComputer && (!projectComputer.online ? t('harness.selectedOffline', { computer: projectComputer.name })
@@ -505,13 +508,21 @@ export function HarnessSessions({ id, harness, project, navigation, open, select
               onChooseProject={() => { setCreateOpen(false); setPicker('new'); }}
               occupied={occupied} onResume={(sessionId) => { setCreateOpen(false); open(sessionId); }}
               loading={list.isLoading || projects.isLoading} starting={starting} error={locationError} />}
+            {project && <span className="min-w-0 max-w-[30vw] truncate text-xs text-muted-foreground">{projectSummary}</span>}
+            <FilterMenu label={t('tasks:taskFilter.more')} activeLabel={t('tasks:taskFilter.moreFiltered', { summary: projectSummary })}
+              count={project ? 1 : 0} clearLabel={t('tasks:taskFilter.clear')} onClear={() => { selectProject(null); setLocationId(''); }}
+              triggerRef={listProjectPanel.triggerRef} onCloseAutoFocus={listProjectPanel.onMenuCloseFocus}>
+              <DropdownMenuItem onSelect={listProjectPanel.requestOpen}><FolderOpen />{t('harness.chooseProject')}</DropdownMenuItem>
+            </FilterMenu>
           </header>
           <div className="mb-5 grid gap-3">
             <ChoiceList label={t('harness.filter')} value={selected.id} onChange={selectHarness}
               options={harnesses.map((item) => ({ id: item.id, label: item.name, icon: <Terminal className="size-4" /> }))} />
-            <HarnessProjectPicker open={picker !== null} onOpenChange={(next) => {
-              if (!next && picker === 'new') setCreateOpen(true);
-              setPicker(next ? 'list' : null);
+            <HarnessProjectPicker open={listProjectPanel.open || picker !== null} returnFocusTo={listProjectPanel.open ? listProjectPanel.triggerRef.current : undefined} onOpenChange={(next) => {
+              if (next) return;
+              if (picker === 'new') setCreateOpen(true);
+              listProjectPanel.setOpen(false);
+              setPicker(null);
             }} projects={catalog} computers={listData?.nodes ?? []} value={picker === 'chat' ? current?.locationId : selectedProject?.id}
               loading={projects.isLoading || list.isLoading} error={projects.error?.message}
               browse={(nodeId, path) => api<DirectoryPage>(base + '/directories/browse', { method: 'POST', body: json({ nodeId, path }) })}

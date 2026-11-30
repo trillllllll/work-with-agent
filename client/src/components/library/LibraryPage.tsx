@@ -7,10 +7,11 @@ import { Checkbox, Radio } from '@/components/ui/checkbox.js';
 import './library.css';
 import { askAssistant, usePageContext } from '@/lib/assistant-context.js';
 import { DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.js';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.js';
+import { FilterMenu, useFilterPanel } from '@/components/ui/filter-menu.js';
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover.js';
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlignLeft, ChevronLeft, ChevronRight, Ellipsis, FileCode2, FileText, FolderTree, Link2, MessagesSquare, Paperclip, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { AlignLeft, ChevronLeft, ChevronRight, Ellipsis, FileCode2, FileText, FolderTree, Link2, MessagesSquare, Paperclip, Plus, X } from 'lucide-react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, ApiError, type Topic } from '@/lib/api.js';
@@ -90,7 +91,7 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
   const [selectingMode, setSelectingMode] = useState(() => snapshot.selectedIds.length > 0);
   const selecting = selectingMode || snapshot.selectedIds.length > 0;
   const filterCount = activeFilterCount(snapshot);
-  const [filterOpen, setFilterOpen] = useState(false);
+  const filterPanel = useFilterPanel();
   const [bulkMoreOpen, setBulkMoreOpen] = useState(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
   // The row the user just came back from keeps a quiet "just viewed" marker.
@@ -329,6 +330,10 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
   const showSelectionBar = selecting && !documentOpen;
   const showChecks = !narrow || selecting;
   const filterLabel = filterCount ? t('libraryPage.filterActive', { n: filterCount }) : t('libraryPage.filter');
+  // Same contract as Today's "···": a dot plus a summarised name while filtered.
+  const moreLabel = filterCount ? t('libraryPage.moreFiltered', { n: filterCount }) : t('shared.more');
+  // The popover's own clear keeps the folder scope; the caption's "Clear all" stays as it was.
+  const clearPopoverFilters = () => patchLibrary({ kind: '', taskTopicId: '', tagIds: [] });
   // Creating comes before importing; every entry of the former "Add" menu is still here.
   const addItems = <>
     <ActionMenuItem onSelect={() => { setAddOpen(false); openNewDocument('markdown', { folderId: snapshot.folderId || null }); }}>{t('document.newMarkdown')}</ActionMenuItem>
@@ -373,14 +378,50 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
                 <Button variant="default" size="bare" type="button" className="library-btn library-btn-primary" onClick={newDocument}><Plus aria-hidden="true" className="size-4" />{t('document.new')}</Button>
                 <ActionMenu open={addOpen} onOpenChange={setAddOpen} trigger={<Button variant="outline" size="bare" type="button" className="library-btn">{t('libraryPage.add')}</Button>}>{addItems}</ActionMenu>
               </>}
-          <ActionMenu open={moreOpen} onOpenChange={setMoreOpen} trigger={<Button variant="ghost" size="bare" type="button" className="library-btn library-more" aria-label={t('shared.more')}><Ellipsis aria-hidden="true" className="size-4" /></Button>}>
-            <ActionMenuItem disabled={selecting || documentOpen} onSelect={() => { setMoreOpen(false); startSelecting(); }}>{t('libraryPage.selectMultiple')}</ActionMenuItem>
-            <ActionMenuItem disabled={!documentScope} onSelect={() => { setMoreOpen(false); setDraftsOpen(true); }}>{draftCount ? t('libraryPage.localDraftsCount', { n: draftCount }) : t('document.localDrafts')}</ActionMenuItem>
-            <ActionMenuItem onSelect={() => { setMoreOpen(false); setDialog('ask'); }}>{t('libraryPage.askMaterials')}</ActionMenuItem>
-            <DropdownMenuSeparator />
-            <ActionMenuItem onSelect={() => { setMoreOpen(false); window.location.hash = knowledgeHash('memories', selectedTopicId); }}>{t('libraryPage.memory')}</ActionMenuItem>
-            <ActionMenuItem onSelect={() => { setMoreOpen(false); window.location.hash = knowledgeHash('brief', selectedTopicId); }}>{t('libraryPage.currentProgress')}</ActionMenuItem>
-          </ActionMenu>
+          {/* Filters open from the page "···" menu, as on Today; the existing filter popover anchors to that button and gives focus back to it. */}
+          <Popover open={filterPanel.open} onOpenChange={filterPanel.setOpen}>
+            <PopoverAnchor asChild><span className="inline-flex">
+              <FilterMenu open={moreOpen} onOpenChange={setMoreOpen} label={t('shared.more')} activeLabel={moreLabel}
+                count={filterCount} triggerClassName="library-btn library-more" triggerRef={filterPanel.triggerRef} onCloseAutoFocus={filterPanel.onMenuCloseFocus}>
+                <ActionMenuItem disabled={selecting || documentOpen} onSelect={filterPanel.requestOpen}>{filterLabel}</ActionMenuItem>
+                <ActionMenuItem disabled={!filterCount} onSelect={() => { setMoreOpen(false); clearPopoverFilters(); }}>{t('libraryPage.clearFilters')}</ActionMenuItem>
+                <DropdownMenuSeparator />
+                <ActionMenuItem disabled={selecting || documentOpen} onSelect={() => { setMoreOpen(false); startSelecting(); }}>{t('libraryPage.selectMultiple')}</ActionMenuItem>
+                <ActionMenuItem disabled={!documentScope} onSelect={() => { setMoreOpen(false); setDraftsOpen(true); }}>{draftCount ? t('libraryPage.localDraftsCount', { n: draftCount }) : t('document.localDrafts')}</ActionMenuItem>
+                <ActionMenuItem onSelect={() => { setMoreOpen(false); setDialog('ask'); }}>{t('libraryPage.askMaterials')}</ActionMenuItem>
+                <DropdownMenuSeparator />
+                <ActionMenuItem onSelect={() => { setMoreOpen(false); window.location.hash = knowledgeHash('memories', selectedTopicId); }}>{t('libraryPage.memory')}</ActionMenuItem>
+                <ActionMenuItem onSelect={() => { setMoreOpen(false); window.location.hash = knowledgeHash('brief', selectedTopicId); }}>{t('libraryPage.currentProgress')}</ActionMenuItem>
+              </FilterMenu>
+            </span></PopoverAnchor>
+            <PopoverContent aria-label={t('libraryPage.filter')} align="end" className="library-surface library-filter-pop" onCloseAutoFocus={filterPanel.onPanelCloseFocus}>
+              <div className="library-filter-section">
+                <p className="library-meta">{t('libraryPage.columnType')}</p>
+                <div className="library-chip-row">
+                  <Button variant="chip" size="bare" type="button" className="library-filter-chip" aria-pressed={!snapshot.kind} onClick={() => patchLibrary({ kind: '' })}>{t('libraryPage.filterAll')}</Button>
+                  {materialKinds.map((value) => <Button key={value} variant="chip" size="bare" type="button" className="library-filter-chip" aria-pressed={snapshot.kind === value} onClick={() => patchLibrary({ kind: snapshot.kind === value ? '' : value })}>{kindLabel(value)}</Button>)}
+                </div>
+              </div>
+              <div className="library-filter-section">
+                <p className="library-meta">{t('libraryPage.filterLists')}</p>
+                <NativeSelect className="library-select w-full" aria-label={t('libraryPage.linkedTaskFilter')} value={snapshot.taskTopicId} onChange={(event) => patchLibrary({ taskTopicId: event.target.value })}>
+                  <option value="">{t('libraryPage.allLists')}</option>
+                  <option value="inbox">{t('shared.inbox')}</option>
+                  {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
+                </NativeSelect>
+              </div>
+              {tagItems.length > 0 && <div className="library-filter-section">
+                <p className="library-meta">{t('shared.tags')}</p>
+                <div className="library-chip-row">
+                  {tagItems.map((tag) => <Button key={tag.id} variant="chip" size="bare" type="button" className="library-filter-chip" aria-pressed={snapshot.tagIds.includes(tag.id)} onClick={() => patchLibrary({ tagIds: snapshot.tagIds.includes(tag.id) ? snapshot.tagIds.filter((item) => item !== tag.id) : [...snapshot.tagIds, tag.id] })}>#{tag.name}</Button>)}
+                </div>
+              </div>}
+              <div className="library-filter-foot">
+                <Button variant="ghost" size="bare" type="button" className="library-btn" disabled={!filterCount} onClick={clearPopoverFilters}>{t('libraryPage.clearFilters')}</Button>
+                <Button variant="default" size="bare" type="button" className="library-btn library-btn-primary" onClick={() => filterPanel.setOpen(false)}>{t('libraryPage.filterDone')}</Button>
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
       </header>
       {showSelectionBar
@@ -398,42 +439,7 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
           </div>
         : <div className="library-toolbar library-findbar" role="search">
             <Input type="search" className="library-search" aria-label={t('shared.searchMaterials')} placeholder={t('shared.searchPlaceholder')} value={snapshot.query} onChange={(event) => patchLibrary({ query: event.target.value })} onCompositionStart={() => setComposing(true)} onCompositionEnd={(event) => { setComposing(false); patchLibrary({ query: event.currentTarget.value }); }} />
-            <div className="library-findbar-tools">
-              <Popover open={filterOpen} onOpenChange={setFilterOpen}>
-                {/* Phones keep search, filter and folder on one row, so the two tools collapse to labelled icons. */}
-                <PopoverTrigger asChild>{narrow
-                  ? <Button variant="outline" size="bare" type="button" className="library-btn library-more" aria-label={filterLabel} data-active={filterCount ? 'true' : undefined}><SlidersHorizontal aria-hidden="true" className="size-4" /></Button>
-                  : <Button variant="outline" size="bare" type="button" className="library-btn"><SlidersHorizontal aria-hidden="true" className="size-4" />{filterLabel}</Button>}</PopoverTrigger>
-                <PopoverContent aria-label={t('libraryPage.filter')} align="end" className="library-surface library-filter-pop">
-                  <div className="library-filter-section">
-                    <p className="library-meta">{t('libraryPage.columnType')}</p>
-                    <div className="library-chip-row">
-                      <Button variant="chip" size="bare" type="button" className="library-filter-chip" aria-pressed={!snapshot.kind} onClick={() => patchLibrary({ kind: '' })}>{t('libraryPage.filterAll')}</Button>
-                      {materialKinds.map((value) => <Button key={value} variant="chip" size="bare" type="button" className="library-filter-chip" aria-pressed={snapshot.kind === value} onClick={() => patchLibrary({ kind: snapshot.kind === value ? '' : value })}>{kindLabel(value)}</Button>)}
-                    </div>
-                  </div>
-                  <div className="library-filter-section">
-                    <p className="library-meta">{t('libraryPage.filterLists')}</p>
-                    <NativeSelect className="library-select w-full" aria-label={t('libraryPage.linkedTaskFilter')} value={snapshot.taskTopicId} onChange={(event) => patchLibrary({ taskTopicId: event.target.value })}>
-                      <option value="">{t('libraryPage.allLists')}</option>
-                      <option value="inbox">{t('shared.inbox')}</option>
-                      {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
-                    </NativeSelect>
-                  </div>
-                  {tagItems.length > 0 && <div className="library-filter-section">
-                    <p className="library-meta">{t('shared.tags')}</p>
-                    <div className="library-chip-row">
-                      {tagItems.map((tag) => <Button key={tag.id} variant="chip" size="bare" type="button" className="library-filter-chip" aria-pressed={snapshot.tagIds.includes(tag.id)} onClick={() => patchLibrary({ tagIds: snapshot.tagIds.includes(tag.id) ? snapshot.tagIds.filter((item) => item !== tag.id) : [...snapshot.tagIds, tag.id] })}>#{tag.name}</Button>)}
-                    </div>
-                  </div>}
-                  <div className="library-filter-foot">
-                    <Button variant="ghost" size="bare" type="button" className="library-btn" disabled={!filterCount} onClick={() => patchLibrary({ kind: '', taskTopicId: '', tagIds: [] })}>{t('libraryPage.clearFilters')}</Button>
-                    <Button variant="default" size="bare" type="button" className="library-btn library-btn-primary" onClick={() => setFilterOpen(false)}>{t('libraryPage.filterDone')}</Button>
-                  </div>
-                </PopoverContent>
-              </Popover>
-              {narrow && <Button variant="outline" size="bare" type="button" className="library-btn library-more" aria-label={t('libraryPage.folderScope', { scope: scopeLabel })} onClick={() => setFoldersOpen(true)}><FolderTree aria-hidden="true" className="size-4" /></Button>}
-            </div>
+            {narrow && <Button variant="outline" size="bare" type="button" className="library-btn library-more" aria-label={t('libraryPage.folderScope', { scope: scopeLabel })} onClick={() => setFoldersOpen(true)}><FolderTree aria-hidden="true" className="size-4" /></Button>}
           </div>}
       {pageNotice && <p className="library-meta" role="alert">{pageNotice}</p>}
       </>}

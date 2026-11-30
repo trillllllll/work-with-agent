@@ -309,6 +309,8 @@
       "placeholder": "搜索标题和笔记正文",
       "status": "掌握状态筛选",
       "allStatus": "全部状态",
+      "scope": "搜索范围",
+      "currentTopic": "当前主题",
       "allTopics": "全部主题",
       "results": "学习搜索结果",
       "empty": "没有找到匹配的知识点。",

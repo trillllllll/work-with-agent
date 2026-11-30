@@ -242,6 +242,7 @@
     "moreBulkActions": "更多批量操作",
     "filter": "筛选",
     "filterActive": "筛选 · {{n}}",
+    "moreFiltered": "更多（已筛选 {{n}} 项）",
     "filterAll": "全部",
     "filterLists": "关联清单",
     "filterDone": "完成",

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, FolderOpen, Folders, Laptop, List, Pin } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button.js';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog.js';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { Surface } from '@/components/ui/surface.js';
@@ -13,6 +13,7 @@ export type HarnessProject = { id: string; nodeId: string; path: string; project
 export type ProjectComputer = { id: string; name: string; online: boolean; canBrowse?: boolean };
 type Props = {
   open: boolean;
+  returnFocusTo?: HTMLElement | null;
   onOpenChange: (open: boolean) => void;
   projects: HarnessProject[];
   computers: ProjectComputer[];
@@ -34,9 +35,8 @@ export function ChatProjectButton({ name, open }: { name: string; open: () => vo
   </Button>;
 }
 
-export function HarnessProjectPicker({ open, onOpenChange, projects, computers, value, onChange, browse, selectDirectory, loading, error, directoryHint }: Props) {
+export function HarnessProjectPicker({ open, returnFocusTo, onOpenChange, projects, computers, value, onChange, browse, selectDirectory, loading, error, directoryHint }: Props) {
   const { t } = useTranslation('workspace');
-  const selected = projects.find((project) => project.id === value);
   const [computer, setComputer] = useState<ProjectComputer | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => { if (!open) setComputer(null); }, [open]);
@@ -45,14 +45,8 @@ export function HarnessProjectPicker({ open, onOpenChange, projects, computers, 
     onOpenChange(false);
   }
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogTrigger asChild>
-      <Button type="button" variant="outline" className="min-h-11 w-full justify-start" aria-label={t('harness.chooseProject')}>
-        <FolderOpen /><span>{t('harness.chooseProject')}</span>
-        <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">{selected?.projectName ?? t('harness.allProjects')}</span><ChevronRight />
-      </Button>
-    </DialogTrigger>
     <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden"
-      onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+      onOpenAutoFocus={() => { opener.current = returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null); }}
       onCloseAutoFocus={(event) => {
         if (opener.current && opener.current !== document.body && opener.current.getClientRects().length) {
           event.preventDefault();

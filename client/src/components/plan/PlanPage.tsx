@@ -1,3 +1,4 @@
+import { GroupedFilterMenu } from '@/components/ui/filter-menu.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
@@ -427,7 +428,10 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
           </div></div>}
         </div>
         <aside id="plan-task-tray" aria-label={t('plan.trayLabel')} hidden={!trayOpen} className="plan-task-tray min-w-0 rounded-xl border border-[var(--glass-divider)] p-4">
-          <PanelHeader as="div" className="mb-3 gap-2 text-sm font-medium" nav={{ close: { onClick: () => setTrayOpen(false), label: t('plan.hideTray') } }}><span className="truncate">{t('plan.trayTitle', { total: tray.length })}</span></PanelHeader>
+          <PanelHeader as="div" className="mb-3 gap-2 text-sm font-medium" actions={<GroupedFilterMenu groups={[{
+            title: t('plan.filterLabel'), value: trayFilter, clearValue: 'all', onChange: setTrayFilter,
+            options: [{ value: 'unplanned', label: t('schedule.unscheduled') }, { value: 'planned', label: t('plan.scheduled') }, { value: 'all', label: t('plan.all') }],
+          }]} onClear={() => setTrayFilter('all')} />} nav={{ close: { onClick: () => setTrayOpen(false), label: t('plan.hideTray') } }}><span className="truncate">{t('plan.trayTitle', { total: tray.length })}</span></PanelHeader>
           {mode === 'day' && (() => {
             const dayTasks = tasks.filter((task) => occursOn(task, anchor));
             const openCount = dayTasks.filter((task) => task.status !== 'done').length;
@@ -443,7 +447,6 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
             </div>;
           })()}
           <Input type="search" aria-label={t('plan.searchLabel')} placeholder={t('plan.searchPlaceholder')} value={search} onChange={(event) => setSearch(event.target.value)} />
-          <NativeSelect aria-label={t('plan.filterLabel')} value={trayFilter} onChange={(event) => setTrayFilter(event.target.value)} className="glass-control my-2 h-9 w-full rounded px-2 text-sm"><option value="unplanned">{t('schedule.unscheduled')}</option><option value="planned">{t('plan.scheduled')}</option><option value="all">{t('plan.all')}</option></NativeSelect>
           <DropTarget id="unschedule" className="mb-2 rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">{t('plan.dropUnschedule')}</DropTarget>
           <div className="max-h-64 space-y-1 overflow-y-auto xl:max-h-[60vh]">{!tray.length && <p className="py-6 text-center text-sm text-muted-foreground">{t('plan.noMatches')}</p>}{tray.map((task) => <DragTask key={task.id} task={task} instance="tray" busy={disabled}><Button variant="row" size="bare" type="button" data-testid="tray-item" className="block w-full cursor-grab rounded-lg px-2 py-2 text-left" onClick={() => { if (!skipClick.current) onOpen(task.id); }}><span className="block truncate text-sm">{task.title}</span><span className={cn('block truncate text-[10px] text-muted-foreground', isOverdue(task, today) && 'text-destructive')}>{isOverdue(task, today) ? t('plan.overdue', { label: scheduleLabel(task) }) : scheduleLabel(task)}</span></Button></DragTask>)}</div>
         </aside>

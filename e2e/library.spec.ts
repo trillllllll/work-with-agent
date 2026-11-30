@@ -159,13 +159,14 @@ test('关闭预览后焦点回到资料行，离开任务后保留搜索和选�
   await expect(row).toContainText('刚看过');
   const search = page.getByLabel('搜索资料', { exact: true });
   await search.fill('可返回的资料');
-  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  await page.locator('.library-titlebar').getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('menuitem', { name: '筛选', exact: true }).click();
   const filters = page.getByRole('dialog', { name: '筛选', exact: true });
   await filters.getByRole('button', { name: '文本', exact: true }).click();
   await expect(filters.getByRole('button', { name: '文本', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await filters.getByRole('button', { name: '完成', exact: true }).click();
   await expect(filters).toBeHidden();
-  await expect(page.getByRole('button', { name: '筛选 · 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '更多（已筛选 1 项）', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '移除筛选 文本', exact: true })).toBeVisible();
   // On desktop the leading checkbox starts multi-select by itself; it only checks and never opens.
   const check = row.getByRole('checkbox', { name: '选择 可返回的资料', exact: true });
@@ -189,7 +190,7 @@ test('关闭预览后焦点回到资料行，离开任务后保留搜索和选�
   // Leaving multi-select brings back the find row with the kept query and filter.
   await bulk.getByRole('button', { name: '取消选择', exact: true }).click();
   await expect(search).toHaveValue('可返回的资料');
-  await expect(page.getByRole('button', { name: '筛选 · 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '更多（已筛选 1 项）', exact: true })).toBeVisible();
 });
 
 test('亮色和暗色在三种宽度下都没有横向溢出', async ({ page, request }) => {
@@ -332,22 +333,22 @@ test('搜索后批量移动，整理版本冲突时对话框保持打开', async
   await expect(page.getByLabel('搜索资料', { exact: true })).toHaveCount(0);
 });
 
-test('窄资料库的搜索、筛选和文件夹在同一行，搜索占满其余宽度', async ({ page }) => {
+test('窄资料库筛选在页头，搜索与文件夹共享下一行', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openLibrary(page);
   const surface = await page.getByTestId('library-surface').boundingBox();
   const search = await page.getByLabel('搜索资料', { exact: true }).boundingBox();
-  const filter = await page.getByRole('button', { name: '筛选', exact: true }).boundingBox();
+  const filter = await page.locator('.library-titlebar').getByRole('button', { name: /^更多/ }).boundingBox();
   const folder = await page.getByRole('button', { name: '文件夹：全部资料', exact: true }).boundingBox();
   expect(surface && search && filter && folder).toBeTruthy();
-  // One row: the two 44px icon buttons sit beside the search box.
-  for (const box of [filter!, folder!]) {
-    expect(Math.abs(box.y + box.height / 2 - (search!.y + search!.height / 2))).toBeLessThanOrEqual(2);
-    expect(box.width).toBeGreaterThanOrEqual(44);
-    expect(box.height).toBeGreaterThanOrEqual(44);
-  }
-  // Frame padding 16 + 16, two 44px buttons and two 8px gaps leave the rest to search.
-  expect(search!.width).toBeGreaterThanOrEqual(surface!.width - 32 - 88 - 16 - 2);
+  expect(filter!.y + filter!.height).toBeLessThanOrEqual(search!.y);
+  expect(filter!.width).toBeGreaterThanOrEqual(44);
+  expect(filter!.height).toBeGreaterThanOrEqual(44);
+  expect(Math.abs(folder!.y + folder!.height / 2 - (search!.y + search!.height / 2))).toBeLessThanOrEqual(2);
+  expect(folder!.width).toBeGreaterThanOrEqual(44);
+  expect(folder!.height).toBeGreaterThanOrEqual(44);
+  // Frame padding 16 + 16, one 44px button and one 8px gap leave the rest to search.
+  expect(search!.width).toBeGreaterThanOrEqual(surface!.width - 32 - 44 - 8 - 2);
   expect(search!.height).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });

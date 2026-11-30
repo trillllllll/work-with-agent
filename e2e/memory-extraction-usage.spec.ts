@@ -22,8 +22,10 @@ test('记忆提取记录：真实接口、统计筛选、分页和移动端', as
   expect(await e2eDatabase.memory.count()).toBe(0);
   for (let i = 0; i < 22; i++) await e2eDatabase.autoMemoryJob.create({ data: { scopeKey: 'topic:' + topicId, inputHash: 'history-' + i, status: 'failed', snapshot: '{}', errorCode: 'INVALID_MODEL_OUTPUT', errorMessage: 'summary: invalid_type', createdAt: new Date(Date.now() - 1000 * (i + 1)).toISOString() } });
   await page.goto('/#/knowledge/memories?topicId=' + topicId);
-  await page.getByRole('button', { name: '提取记录', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '提取记录', exact: true })).toBeVisible();
+  const toolbar = page.getByTestId('context-toolbar');
+  await toolbar.getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('menuitem', { name: '提取记录', exact: true }).click();
+  await expect(toolbar.getByRole('heading', { name: '提取记录', exact: true })).toBeVisible();
   const summary = page.getByLabel('筛选范围用量汇总');
   await expect(summary).toContainText('23');
   await expect(summary).toContainText('150');
@@ -31,18 +33,22 @@ test('记忆提取记录：真实接口、统计筛选、分页和移动端', as
   await page.getByRole('button', { name: '下一页', exact: true }).click();
   await expect(page.getByText('共 23 条 · 第 2 页')).toBeVisible();
   await expect(summary).toContainText('150');
-  await page.getByLabel('筛选模型').selectOption('mock-model');
+  await toolbar.getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('group', { name: '筛选模型' }).getByRole('menuitemradio', { name: 'mock-model', exact: true }).click();
   await expect(page.getByText('共 1 条 · 第 1 页')).toBeVisible();
   await expect(page.getByText('mock-model-actual', { exact: false }).filter({ visible: true }).first()).toBeVisible();
-  await page.getByLabel('筛选提供商').selectOption('127.0.0.1');
+  await toolbar.getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('group', { name: '筛选提供商' }).getByRole('menuitemradio', { name: '127.0.0.1', exact: true }).click();
   await expect(page.getByText('共 1 条 · 第 1 页')).toBeVisible();
-  await page.getByLabel('所属清单', { exact: true }).selectOption('all');
+  await toolbar.getByRole('button', { name: '所属清单：用量验收，切换清单' }).click();
+  await page.getByRole('menuitemradio', { name: '全部清单', exact: true }).click();
   await expect(page).toHaveURL(/topicId=all/);
   await expect(page.getByText('共 1 条 · 第 1 页')).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', { name: '提取记录', exact: true })).toBeVisible();
-  await expect(page.getByLabel('所属清单', { exact: true })).toHaveValue('all');
-  await page.getByLabel('筛选模型').selectOption('mock-model');
+  await expect(toolbar.getByRole('heading', { name: '提取记录', exact: true })).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: '所属清单：全部清单，切换清单' })).toBeVisible();
+  await toolbar.getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('group', { name: '筛选模型' }).getByRole('menuitemradio', { name: 'mock-model', exact: true }).click();
   await expect(page.getByText('共 1 条 · 第 1 页')).toBeVisible();
   if (testInfo.project.name === 'chromium') {
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -58,10 +64,10 @@ test('记忆提取记录：真实接口、统计筛选、分页和移动端', as
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.locator('.memory-jobs-cards').scrollIntoViewIfNeeded();
   await page.screenshot({ path: '/tmp/wwa-memory-390-' + testInfo.project.name + '.png', fullPage: true });
-  await page.getByRole('button', { name: '返回长期记忆', exact: true }).click();
+  await page.getByRole('button', { name: '返回工作上下文', exact: true }).click();
   await expect(page).toHaveURL(/knowledge\/memories\?topicId=inbox/);
   await page.goBack();
-  await expect(page.getByRole('heading', { name: '提取记录', exact: true })).toBeVisible();
+  await expect(toolbar.getByRole('heading', { name: '提取记录', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

@@ -1,15 +1,14 @@
-import { NativeSelect } from '@/components/ui/native-select.js';
-import { Surface } from '@/components/ui/surface.js';
-import type { ReactNode } from 'react';
+import { useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Ellipsis, ListFilter, Search } from 'lucide-react';
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
+import { Search } from 'lucide-react';
+import { PanelHeader } from '@/components/ui/panel-header.js';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog.js';
+import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.js';
+import { FilterMenu, FilterMenuRadio, FilterMenuToggle, useFilterPanel } from '@/components/ui/filter-menu.js';
 import type { Tag, Topic, View } from '@/lib/api.js';
 import { t as translate } from '../../i18n/index.js';
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.js';
-import { cn } from '@/lib/utils.js';
 
 export type TaskFilters = { q: string; status: string; topic: string; dueFrom: string; dueTo: string; tag: string };
 
@@ -17,15 +16,10 @@ type Props = {
   page: View;
   scoped: boolean;
   filters: TaskFilters;
-  sortMode: string;
   topics: Topic[];
   tags: Tag[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
   onChange: (patch: Partial<TaskFilters>) => void;
-  onSort: (value: string) => void;
   onClear: () => void;
-  presentation?: 'bar' | 'popover';
 };
 
 export function describeTaskFilters(page: View, scoped: boolean, filters: TaskFilters, topics: Topic[], tags: Tag[]) {
@@ -45,31 +39,9 @@ export function describeTaskFilters(page: View, scoped: boolean, filters: TaskFi
   return { parts, summary: parts.join(' · ') };
 }
 
-const selectClass = 'glass-control mt-1 h-9 w-full rounded-lg px-2 text-xs';
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="block min-w-0 text-xs text-muted-foreground">{label}{children}</label>;
-}
-
-function FilterFields({ page, scoped, filters, sortMode, topics, tags, onChange, onSort, stacked = false }: Pick<Props, 'page' | 'scoped' | 'filters' | 'sortMode' | 'topics' | 'tags' | 'onChange' | 'onSort'> & { stacked?: boolean }) {
-  const { t } = useTranslation('tasks');
-  const showStatus = page !== 'today';
-  const showDates = page !== 'today';
-  const showTag = page !== 'tags';
-  return <div className={cn('grid grid-cols-1 gap-3', !stacked && 'sm:grid-cols-3')}>
-    {showStatus && <Field label={t('taskFilter.status')}><NativeSelect className={selectClass} aria-label={t('taskFilter.statusAria')} value={filters.status} onChange={(event) => onChange({ status: event.target.value })}><option value="all">{t('taskFilter.anyStatus')}</option><option value="open">{t('taskFilter.incomplete')}</option><option value="done">{t('taskFilter.completed')}</option></NativeSelect></Field>}
-    {scoped && <Field label={t('taskFilter.sort')}><NativeSelect className={selectClass} aria-label={t('taskFilter.sortAria')} value={sortMode} onChange={(event) => onSort(event.target.value)}><option value="manual">{t('taskFilter.manual')}</option><option value="date">{t('taskFilter.byDate')}</option><option value="priority">{t('taskFilter.byPriority')}</option></NativeSelect></Field>}
-    {!scoped && <Field label={t('taskFilter.list')}><NativeSelect className={selectClass} aria-label={t('taskFilter.listAria')} value={filters.topic} onChange={(event) => onChange({ topic: event.target.value })}><option value="all">{t('taskFilter.allLists')}</option><option value="inbox">{t('shared.inbox')}</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}</NativeSelect></Field>}
-    {showTag && <Field label={t('taskFilter.tag')}><NativeSelect className={selectClass} aria-label={t('taskFilter.tagAria')} value={filters.tag} onChange={(event) => onChange({ tag: event.target.value })}><option value="">{t('taskFilter.allTags')}</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</NativeSelect></Field>}
-    {showDates && <div className={cn('min-w-0', !stacked && 'sm:col-span-3')}>
-      <p className="text-xs text-muted-foreground">{t('taskFilter.date')}</p>
-      <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-        <Input className="h-9 w-full min-w-0 text-xs" type="date" aria-label={t('taskFilter.dateFrom')} value={filters.dueFrom} onChange={(event) => onChange({ dueFrom: event.target.value })} />
-        <span className="text-xs text-muted-foreground">{t('taskFilter.to')}</span>
-        <Input className="h-9 w-full min-w-0 text-xs" type="date" aria-label={t('taskFilter.dateTo')} value={filters.dueTo} onChange={(event) => onChange({ dueTo: event.target.value })} />
-      </div>
-    </div>}
-  </div>;
+/** Filters the "···" menu owns. The search keyword lives in its own field outside the menu, so it never lights the dot. */
+export function describeMenuFilters(page: View, scoped: boolean, filters: TaskFilters, topics: Topic[], tags: Tag[]) {
+  return describeTaskFilters(page, scoped, { ...filters, q: '' }, topics, tags);
 }
 
 function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -81,104 +53,59 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
 }
 
 type MenuProps = Pick<Props, 'page' | 'scoped' | 'filters' | 'topics' | 'tags' | 'onChange' | 'onClear'> & {
-  /** Optional view toggle shown first (Quadrant). It is a display choice, so it neither marks the menu filtered nor resets on clear. */
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+  /** Optional view toggle shown first (Quadrant layouts). It is a display choice, so it neither marks the menu filtered nor resets on clear. */
   showCompleted?: { checked: boolean; onChange: (checked: boolean) => void };
+  /** Optional sort group (Inbox, list pages). Sorting is not a filter: no dot, and Clear keeps it. */
+  sort?: { value: string; onChange: (value: string) => void };
 };
 
-/** Typing in a field inside the menu must not trigger the menu's typeahead or arrow-key focus; Escape still closes it. */
-const keepKeys = (event: { key: string; stopPropagation(): void }) => { if (event.key !== 'Escape') event.stopPropagation(); };
-
-/** Page "···" menu that holds the page's low-frequency filters (Today: list and tag; Quadrant: also status and dates). */
-export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, onClear, showCompleted }: MenuProps) {
+/** Page "···" menu that holds the page's low-frequency filters (Today: list and tag; other task pages add status, dates, sort). */
+export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, onClear, showCompleted, sort, triggerRef }: MenuProps) {
   const { t } = useTranslation('tasks');
-  const { parts, summary } = describeTaskFilters(page, scoped, filters, topics, tags);
+  const { parts, summary } = describeMenuFilters(page, scoped, filters, topics, tags);
   // Same page rules as describeTaskFilters, so every filter the menu can set is also counted and cleared.
   const showStatus = page !== 'today';
   const showDates = page !== 'today';
-  const active = parts.length > 0;
-  const label = active ? t('taskFilter.moreFiltered', { summary }) : t('taskFilter.more');
-  return <DropdownMenu modal={false}>
-    <DropdownMenuTrigger asChild>
-      <Button type="button" variant="ghost" size="icon" aria-label={label} title={label} data-filtered={active || undefined} className="task-filter-more">
-        <Ellipsis />
-      </Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-56 overflow-y-auto">
-      {showCompleted && <>
-        <DropdownMenuCheckboxItem checked={showCompleted.checked} onCheckedChange={(checked) => showCompleted.onChange(checked === true)}>{translate('plan:shared.showCompleted')}</DropdownMenuCheckboxItem>
-        <DropdownMenuSeparator />
-      </>}
-      {showStatus && <>
-        <DropdownMenuLabel>{t('taskFilter.status')}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={filters.status} onValueChange={(status) => onChange({ status })}>
-          <DropdownMenuRadioItem value="all">{t('taskFilter.anyStatus')}</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="open">{t('taskFilter.incomplete')}</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="done">{t('taskFilter.completed')}</DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-      </>}
-      {!scoped && <>
-        <DropdownMenuLabel>{t('taskFilter.list')}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={filters.topic} onValueChange={(topic) => onChange({ topic })}>
-          <DropdownMenuRadioItem value="all">{t('taskFilter.allLists')}</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="inbox">{t('shared.inbox')}</DropdownMenuRadioItem>
-          {topics.map((topic) => <DropdownMenuRadioItem key={topic.id} value={topic.id}>{topic.name}</DropdownMenuRadioItem>)}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-      </>}
-      {page !== 'tags' && <>
-        <DropdownMenuLabel>{t('taskFilter.tag')}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={filters.tag} onValueChange={(tag) => onChange({ tag })}>
-          <DropdownMenuRadioItem value="">{t('taskFilter.allTags')}</DropdownMenuRadioItem>
-          {tags.map((tag) => <DropdownMenuRadioItem key={tag.id} value={tag.id}>{tag.name}</DropdownMenuRadioItem>)}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-      </>}
+  const dates = useFilterPanel(triggerRef);
+  const startDateRef = useRef<HTMLInputElement>(null);
+  return <>
+    <FilterMenu triggerRef={dates.triggerRef} onCloseAutoFocus={dates.onMenuCloseFocus} label={t('taskFilter.more')} activeLabel={t('taskFilter.moreFiltered', { summary })} count={parts.length} onClear={onClear} clearLabel={t('taskFilter.clear')}>
+      {showCompleted && <FilterMenuToggle checked={showCompleted.checked} onChange={showCompleted.onChange}>{translate('plan:shared.showCompleted')}</FilterMenuToggle>}
+      {sort && <FilterMenuRadio title={t('taskFilter.sort')} value={sort.value} onChange={sort.onChange} options={[{ value: 'manual', label: t('taskFilter.manual') }, { value: 'date', label: t('taskFilter.byDate') }, { value: 'priority', label: t('taskFilter.byPriority') }]} />}
+      {showStatus && <FilterMenuRadio title={t('taskFilter.status')} value={filters.status} onChange={(status) => onChange({ status })} options={[{ value: 'all', label: t('taskFilter.anyStatus') }, { value: 'open', label: t('taskFilter.incomplete') }, { value: 'done', label: t('taskFilter.completed') }]} />}
+      {!scoped && <FilterMenuRadio title={t('taskFilter.list')} value={filters.topic} onChange={(topic) => onChange({ topic })} options={[{ value: 'all', label: t('taskFilter.allLists') }, { value: 'inbox', label: t('shared.inbox') }, ...topics.map((topic) => ({ value: topic.id, label: topic.name }))]} />}
+      {page !== 'tags' && <FilterMenuRadio title={t('taskFilter.tag')} value={filters.tag} onChange={(tag) => onChange({ tag })} options={[{ value: '', label: t('taskFilter.allTags') }, ...tags.map((tag) => ({ value: tag.id, label: tag.name }))]} />}
       {showDates && <>
-        <DropdownMenuLabel>{t('taskFilter.date')}</DropdownMenuLabel>
-        <div className="grid gap-1.5 px-2 pb-2" role="group" aria-label={t('taskFilter.date')} onKeyDown={keepKeys}>
-          <Input className="h-9 w-full min-w-0 text-xs" type="date" aria-label={t('taskFilter.dateFrom')} value={filters.dueFrom} onChange={(event) => onChange({ dueFrom: event.target.value })} />
-          <Input className="h-9 w-full min-w-0 text-xs" type="date" aria-label={t('taskFilter.dateTo')} value={filters.dueTo} onChange={(event) => onChange({ dueTo: event.target.value })} />
-        </div>
+        <DropdownMenuItem onSelect={dates.requestOpen}>{t('taskFilter.date')}</DropdownMenuItem>
         <DropdownMenuSeparator />
       </>}
-      <DropdownMenuItem disabled={!active} onSelect={onClear}>{t('taskFilter.clear')}</DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>;
+    </FilterMenu>
+    <Dialog open={dates.open} onOpenChange={dates.setOpen}>
+      <DialogContent showCloseButton={false} onOpenAutoFocus={event => { event.preventDefault(); startDateRef.current?.focus(); }} onCloseAutoFocus={dates.onPanelCloseFocus} aria-describedby={undefined} className="max-w-sm">
+        <PanelHeader nav={{ close: { label: t('library:shared.close'), onClick: () => dates.setOpen(false) } }}>
+          <DialogTitle>{t('taskFilter.date')}</DialogTitle>
+        </PanelHeader>
+        <div className="grid gap-2">
+          <label className="grid gap-1 text-sm">{t('taskFilter.dateFrom')}<Input ref={startDateRef} className="min-h-11 w-full min-w-0 text-sm" type="date" aria-label={t('taskFilter.dateFrom')} value={filters.dueFrom} onChange={(event) => onChange({ dueFrom: event.target.value })} /></label>
+          <label className="grid gap-1 text-sm">{t('taskFilter.dateTo')}<Input className="min-h-11 w-full min-w-0 text-sm" type="date" aria-label={t('taskFilter.dateTo')} value={filters.dueTo} onChange={(event) => onChange({ dueTo: event.target.value })} /></label>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </>;
 }
 
-export function TaskFilterBar({ page, scoped, filters, sortMode, topics, tags, open, onOpenChange, onChange, onSort, onClear, presentation = 'bar' }: Props) {
+/** Search keyword stays outside the menu: it is the page's main input. */
+export function TaskSearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return <div className="my-3 flex"><SearchField value={value} onChange={onChange} /></div>;
+}
+
+/** Visible line under the title: what is filtered, with a one-tap clear. Shown on every task page except Today. */
+export function TaskFilterSummary({ summary, onClear }: { summary: string; onClear: () => void }) {
   const { t } = useTranslation('tasks');
-  const { parts, summary } = describeTaskFilters(page, scoped, filters, topics, tags);
-  const search = page === 'search' ? <SearchField value={filters.q} onChange={(q) => onChange({ q })} /> : null;
-  if (presentation === 'popover') {
-    return <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size={page === 'inbox' ? 'sm' : 'icon'} aria-label={t('taskFilter.filter')} aria-expanded={open} className="relative">
-          <ListFilter />
-          {page === 'inbox' ? <span>{parts.length ? t('taskFilter.filterWithCount', { count: parts.length }) : t('taskFilter.filter')}</span> : parts.length > 0 && <span aria-hidden className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground">{parts.length}</span>}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(20rem,calc(100vw-2rem))] space-y-3 p-3">
-        {search}
-        <FilterFields page={page} scoped={scoped} filters={filters} sortMode={sortMode} topics={topics} tags={tags} onChange={onChange} onSort={onSort} stacked />
-        {parts.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={onClear}>{t('taskFilter.clear')}</Button>}
-      </PopoverContent>
-    </Popover>;
-  }
-  return (
-    <div className="my-3" aria-label={t('taskFilter.barAria')}>
-      <div className="flex flex-wrap items-center gap-2">
-        {search}
-        <Button type="button" variant="ghost" size="sm" className="shrink-0 -ml-1 text-muted-foreground" aria-expanded={open} aria-controls="task-filter-panel" onClick={() => onOpenChange(!open)}>
-          <ListFilter className="size-4" aria-hidden />
-          {parts.length ? t('taskFilter.filterWithCount', { count: parts.length }) : t('taskFilter.filter')}
-          <ChevronDown aria-hidden className={cn('size-4 transition-transform', open && 'rotate-180')} />
-        </Button>
-        {parts.length > 0 && <Button type="button" size="sm" variant="ghost" className="shrink-0" onClick={onClear}>{t('taskFilter.clear')}</Button>}
-        {!open && summary && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{summary}</span>}
-      </div>
-      {open && <Surface as="div" tone="subtle" id="task-filter-panel" className="mt-2 rounded-xl border border-[var(--glass-border-soft)] bg-[var(--)] p-3"><FilterFields page={page} scoped={scoped} filters={filters} sortMode={sortMode} topics={topics} tags={tags} onChange={onChange} onSort={onSort} /></Surface>}
-    </div>
-  );
+  if (!summary) return null;
+  return <p className="task-filter-summary flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+    <span className="min-w-0 truncate" data-testid="task-filter-summary">{summary}</span>
+    <Button type="button" variant="link" size="bare" className="shrink-0 text-xs underline underline-offset-2" onClick={onClear}>{t('taskFilter.clear')}</Button>
+  </p>;
 }

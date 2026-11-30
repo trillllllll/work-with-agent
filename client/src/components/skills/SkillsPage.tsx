@@ -1,5 +1,5 @@
+import { GroupedFilterMenu } from '@/components/ui/filter-menu.js';
 import { Surface } from '@/components/ui/surface.js';
-import { NativeSelect } from '@/components/ui/native-select.js';
 import { Switch } from '@/components/ui/switch.js';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -130,7 +130,6 @@ export function SkillsPage() {
   const [selectedId, setSelectedId] = useState('');
   const [conflict, setConflict] = useState<ImportConflict | null>(null);
   const [toggling, setToggling] = useState('');
-  const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   usePageContext('skills', { pageState: { status, kind: origin, query: q, selectedId } });
   const list = useQuery({ queryKey: ['skills', q, status, origin], queryFn: () => api<SkillListItem[]>(listPath(q, status, origin)) });
@@ -181,22 +180,20 @@ export function SkillsPage() {
           <p className="mt-2 text-sm text-muted-foreground">{t('page.subtitle')}</p>
         </div>
         <Button onClick={() => openSkillEditor({})}><Plus />{t('action.create')}</Button>
-        <ActionMenu open={pageMenuOpen} onOpenChange={setPageMenuOpen} trigger={<Button variant="ghost" size="icon" aria-label={t('action.more')}><Ellipsis /></Button>}>
-          <ActionMenuItem onSelect={() => { setPageMenuOpen(false); fileRef.current?.click(); }}><FileUp />{t('import.button')}</ActionMenuItem>
-        </ActionMenu>
+        <GroupedFilterMenu label={t('action.more')} groups={[
+          { title: t('page.statusLabel'), value: status, clearValue: 'all',
+            options: [{ value: 'all', label: t('page.statusAll') }, { value: 'enabled', label: t('state.enabledStatus') }, { value: 'disabled', label: t('state.disabledStatus') }, { value: 'deleted', label: t('state.deleted') }],
+            onChange: value => { setStatus(value as StatusFilter); setSelectedId(''); } },
+          { title: t('page.originLabel'), value: origin, clearValue: '', onChange: setOrigin,
+            options: [{ value: '', label: t('page.originAll') }, ...['manual', 'import', 'assistant'].map(value => ({ value, label: t(`origin.${value}`) }))] },
+        ]} onClear={() => { setStatus('all'); setOrigin(''); setSelectedId(''); }}>
+          <ActionMenuItem onSelect={() => fileRef.current?.click()}><FileUp />{t('import.button')}</ActionMenuItem>
+        </GroupedFilterMenu>
         <Input variant="inline" ref={fileRef} type="file" accept=".md,text/markdown,text/plain" className="hidden" data-testid="skill-import-input" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file); }} />
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-5 @3xl:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
         <div className={cn('flex min-h-0 min-w-0 flex-col gap-3', selectedId && 'hidden @3xl:flex')}>
           <Input aria-label={t('page.searchLabel')} placeholder={t('page.searchPlaceholder')} value={q} onChange={(event) => setQ(event.target.value)} />
-          <div className="flex gap-2">
-            <NativeSelect aria-label={t('page.statusLabel')} className="glass-control h-9 min-w-0 flex-1 rounded-lg px-3 text-sm" value={status} onChange={(event) => { setStatus(event.target.value as StatusFilter); setSelectedId(''); }}>
-              <option value="all">{t('page.statusAll')}</option><option value="enabled">{t('state.enabledStatus')}</option><option value="disabled">{t('state.disabledStatus')}</option><option value="deleted">{t('state.deleted')}</option>
-            </NativeSelect>
-            <NativeSelect aria-label={t('page.originLabel')} className="glass-control h-9 min-w-0 flex-1 rounded-lg px-3 text-sm" value={origin} onChange={(event) => setOrigin(event.target.value)}>
-              <option value="">{t('page.originAll')}</option><option value="manual">{t('origin.manual')}</option><option value="import">{t('origin.import')}</option><option value="assistant">{t('origin.assistant')}</option>
-            </NativeSelect>
-          </div>
           {list.error ? <p role="alert" className="text-sm text-destructive">{list.error.message}<Button variant="outline" size="sm" className="ml-3" onClick={() => void list.refetch()}>{t('action.retry')}</Button></p> : list.isLoading ? <p className="text-sm text-muted-foreground">{t('action.loading')}</p> : !skills.length ? <p className="py-8 text-sm text-muted-foreground">{empty}</p> : (
             <Surface as="ul" tone="sheet" aria-label={t('page.listLabel')} className="glass-scrollbar  min-h-0 divide-y divide-[var(--glass-divider)] overflow-y-auto rounded-xl">
               {skills.map((skill) => (

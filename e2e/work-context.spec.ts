@@ -265,7 +265,9 @@ test('搜索无命中、历史筛选和请求失败使用不同文案', async ({
   await page.getByRole('button', { name: '设为历史', exact: true }).click();
   await expect(page.getByText('当前没有活跃记忆。', { exact: true })).toBeVisible();
   await expect(page.getByTestId('context-memory-empty')).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: '记忆状态', exact: true })).toHaveValue('active');
+  await page.getByTestId('context-toolbar').getByRole('button', { name: /^更多/ }).click();
+  await expect(page.getByRole('menuitemradio', { name: '活跃', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
   await shot(page, testInfo.project.name, '1440-dark-memory-filtered');
   await page.getByRole('button', { name: '查看历史', exact: true }).click();
   await expect(page.getByRole('button', { name: /已经确认的事实/ })).toBeVisible();

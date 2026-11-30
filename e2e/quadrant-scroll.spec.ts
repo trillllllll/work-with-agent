@@ -67,7 +67,8 @@ test('桌面：长列表在格内滚到最后一项，标题与其他格不动�
   expect(await mainScroll(page)).toBe(0);
 
   // 展开已完成只是格内内容变多，不撑高外框。
-  await page.getByRole('checkbox', { name: '显示已完成', exact: true }).check();
+  await page.locator('.dovun-page-header').getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: '显示已完成', exact: true }).click();
   const urgent = page.getByRole('region', { name: URGENT, exact: true });
   await urgent.getByText('已完成 · 2', { exact: true }).click();
   await expect(page.getByTestId(`task-row-${doneOne.id}`)).toBeVisible();
@@ -223,7 +224,7 @@ for (const size of phones) {
 }
 
 test('手机：「···」菜单收齐显示已完成、状态、清单和日期筛选，清除后恢复', async ({ page, request, isMobile }) => {
-  test.skip(!isMobile, '手机菜单单独验收；桌面保留原筛选行');
+  test.skip(!isMobile, '覆盖 390px 触屏视口');
   const list = await data(await request.post(`${apiUrl}/api/topics`, { data: { name: '菜单筛选清单' } }));
   const inList = await data(await request.post(`${apiUrl}/api/tasks`, { data: { topicId: list.id, title: '清单里的任务', priority: 'medium', dueDate: '2030-02-10' } }));
   const early = await data(await request.post(`${apiUrl}/api/tasks`, { data: { title: '较早的任务', priority: 'medium', dueDate: '2030-01-05' } }));
@@ -262,10 +263,12 @@ test('手机：「···」菜单收齐显示已完成、状态、清单和日�
   await expect(page.getByTestId(`task-row-${early.id}`)).toBeVisible();
   await expect(more).toHaveAccessibleName('更多');
   await more.click();
+  await page.getByRole('menuitem', { name: '安排日期', exact: true }).press('Enter');
   await page.getByLabel('安排日期从', { exact: true }).fill('2030-02-01');
   await expect(page.getByTestId(`task-row-${early.id}`)).toHaveCount(0);
   await expect(page.getByTestId(`task-row-${inList.id}`)).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
   await expect(more).toHaveAccessibleName(/安排日期 2030-02-01 至 不限/);
 
   // 清除筛选不关掉「显示已完成」。

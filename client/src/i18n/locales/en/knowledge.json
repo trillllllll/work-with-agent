@@ -344,6 +344,7 @@
     "search": {
       "label": "Search context",
       "placeholder": "Search tasks, materials, and memory",
+      "currentOnly": "Current only",
       "includeHistory": "Include history and archived",
       "retry": "Retry",
       "noMatch": "No matching results.",

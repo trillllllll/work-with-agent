@@ -165,7 +165,8 @@ async function scrollToEnd(page: Page) {
 
 async function applyTaskReversibleToday(page: Page, isMobile: boolean) {
   if (isMobile) {
-    await page.getByRole('button', { name: '筛选', exact: true }).click();
+    await page.locator('header').filter({ has: page.getByRole('heading', { name: '变更历史' }) }).getByRole('button', { name: /^更多/ }).click();
+    await page.getByRole('menuitem', { name: '筛选', exact: true }).click();
     const panel = page.getByRole('dialog', { name: '筛选' });
     await expect(panel).toBeVisible();
     const preview = page.waitForResponse((response) => {
@@ -180,17 +181,13 @@ async function applyTaskReversibleToday(page: Page, isMobile: boolean) {
     await expect(panel).toBeHidden();
     return;
   }
-  await page.getByRole('button', { name: '筛选对象类型' }).click();
+  await page.locator('header').filter({ has: page.getByRole('heading', { name: '变更历史' }) }).getByRole('button', { name: /^更多/ }).click();
   await page.getByRole('menuitemcheckbox', { name: '任务', exact: true }).click();
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '状态', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: '可撤销', exact: true }).click();
-  await page.keyboard.press('Escape');
   const filtered = page.waitForResponse((response) => {
     const url = response.url();
     return response.request().method() === 'GET' && url.includes('/api/changes') && url.includes('type=task') && url.includes('status=reversible') && url.includes('from=') && !url.includes('limit=1');
   });
-  await page.getByRole('button', { name: '时间', exact: true }).click();
   await page.getByRole('menuitemradio', { name: '今天', exact: true }).click();
   await filtered;
 }
@@ -354,7 +351,8 @@ test('手机筛选面板关闭后 chip 可横滑，点置灰按钮外层出现�
   test.skip(!isMobile, '底部筛选面板只在手机视口');
   test.setTimeout(60_000);
   await openChanges(page);
-  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  await page.locator('header').filter({ has: page.getByRole('heading', { name: '变更历史' }) }).getByRole('button', { name: /^更多/ }).click();
+  await page.getByRole('menuitem', { name: '筛选', exact: true }).click();
   const panel = page.getByRole('dialog', { name: '筛选' });
   const objects = panel.locator('section').filter({ has: page.getByRole('heading', { name: '对象', exact: true }) });
   const preview = page.waitForResponse((response) => response.url().includes('/api/changes') && response.url().includes('limit=1') && response.url().includes('type=') && response.ok());

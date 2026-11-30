@@ -309,6 +309,8 @@
       "placeholder": "Search titles and note content",
       "status": "Filter by mastery",
       "allStatus": "All states",
+      "scope": "Search scope",
+      "currentTopic": "Current topic",
       "allTopics": "All topics",
       "results": "Learning search results",
       "empty": "No matching knowledge points.",

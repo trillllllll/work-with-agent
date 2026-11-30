@@ -1,8 +1,8 @@
 import { TableRow } from '@/components/ui/table-row.js';
 import { Input } from '@/components/ui/input.js';
-import { NativeSelect } from '@/components/ui/native-select.js';
+import { GroupedFilterMenu } from '@/components/ui/filter-menu.js';
 import { Surface } from '@/components/ui/surface.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api.js';
@@ -40,7 +40,7 @@ function Result({ job }: { job: Job }) {
   return <><span className={'memory-job-status memory-job-status-' + job.status}>{jobStatusLabel(job.status)}</span><small>{usageLabel(job.usageStatus)}</small>{job.errorMessage && <small className="ctx-error">{job.errorMessage}</small>}</>;
 }
 
-export function MemoryExtractionJobs({ topicId }: { topicId: string }) {
+export function MemoryExtractionJobs({ filterTarget, menuActions, topicId }: { filterTarget?: HTMLElement | null; menuActions?: ReactNode; topicId: string }) {
   const { t } = useTranslation('knowledge');
   const [from, setFrom] = useState(initialStart);
   const [to, setTo] = useState(() => localDate(new Date()));
@@ -72,13 +72,18 @@ export function MemoryExtractionJobs({ topicId }: { topicId: string }) {
     <div className="memory-jobs-heading">
       <div><h2>{t('jobs.title')}</h2><p className="ctx-muted">{t('jobs.description')}</p></div>
       <Button variant="outline" disabled={query.isFetching || invalidRange} onClick={() => void query.refetch()}>{t('jobs.refresh')}</Button>
+      <GroupedFilterMenu target={filterTarget} groups={[
+        { title: t('jobs.filterModel'), value: model, clearValue: '', onChange: value => change(setModel, value),
+          options: [{ value: '', label: t('jobs.allModels') }, ...[...new Set([...(data?.filters.models ?? []), model])].filter(Boolean).map(value => ({ value, label: value }))] },
+        { title: t('jobs.filterProvider'), value: provider, clearValue: '', onChange: value => change(setProvider, value),
+          options: [{ value: '', label: t('jobs.allProviders') }, ...[...new Set([...(data?.filters.providers ?? []), provider])].filter(Boolean).map(value => ({ value, label: providerName(value) }))] },
+        { title: t('jobs.filterStatus'), value: status, clearValue: '', onChange: value => change(setStatus, value),
+          options: [{ value: '', label: t('jobs.allStatuses') }, ...jobStatusKeys.map(value => ({ value, label: jobStatusLabel(value) }))] },
+      ]} onClear={() => { setModel(''); setProvider(''); setStatus(''); setCursor(0); }}>{menuActions}</GroupedFilterMenu>
     </div>
     <div className="memory-jobs-filters">
       <label>{t('jobs.startDate')}<Input type="date" aria-label={t('jobs.startDate')} value={from} onChange={(e) => change(setFrom, e.target.value)} /></label>
       <label>{t('jobs.endDate')}<Input type="date" aria-label={t('jobs.endDate')} value={to} onChange={(e) => change(setTo, e.target.value)} /></label>
-      <label>{t('jobs.model')}<NativeSelect aria-label={t('jobs.filterModel')} value={model} onChange={(e) => change(setModel, e.target.value)}><option value="">{t('jobs.allModels')}</option>{Array.from(new Set([...(data?.filters.models ?? []), ...(model ? [model] : [])])).map((value) => <option key={value}>{value}</option>)}</NativeSelect></label>
-      <label>{t('jobs.provider')}<NativeSelect aria-label={t('jobs.filterProvider')} value={provider} onChange={(e) => change(setProvider, e.target.value)}><option value="">{t('jobs.allProviders')}</option>{Array.from(new Set([...(data?.filters.providers ?? []), ...(provider ? [provider] : [])])).map((value) => <option key={value} value={value}>{providerName(value)}</option>)}</NativeSelect></label>
-      <label>{t('jobs.statusLabel')}<NativeSelect aria-label={t('jobs.filterStatus')} value={status} onChange={(e) => change(setStatus, e.target.value)}><option value="">{t('jobs.allStatuses')}</option>{jobStatusKeys.map((key) => <option key={key} value={key}>{jobStatusLabel(key)}</option>)}</NativeSelect></label>
       <Button variant="ghost" onClick={() => { setFrom(''); setTo(''); setModel(''); setProvider(''); setStatus(''); setCursor(0); }}>{t('jobs.allTime')}</Button>
     </div>
     {invalidRange && <p role="alert" className="ctx-error">{t('jobs.invalidRange')}</p>}

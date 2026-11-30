@@ -1,3 +1,4 @@
+import { GroupedFilterMenu } from '@/components/ui/filter-menu.js';
 import { TableRow } from '@/components/ui/table-row.js';
 import { Button } from '@/components/ui/button.js';
 import { Surface } from '@/components/ui/surface.js';
@@ -6,7 +7,6 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api.js';
 import { Input } from '@/components/ui/input.js';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.js';
 import { formatCost, formatDiff, formatDuration, formatMissing, formatTokens } from './format.js';
 import { customRange, dateInputValue, weekRange } from './week-range.js';
 import { intlLocale } from '@/i18n/index.js';
@@ -82,7 +82,7 @@ function seededDispatchRange(rangeFrom?: string, rangeTo?: string) {
   return { mode: 'custom' as const, fromDate: rangeFrom, toDate: rangeTo };
 }
 
-export function DispatchStatsView({ rangeFrom, rangeTo }: { rangeFrom?: string; rangeTo?: string } = {}) {
+export function DispatchStatsView({ rangeFrom, rangeTo, filterTarget }: { filterTarget?: HTMLElement | null; rangeFrom?: string; rangeTo?: string } = {}) {
   const { t } = useTranslation('workspace');
   const { t: orchestration } = useTranslation('orchestration');
   const [seed] = useState(() => seededDispatchRange(rangeFrom, rangeTo));
@@ -118,13 +118,8 @@ export function DispatchStatsView({ rangeFrom, rangeTo }: { rangeFrom?: string; 
         <Button variant="tab" size="bare" type="button" className={modeClass(mode === 'last')} onClick={() => setMode('last')}>{t('runs.lastWeek')}</Button>
         <Button variant="tab" size="bare" type="button" className={modeClass(mode === 'custom')} onClick={() => setMode('custom')}>{t('runs.custom')}</Button>
       </div>
-      <Select value={projectId} onValueChange={setProjectId}>
-        <SelectTrigger className="h-9 w-[11rem] rounded-xl text-sm" aria-label={t('runs.projectFilter')}><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{t('runs.allProjects')}</SelectItem>
-          {(projects.data ?? []).map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}
-        </SelectContent>
-      </Select>
+      <GroupedFilterMenu target={filterTarget} groups={[{ title: t('runs.projectFilter'), value: projectId, clearValue: 'all', onChange: setProjectId,
+          options: [{ value: 'all', label: t('runs.allProjects') }, ...(projects.data ?? []).map(project => ({ value: project.id, label: project.name }))] }]} onClear={() => setProjectId('all')} />
     </div>
     {mode === 'custom' && <div className="flex flex-wrap gap-2">
       <label className="space-y-1 text-xs text-muted-foreground">{t('runs.from')}<Input type="date" aria-label={t('runs.from')} value={fromDate} onChange={(event) => setFromDate(event.target.value)} /></label>

@@ -1,7 +1,7 @@
 import { Modal } from '@/components/ui/modal.js';
 import { Input } from '@/components/ui/input.js';
 import { Button } from '@/components/ui/button.js';
-import { NativeSelect } from '@/components/ui/native-select.js';
+import { GroupedFilterMenu } from '@/components/ui/filter-menu.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import './library.css';
 import { useEffect, useRef, useState } from 'react';
@@ -190,7 +190,6 @@ export function TaskMaterials({ taskId, topicId, description, readonly, saveText
             bookmarkRef.current = bookmark ? { from: Math.min(bookmark.anchor, bookmark.head), to: Math.max(bookmark.anchor, bookmark.head) } : null;
           }}>{t('taskMaterials.citeExisting')}</Button></DialogTrigger>
           <DialogContent className="library-surface material-picker" showCloseButton={false}>
-            <DialogTitle>{t('taskMaterials.citeExisting')}</DialogTitle>
             <DialogDescription className="sr-only">{t('taskMaterials.citeDescription')}</DialogDescription>
             <PickerBody taskId={taskId} linked={linked} picked={picked} setPicked={setPicked} onPreview={setPreview} />
             <div className="material-picker-footer">
@@ -258,11 +257,14 @@ function PickerBody({ taskId, linked, picked, setPicked, onPreview }: { taskId: 
   });
   const rows = (list.data?.items ?? []).map((item) => normalizeRow(item));
   return <>
+    <div className="flex items-center justify-between gap-2">
+      <DialogTitle>{t('taskMaterials.citeExisting')}</DialogTitle>
+      <GroupedFilterMenu groups={[{ title: t('shared.typeFilter'), value: kind, clearValue: '',
+        options: [{ value: '', label: t('shared.allTypes') }, ...materialKinds.map(value => ({ value, label: kindLabel(value) }))],
+        onChange: value => setKind(value as typeof kind),
+      }]} onClear={() => setKind('')} />
+    </div>
     <Input className="library-search material-picker-search" aria-label={t('shared.searchMaterials')} placeholder={t('shared.searchPlaceholder')} value={query} onChange={(event) => setQuery(event.target.value)} onCompositionStart={() => setComposing(true)} onCompositionEnd={(event) => { setComposing(false); setQuery(event.currentTarget.value); }} />
-    <NativeSelect className="library-select" aria-label={t('shared.typeFilter')} value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
-      <option value="">{t('shared.allTypes')}</option>
-      {materialKinds.map((value) => <option key={value} value={value}>{kindLabel(value)}</option>)}
-    </NativeSelect>
     <div className="material-picker-list">
       {list.isError && <div className="library-error" role="alert"><p>{list.error instanceof Error ? list.error.message : t('shared.materialsLoadFailed')}</p><Button variant="outline" size="bare" type="button" className="library-btn" onClick={() => { void list.refetch(); }}>{t('shared.retry')}</Button></div>}
       {!list.isError && list.isLoading && <p className="library-meta">{t('shared.loadingMaterials')}</p>}

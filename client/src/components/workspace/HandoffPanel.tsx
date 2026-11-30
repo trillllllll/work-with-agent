@@ -62,6 +62,7 @@ export function HandoffPanel({ task, disabled = false }: { task: Task; disabled?
   </section>;
 }
 export function RunsPage() {
+  const [filterTarget, setFilterTarget] = useState<HTMLDivElement | null>(null);
   const { t } = useTranslation('workspace');
   const { query, setQuery } = useHashRoute();
   const tab = query.tab === 'handoffs' || query.tab === 'stats' || query.tab === 'sessions' ? query.tab : 'orchestrations';
@@ -81,9 +82,9 @@ export function RunsPage() {
     selectHarness={(harness) => setQuery({ harness, sessionId: null })}
     selectProject={(project) => setQuery({ project, sessionId: null })} />;
   return <section className="workspace-page mx-auto max-w-5xl space-y-5 p-5 sm:p-7">
-    <h1 className="text-2xl font-semibold">{t('handoff.runsTitle')}</h1>
+    <header className="flex items-center justify-between gap-2"><h1 className="text-2xl font-semibold">{t('handoff.runsTitle')}</h1><div className="min-w-0" ref={setFilterTarget} /></header>
     {navigation}
-    {tab === 'orchestrations' ? <OrchestrationRunsList /> : tab === 'stats' ? <DispatchStatsView rangeFrom={query.from} rangeTo={query.to} /> : <HandoffRunsList />}
+    {tab === 'orchestrations' ? <OrchestrationRunsList filterTarget={filterTarget} /> : tab === 'stats' ? <DispatchStatsView filterTarget={filterTarget} rangeFrom={query.from} rangeTo={query.to} /> : <HandoffRunsList />}
   </section>;
 }
 function HandoffRunsList() {
