@@ -20,10 +20,9 @@ test.describe('清单长期目标', () => {
     await expect(create).toBeHidden();
     const topic = (await data(await request.get(`${apiUrl}/api/topics`)))[0];
 
-    // 编辑目标与截止日（目标字段在“探索属性与目标”折叠区内）
+    // 编辑目标与截止日（编辑清单里目标直接显示在主区）
     await page.getByRole('main').getByRole('button', { name: '编辑清单：年度整理', exact: true }).click();
     const edit = page.getByRole('dialog', { name: '编辑清单', exact: true });
-    await edit.getByText('探索属性与目标', { exact: true }).click();
     await edit.getByLabel('目标', { exact: true }).fill('把积累的资料全部归档');
     await edit.getByLabel('目标截止日', { exact: true }).fill('2026-12-31');
     await edit.getByRole('button', { name: '保存清单', exact: true }).click();

@@ -422,7 +422,22 @@
     "stillExploring": "Still exploring",
     "archive": "Archive list",
     "saving": "Saving…",
-    "save": "Save list"
+    "save": "Save list",
+    "editDescription": "Changes apply when you select Save list.",
+    "close": "Close",
+    "sectionBasic": "Basics",
+    "required": "Required",
+    "nameRequired": "List name can't be empty",
+    "goalHint": "Shown at the top of the list page and read by the assistant in this list",
+    "clearDue": "Clear",
+    "more": "Description and exploration",
+    "peekDescription": "Description added",
+    "peekExploring": "Exploring",
+    "peekSeparator": ", ",
+    "archiveHint": "Tasks keep their list and leave everyday views. Restore from Archived.",
+    "archiveAction": "Archive list…",
+    "dirty": "Unsaved changes",
+    "saveFailed": "The list wasn't saved. Your input is kept, so you can adjust and retry. If it was changed elsewhere, close and reopen to see the latest version."
   },
   "trash": {
     "title": "Trash",

@@ -1,0 +1,60 @@
+/* Edit-list dialog (TopicModal, existing lists only). New-list keeps FormDialog. */
+.topic-edit-head { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; padding: 14px 20px 12px 12px; text-align: left; }
+.topic-edit-head > div { min-width: 0; display: grid; gap: 4px; }
+.topic-edit-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; padding: 16px 20px 20px; }
+.topic-edit-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--glass-divider, var(--border)); }
+.topic-edit-dirty { margin-right: auto; font-size: 12px; color: var(--muted-foreground); }
+
+.topic-edit-banner { margin-bottom: 14px; padding: 8px 10px; border-radius: 10px; font-size: 13px; color: var(--destructive); background: color-mix(in srgb, var(--destructive) 12%, transparent); }
+
+.topic-edit-section + .topic-edit-section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--glass-divider, var(--border)); }
+.topic-edit-section-title { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--muted-foreground); }
+.topic-edit-section-title span { font-weight: 400; }
+.topic-edit-field + .topic-edit-field { margin-top: 16px; }
+.topic-edit-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.topic-edit-label-row > [data-slot="label"] { margin: 0; }
+.topic-edit-hint { font-size: 12px; color: var(--muted-foreground); }
+.topic-edit-error { margin-top: 4px; font-size: 12px; color: var(--destructive); }
+.topic-edit-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.topic-edit-date { display: flex; gap: 6px; }
+.topic-edit-date input { max-width: 200px; }
+
+.topic-edit-more > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 13px; color: var(--muted-foreground); list-style: none; }
+.topic-edit-more > summary::-webkit-details-marker { display: none; }
+.topic-edit-more > summary svg { width: 16px; height: 16px; flex: none; transition: transform 140ms; }
+.topic-edit-more[open] > summary svg { transform: rotate(90deg); }
+.topic-edit-peek { margin-left: 4px; font-size: 12px; opacity: 0.85; }
+.topic-edit-more[open] .topic-edit-peek { display: none; }
+.topic-edit-more-body { padding-top: 12px; }
+
+.topic-edit-archive { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.topic-edit-archive p { margin: 0; font-size: 13px; color: var(--muted-foreground); }
+.topic-edit-archive strong { display: block; font-size: 14px; font-weight: 500; color: var(--foreground); }
+.topic-edit-archive-button { color: var(--destructive); border-color: color-mix(in srgb, var(--destructive) 45%, transparent); }
+
+/* Phones: bottom sheet with a fixed footer so Save stays reachable above the keyboard. */
+@media (max-width: 640px) {
+  .topic-edit-dialog {
+    top: auto; bottom: 0; left: 0; right: 0;
+    translate: 0 0;
+    width: 100%; max-width: none; max-height: 92dvh;
+    border-bottom: 0; border-radius: 18px 18px 0 0;
+  }
+  .topic-edit-dialog[data-state="open"] { animation: topic-edit-sheet-in 200ms ease-out; }
+  .topic-edit-dialog::before { content: ""; display: block; flex: none; width: 36px; height: 4px; margin: 8px auto 0; border-radius: 4px; background: var(--border); }
+  .topic-edit-body { padding: 14px 16px 16px; }
+  .topic-edit-foot { flex-wrap: wrap; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .topic-edit-foot > button { flex: 1; height: 44px; }
+  .topic-edit-dirty { flex-basis: 100%; margin: 0 0 2px; text-align: center; }
+  .topic-edit-dialog input:not([type="checkbox"]) { height: 44px; font-size: 16px; }
+  .topic-edit-dialog textarea { font-size: 16px; }
+  .topic-edit-dialog .tag-color-swatch { width: 28px; height: 28px; }
+  .topic-edit-date input { max-width: none; flex: 1; }
+  .topic-edit-archive { flex-direction: column; align-items: stretch; }
+  .topic-edit-archive-button { height: 44px; }
+}
+@keyframes topic-edit-sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .topic-edit-dialog[data-state="open"] { animation: none; }
+  .topic-edit-more > summary svg { transition: none; }
+}
