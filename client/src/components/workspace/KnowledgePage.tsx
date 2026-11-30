@@ -250,7 +250,7 @@ export function KnowledgePage({
   };
   const listName = topicId === 'all' ? t('page.allLists') : topicId ? knownTopics.find((topic) => topic.id === topicId)?.name ?? t('page.unknownList') : t('page.inbox');
   const brief = <BriefPanel key={topicId} variant={embedded ? 'embedded' : 'page'} topicId={topicId || null} draft={briefDrafts[topicId] ?? null} updateDraft={updateBriefDraft} />;
-  const materialBrowser = <MaterialBrowser topicId={topicId || null} taskId={taskId} compact={!embedded} onCreate={() => openNewDocument('richdoc-v1', { topicId: topicId || null })} onEdit={(item) => openDocument({ resourceId: item.id, title: item.title })} />;
+  const materialBrowser = <MaterialBrowser topicId={topicId || null} taskId={taskId} onCreate={() => openNewDocument('richdoc-v1', { topicId: topicId || null })} onEdit={(item) => openDocument({ resourceId: item.id, title: item.title })} />;
   const materials = embedded ? materialBrowser : <div className="min-w-0">
     {materialBrowser}
     <p className="ctx-foot">{t('page.wc.materialsFoot', { name: listName })}<a className="ctx-foot-link" href="#/library">{t('page.wc.openLibrary')}</a></p>
