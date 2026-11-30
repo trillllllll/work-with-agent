@@ -208,11 +208,9 @@ label.library-btn {
 }
 
 .library-upload-queue {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 70;
   width: 360px;
+  max-width: calc(100vw - 32px);
+  box-shadow: var(--surface-float-shadow);
   max-height: 320px;
   overflow: auto;
   padding: 12px;
@@ -362,7 +360,7 @@ label.library-btn {
   .library-col-optional { display: none; }
   .library-check-hit { width: 44px; height: 44px; }
   .library-task-option input { width: 44px; height: 44px; }
-  .library-preview { position: fixed; inset: 0; z-index: 60; width: 100%; height: 100%; border-radius: 0; }
+  .library-preview { position: fixed; inset: 0; z-index: var(--layer-dialog); width: 100%; height: 100%; border-radius: 0; }
   .library-upload-queue { width: calc(100vw - 32px); }
 }
 
@@ -380,7 +378,7 @@ label.library-btn {
 .library-preview-host {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: var(--layer-dialog-raised);
   display: flex;
   justify-content: flex-end;
   padding: 16px;
@@ -437,7 +435,7 @@ label.library-btn {
 [data-library-composer-overlay] {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: var(--layer-dialog-raised);
   background: var(--overlay-backdrop);
   backdrop-filter: blur(var(--overlay-backdrop-blur));
 }

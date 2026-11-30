@@ -16,7 +16,7 @@ export function Modal({ title, onClose, children, modal = true, workspace = fals
     <DialogContent showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={event => {
       onCloseAutoFocus?.(event);
       if (!event.defaultPrevented && opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); }
-    }} onInteractOutside={event => { onInteractOutside?.(event); if (workspace) event.preventDefault(); }} data-workspace-dialog={workspace || undefined} className={cn('max-h-[min(720px,calc(100dvh-32px))] w-[min(560px,calc(100vw-32px))] max-w-none overflow-y-auto p-4', workspace && 'z-[var(--layer-workspace-dialog)]', className)} {...props}>
+    }} onInteractOutside={event => { onInteractOutside?.(event); if (workspace) event.preventDefault(); }} data-workspace-dialog={workspace || undefined} className={cn('max-h-[min(720px,calc(100dvh-32px))] w-[min(560px,calc(100vw-32px))] max-w-none overflow-y-auto p-4', workspace && 'z-[var(--layer-dialog-raised)]', className)} {...props}>
       <DialogTitle className="sr-only">{title}</DialogTitle>
       {children}
     </DialogContent>

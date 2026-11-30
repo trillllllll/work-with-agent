@@ -24,7 +24,7 @@
   --glass-chrome-pad: 24px;
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: var(--layer-sticky);
   isolation: isolate;
   margin-top: calc(-1 * var(--glass-chrome-pad));
   padding-top: var(--glass-chrome-pad);
@@ -47,7 +47,7 @@
   pointer-events: none;
 }
 /* The edge only appears once content actually runs under the header; the inbox toolbar's own rule steps aside. */
-.dovun-workspace .dovun-main[data-scrolled] .dovun-page-header::before { box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--border) 60%, transparent); }
+.dovun-workspace .dovun-main[data-scrolled] .dovun-page-header::before { box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--border) 60%, transparent), var(--surface-sticky-shadow); }
 .dovun-workspace .dovun-main .dovun-page-header .inbox-toolbar { transition: border-color 160ms ease; }
 .dovun-workspace .dovun-main[data-scrolled] .dovun-page-header .inbox-toolbar { border-bottom-color: transparent; }
 /* Scrolled down: hide the description and shrink the title so the header takes less room. */

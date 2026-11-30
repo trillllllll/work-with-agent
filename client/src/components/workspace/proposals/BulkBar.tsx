@@ -21,7 +21,7 @@ export function BulkBar({ groups, items, running, result, onClear, onApprove, on
       aria-label={t('bulk.selected', { groups, items })}
       className={cn(
         'glass-subtle flex flex-wrap items-center gap-2 rounded-xl px-3 py-2',
-        'max-sm:fixed max-sm:inset-x-3 max-sm:z-40 max-sm:bottom-[calc(4.25rem+env(safe-area-inset-bottom))] max-sm:shadow-lg',
+        'max-sm:fixed max-sm:inset-x-3 max-sm:z-[var(--layer-float)] max-sm:bottom-[calc(4.25rem+env(safe-area-inset-bottom))] max-sm:shadow-[var(--surface-float-shadow)]',
       )}
     >
       {summary ? <span className="min-w-0 flex-1 text-sm">{summary}</span> : <span className="min-w-0 flex-1" />}

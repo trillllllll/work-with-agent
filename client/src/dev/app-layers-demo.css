@@ -1,0 +1,92 @@
+/* Development-only styles for the app-wide layer refactor demo. */
+
+/* Draft tokens proposed by this demo (not in control-tokens.css yet). */
+:root {
+  --alm-sticky-shadow: 0 8px 12px -8px rgb(63 55 38 / 0.26);
+  --alm-float-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 8px 20px -6px rgb(63 55 38 / 0.22);
+}
+.dark {
+  --alm-sticky-shadow: 0 8px 12px -8px rgb(10 14 18 / 0.6);
+  --alm-float-shadow: inset 0 1px 0 rgb(244 241 234 / 0.13), 0 8px 20px -6px rgb(10 14 18 / 0.5);
+}
+
+.alm-page { max-width: 1200px; margin: 0 auto; padding: 24px 16px 64px; display: flex; flex-direction: column; gap: 16px; }
+.alm-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.alm-top h1 { font-size: 22px; font-weight: 600; text-wrap: balance; }
+.alm-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: var(--radius-lg); background: var(--muted); align-self: flex-start; max-width: 100%; }
+.alm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.alm-control { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-foreground); }
+.alm-range { width: 150px; accent-color: var(--primary); }
+.alm-main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+@media (max-width: 960px) { .alm-main { grid-template-columns: minmax(0, 1fr); } }
+
+/* mock screen */
+.alm-frame { position: absolute; inset: 0; overflow: hidden; border-radius: var(--radius-xl); }
+.alm-frame-dim::before { content: ''; position: absolute; inset: 0; background: var(--overlay-backdrop, rgb(0 0 0 / 0.12)); opacity: 0.35; }
+.alm-clip { position: absolute; inset: 0; overflow: hidden; border-radius: var(--radius-xl); }
+.alm-row-slot { position: absolute; left: 12px; right: 12px; }
+.alm-row { display: flex; height: 100%; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-lg); box-shadow: var(--surface-card-shadow); }
+.alm-day-label { display: flex; height: 100%; align-items: flex-end; margin: 0; padding: 0 4px 4px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
+.alm-file-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: var(--radius-sm); background: var(--muted); font: 600 10px var(--font-mono); text-transform: uppercase; color: var(--muted-foreground); }
+.alm-bubble { max-width: 82%; padding: 10px 12px; border-radius: 14px; background: var(--muted); font-size: 13px; line-height: 1.5; }
+.alm-bubble-me { margin-left: auto; background: var(--primary); color: var(--primary-foreground); }
+
+.alm-sticky { position: absolute; inset-inline: 0; top: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 14px; border-radius: var(--radius-xl) var(--radius-xl) 0 0; box-shadow: none; border-bottom: 1px solid transparent; transition: box-shadow 0.25s, border-color 0.25s; }
+.alm-sticky[data-scrolled][data-cue='hairline'] { border-bottom-color: var(--glass-divider); }
+.alm-sticky[data-scrolled][data-cue='shadow'] { border-bottom-color: var(--glass-divider); box-shadow: var(--alm-sticky-shadow); }
+.alm-substicky { top: 60px; border-radius: 0; }
+.alm-after .alm-sticky .glass-button-outline { box-shadow: none; }
+
+.alm-dock { position: absolute; inset-inline: 0; bottom: 0; display: flex; align-items: center; gap: 6px; height: 76px; padding: 0 12px 12px; border-radius: 0 0 var(--radius-xl) var(--radius-xl); border-top: 1px solid var(--glass-divider); box-shadow: 0 8px 28px -8px rgb(0 0 0 / 0.3); }
+.alm-after .alm-dock { box-shadow: none; }
+.alm-dock [data-slot='input'] { height: 40px; padding: 0 12px; border-radius: 999px; background: var(--muted); }
+
+.alm-fab { position: absolute; border-radius: 999px; }
+.alm-chip { position: absolute; display: flex; align-items: center; gap: 6px; height: 40px; max-width: 160px; padding: 0 12px; border-radius: 999px; font-size: 12px; }
+.alm-jump { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); border-radius: 999px; }
+.alm-queue { position: absolute; right: 16px; left: 16px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--radius-lg); font-size: 12px; box-shadow: none; }
+.alm-progress { display: block; height: 4px; border-radius: 999px; background: var(--muted); overflow: hidden; }
+.alm-progress i { display: block; height: 100%; background: var(--primary); }
+
+.alm-menu { position: absolute; width: 170px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: var(--radius-lg); }
+.alm-menu-item { padding: 7px 8px; border-radius: var(--radius-sm); font-size: 12px; text-align: left; }
+.alm-menu-item-on { background: var(--muted); }
+.alm-sheet { position: absolute; inset-inline: 0; bottom: 0; display: flex; flex-direction: column; gap: 4px; padding: 10px 16px 20px; border-radius: 20px 20px var(--radius-xl) var(--radius-xl); }
+.alm-sheet-tall { top: 120px; }
+.alm-sheet-grip { width: 36px; height: 4px; margin: 0 auto 6px; border-radius: 999px; background: var(--glass-divider); }
+.alm-preview { flex: 1; border-radius: var(--radius-lg); background: repeating-linear-gradient(0deg, var(--muted) 0 14px, transparent 14px 24px); opacity: 0.8; }
+
+/* shadow tiers (unlayered, so they win over component layers) */
+.alm-sh-card { box-shadow: var(--surface-card-shadow); }
+.alm-sh-overlay { box-shadow: var(--surface-overlay-shadow); }
+.alm-sh-lg { box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); }
+.alm-sh-float { box-shadow: var(--alm-float-shadow); }
+.alm-sh-sticky { box-shadow: var(--alm-sticky-shadow); }
+.alm-shadow-none { box-shadow: none; }
+
+[data-issue] { outline: 2px dashed var(--tag-rose-fg); outline-offset: 2px; }
+
+/* findings */
+.alm-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.alm-finding { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 12px; text-align: left; border-radius: var(--radius-lg); white-space: normal; }
+.alm-finding[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--lm-tone); }
+.alm-z { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-sm); background: var(--lm-tone); color: var(--background); font-family: var(--font-mono); font-weight: 700; }
+.alm-finding-name { display: block; font-size: 14px; font-weight: 600; }
+.alm-status { display: block; margin-top: 4px; padding: 3px 7px; border-radius: 5px; font-size: 12px; line-height: 1.5; }
+.alm-status-bad { background: var(--tag-amber-bg); color: var(--tag-amber-fg); }
+.alm-status-ok { background: var(--tag-green-bg); color: var(--tag-green-fg); }
+.alm-file { display: block; margin-top: 4px; font-size: 11px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+
+/* global tab */
+.alm-global { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 860px) { .alm-global { grid-template-columns: minmax(0, 1fr); } }
+.alm-ladder { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: var(--radius-xl); min-width: 0; }
+.alm-ladder h2 { font-size: 16px; font-weight: 600; }
+.alm-ladder-row { display: grid; grid-template-columns: 76px 10px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--glass-divider); font-size: 13px; }
+.alm-ladder-z { font-family: var(--font-mono); font-weight: 600; text-align: right; }
+.alm-ladder-dot { width: 10px; height: 10px; border-radius: 3px; background: var(--lm-tone); align-self: center; }
+.alm-ladder-row code { font-size: 12px; padding: 0 4px; border-radius: 4px; background: var(--muted); }
+.alm-shadow-row { display: flex; flex-wrap: wrap; gap: 18px; padding: 10px 4px 14px; }
+.alm-shadow-sample { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.alm-shadow-box { width: 64px; height: 44px; border-radius: var(--radius-lg); }
+.alm-cross { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.55; }

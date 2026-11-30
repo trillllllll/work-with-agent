@@ -45,6 +45,7 @@
 | Skill | 什么时候用 |
 | --- | --- |
 | `dovun-frontend-design` | 设计或实现页面、面板、弹窗、页头和 Demo，复核界面规范 |
+| `dovun-layer-map` | 画层级图，排查遮挡、点不到、阴影主次和 z-index 问题 |
 | `dovun-app-knowledge` | 用户可见功能有变化、功能验收、打包或部署前核对手册 |
 | `dovun-local-install` | 本机打包、构建 DMG、覆盖安装 `/Applications/Dovun.app` |
 | `dovun-server-release` | 经授权的线上发布（`https://wwa.cby.red`） |

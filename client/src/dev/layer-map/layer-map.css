@@ -1,0 +1,74 @@
+/* Development-only styles for LayerStage. Colors come from app tokens (tag palette, glass divider). */
+
+.lm-root { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+.lm-stage {
+  --lm-scale: 1;
+  height: 720px;
+  display: grid;
+  place-items: center;
+  perspective: 1800px;
+  overflow: hidden;
+  border: 1px solid var(--glass-divider);
+  border-radius: var(--radius-xl);
+  background: radial-gradient(ellipse at 50% 40%, var(--muted), var(--background) 72%);
+  outline: none;
+}
+.lm-stage:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.lm-root[data-exploded] .lm-stage { cursor: grab; touch-action: none; }
+.lm-root[data-dragging] .lm-stage { cursor: grabbing; }
+@media (max-width: 560px) { .lm-stage { --lm-scale: 0.6; height: 520px; } }
+
+.lm-scene {
+  position: relative;
+  flex: none;
+  transform-style: preserve-3d;
+  transform: scale(var(--lm-scale));
+  transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.lm-root[data-exploded] .lm-scene {
+  transform: scale(calc(var(--lm-scale) * 0.76)) rotateX(var(--lm-pitch)) rotateZ(var(--lm-turn)) translateZ(-140px);
+}
+.lm-root[data-dragging] .lm-scene { transition: none; }
+
+.lm-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateZ(0);
+  transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.3s;
+}
+.lm-root[data-exploded] .lm-layer { transform: translateZ(calc(var(--lm-i) * var(--lm-gap))); }
+.lm-root[data-exploded] .lm-layer::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1.5px dashed var(--lm-tone);
+  border-radius: var(--radius-xl);
+  opacity: 0.55;
+}
+.lm-root[data-focusing] .lm-layer { opacity: 0.16; }
+.lm-root[data-focusing] .lm-layer[data-on] { opacity: 1; }
+
+.lm-tag {
+  position: absolute;
+  right: -6px;
+  top: -34px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--lm-tone);
+  color: var(--background);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.lm-root[data-exploded] .lm-tag { opacity: 1; }
+
+.lm-readout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted-foreground); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lm-scene, .lm-layer, .lm-tag { transition: none; }
+}

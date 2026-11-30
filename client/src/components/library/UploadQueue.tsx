@@ -1,5 +1,6 @@
 import { Surface } from '@/components/ui/surface.js';
 import { Button } from '@/components/ui/button.js';
+import { CornerStackItem } from '@/components/ui/corner-stack.js';
 import './library.css';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
@@ -12,7 +13,7 @@ export function UploadQueue() {
   const [collapsed, setCollapsed] = useState(false);
   if (!records.length) return null;
   const finished = records.some((record) => record.status === 'done' || record.status === 'skipped' || record.status === 'cancelled');
-  return <Surface as="aside" tone="card" className="library-surface library-upload-queue" data-testid="library-upload-queue" aria-label={t('uploadQueue.label')}>
+  return <CornerStackItem slot="upload"><Surface as="aside" tone="card" className="library-surface library-upload-queue" data-testid="library-upload-queue" aria-label={t('uploadQueue.label')}>
     <div className="library-upload-head">
       <p className="library-name">{t('uploadQueue.title')}</p>
       <div className="flex gap-1">
@@ -49,5 +50,5 @@ export function UploadQueue() {
         </li>;
       })}
     </ul>}
-  </Surface>;
+  </Surface></CornerStackItem>;
 }

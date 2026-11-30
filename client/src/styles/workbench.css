@@ -54,13 +54,13 @@
     display: inline-flex;
     position: absolute;
     bottom: calc(16px + env(safe-area-inset-bottom));
-    z-index: 12;
+    z-index: var(--layer-float);
     width: 44px;
     height: 44px;
     border: 1px solid var(--glass-border-soft);
     border-radius: 50%;
     background: var(--glass-bg-strong);
-    box-shadow: var(--surface-overlay-shadow);
+    box-shadow: var(--surface-float-shadow);
   }
 
   .dovun-workspace .mobile-global-assistant { right: 16px; }
@@ -103,7 +103,7 @@
   .assistant-navigation-sheet .sidebar-header { padding-right: 44px; }
 
   /* 规划页脚的时间段入口避开右下角悬浮按钮。 */
-  .dovun-workspace .plan-footer { margin-bottom: 60px; padding-right: 68px; }
+  .dovun-workspace .plan-footer { padding-right: 68px; }
 }
 
 .dovun-main {
@@ -270,7 +270,7 @@
     position: absolute;
     inset-inline: 0;
     top: var(--task-sheet-top, 25%);
-    z-index: 30;
+    z-index: var(--layer-sheet);
     height: calc(var(--assistant-viewport-height, 100dvh) - var(--task-sheet-top, 25%));
     margin: 0;
     border: 0;

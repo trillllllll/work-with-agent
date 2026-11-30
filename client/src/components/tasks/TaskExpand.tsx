@@ -841,7 +841,7 @@ function ScheduleControl() {
   };
   return <Popover open={open} onOpenChange={changeOpen}>
     <PopoverTrigger asChild><InfoRow icon={CalendarDays} label={t('taskExpand.schedule')} value={scheduleLabel(edit.draft)} hasValue={Boolean(edit.draft.dueDate || edit.draft.scheduledStart)} disabled={edit.readonly} aria-label={t('taskExpand.schedule')} /></PopoverTrigger>
-    <PopoverContent data-task-editor collisionPadding={12} style={{ maxHeight: 'min(75dvh, var(--radix-popover-content-available-height))' }} className="z-[80] max-h-[75dvh] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto space-y-3" onPointerDown={(event) => event.stopPropagation()} onPointerDownOutside={keepSchedulePickerOpen} onInteractOutside={keepSchedulePickerOpen} onFocusOutside={keepSchedulePickerOpen}>
+    <PopoverContent data-task-editor collisionPadding={12} style={{ maxHeight: 'min(75dvh, var(--radix-popover-content-available-height))' }} className="max-h-[75dvh] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto space-y-3" onPointerDown={(event) => event.stopPropagation()} onPointerDownOutside={keepSchedulePickerOpen} onInteractOutside={keepSchedulePickerOpen} onFocusOutside={keepSchedulePickerOpen}>
       <ScheduleFields value={value} onChange={setValue} estimatedMinutes={edit.draft.estimatedMinutes} disabled={saving} />
       <div className="flex justify-end gap-2"><Button type="button" variant="ghost" disabled={saving} onClick={() => changeOpen(false)}>{t('shared.cancel')}</Button><Button type="button" disabled={saving || Boolean(scheduleError(value))} onClick={() => {
         if (lock.current) return;

@@ -1,0 +1,53 @@
+/* Development-only styles for the day view layer map demo. */
+
+.dvl-page { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; display: flex; flex-direction: column; gap: 16px; }
+.dvl-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.dvl-top h1 { font-size: 22px; font-weight: 600; text-wrap: balance; }
+.dvl-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.dvl-control { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-foreground); }
+.dvl-range { width: 150px; accent-color: var(--primary); }
+.dvl-main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+@media (max-width: 920px) { .dvl-main { grid-template-columns: minmax(0, 1fr); } }
+
+/* layer 0: frame, hour gutter, grid */
+.dvl-frame { position: absolute; inset: 0; overflow: hidden; border-radius: var(--radius-xl); }
+.dvl-viewport { position: absolute; inset-inline: 0; bottom: 0; overflow: hidden; }
+.dvl-content { position: absolute; inset-inline: 0; top: 0; }
+.dvl-hour { position: absolute; left: 0; padding-right: 4px; text-align: right; font-size: 10px; color: var(--muted-foreground); border-bottom: 1px solid var(--glass-divider); }
+.dvl-day { position: absolute; right: 0; top: 0; height: calc(24 * 96px); }
+.dvl-hour-line { position: absolute; inset-inline: 0; border-bottom: 1px solid var(--glass-divider); }
+
+/* layer 1: cards are clipped by the screen, not by the header, so they can slide under it */
+.dvl-card-clip { position: absolute; inset: 0; overflow: hidden; border-radius: var(--radius-xl); }
+.plan-timed-task[data-hidden-under] { outline: 2px solid var(--tag-amber-fg); outline-offset: 1px; }
+
+/* layer 2: fixed header */
+.dvl-header { position: absolute; inset-inline: 0; top: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; border-bottom: 1px solid transparent; transition: box-shadow 0.25s, border-color 0.25s; }
+.dvl-header-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.dvl-date { font-size: 20px; white-space: nowrap; }
+.dvl-header { overflow: hidden; }
+.dvl-dayhead { display: grid; align-items: center; margin-top: auto; padding-bottom: 6px; border-top: 1px solid var(--glass-divider); padding-top: 6px; margin-inline: -10px; }
+.dvl-after .dvl-header[data-scrolled] { box-shadow: 0 8px 12px -8px rgb(0 0 0 / 0.28); border-bottom-color: var(--glass-divider); }
+.dvl-after .dvl-header .glass-button-outline { box-shadow: none; }
+
+/* layer 3: floating buttons */
+.dvl-fab { position: absolute; border-radius: 999px; }
+.dvl-after .dvl-fab { box-shadow: var(--surface-overlay-shadow); }
+
+/* layer 4: transient menu (rendered in the layer, not portaled to body) */
+.dvl-menu { position: absolute; right: 10px; top: 92px; width: 170px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: var(--radius-lg); box-shadow: var(--surface-card-shadow); }
+.dvl-after .dvl-menu { box-shadow: var(--surface-overlay-shadow); }
+.dvl-menu-item { padding: 6px 8px; border-radius: var(--radius-sm); font-size: 12px; text-align: left; }
+.dvl-menu-item:first-child { background: var(--muted); }
+
+/* side panel */
+.dvl-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dvl-layer-row { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 12px; text-align: left; border-radius: var(--radius-lg); }
+.dvl-layer-row[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--lm-tone); }
+.dvl-z { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--lm-tone); color: var(--background); font-family: var(--font-mono); font-weight: 700; }
+.dvl-layer-name { display: block; font-size: 14px; font-weight: 600; }
+.dvl-layer-what { display: block; font-size: 12px; color: var(--muted-foreground); white-space: normal; }
+.dvl-layer-what code { font-size: 11px; padding: 0 4px; border-radius: 4px; background: var(--muted); overflow-wrap: anywhere; }
+.dvl-status { display: inline-block; margin-top: 4px; padding: 1px 7px; border-radius: 5px; font-size: 12px; white-space: normal; }
+.dvl-status-bad { background: var(--tag-amber-bg); color: var(--tag-amber-fg); }
+.dvl-status-ok { background: var(--tag-green-bg); color: var(--tag-green-fg); }

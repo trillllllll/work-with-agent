@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dovun 日视图层级</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: left = 3D stage of the day view split into 5 layers; right = layer table that drives focus. Colors follow Dovun control-tokens.css. */
+:root {
+  --bg: #eae6de; --card: #fffdf8; --fg: #293535; --muted: #f2efe8; --muted-fg: #5f6a64;
+  --primary: #43618c; --primary-fg: #fffdf8; --border: rgb(86 98 111 / .23);
+  --grid: #f4f2ed; --band: #eaf2ff; --band-fg: #1e40af; --now: #8a6a45; --now-bg: #f7ecdc;
+  --warn: #9a3412; --warn-bg: #fff3e5; --ok: #166534; --ok-bg: #eaf7ef;
+  --l0: #6b7280; --l1: #b45309; --l2: #1d4ed8; --l3: #0f766e; --l4: #7c3aed;
+  --sh-card: inset 0 1px 0 rgb(255 255 255 / .9), inset 0 -1px 0 rgb(63 55 38 / .06), 0 4px 12px -5px rgb(63 55 38 / .16);
+  --sh-button: inset 0 1px 0 rgb(255 255 255 / .9), inset 0 -1px 0 rgb(63 55 38 / .06), 0 2px 6px -2px rgb(63 55 38 / .12);
+  --sh-sticky: 0 6px 10px -6px rgb(63 55 38 / .28);
+  --sh-float: inset 0 1px 0 rgb(255 255 255 / .9), 0 8px 20px -6px rgb(63 55 38 / .26);
+  --sh-overlay: inset 0 1px 0 rgb(255 255 255 / .9), 0 14px 34px -8px rgb(63 55 38 / .3);
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #1e242b; --card: #2a333e; --fg: #f4f1ea; --muted: #1b222a; --muted-fg: #a9b4c1;
+  --primary: #5b7cab; --primary-fg: #f4f1ea; --border: rgb(148 163 183 / .18);
+  --grid: #232a32; --band: #2d3640; --band-fg: #a9bed4; --now: #c9a876; --now-bg: #3a332a;
+  --warn: #f0b27a; --warn-bg: #3a2c22; --ok: #8fd1a8; --ok-bg: #20332a;
+  --l0: #9ca3af; --l1: #f59e0b; --l2: #7aa2f7; --l3: #2dd4bf; --l4: #b49cf5;
+  --sh-card: inset 0 1px 0 rgb(244 241 234 / .13), 0 4px 12px -5px rgb(10 14 18 / .42);
+  --sh-button: inset 0 1px 0 rgb(244 241 234 / .13), 0 2px 6px -2px rgb(10 14 18 / .35);
+  --sh-sticky: 0 6px 10px -6px rgb(0 0 0 / .6);
+  --sh-float: inset 0 1px 0 rgb(244 241 234 / .13), 0 8px 20px -6px rgb(0 0 0 / .55);
+  --sh-overlay: inset 0 1px 0 rgb(244 241 234 / .13), 0 14px 34px -8px rgb(0 0 0 / .6);
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #1e242b; --card: #2a333e; --fg: #f4f1ea; --muted: #1b222a; --muted-fg: #a9b4c1;
+  --primary: #5b7cab; --primary-fg: #f4f1ea; --border: rgb(148 163 183 / .18);
+  --grid: #232a32; --band: #2d3640; --band-fg: #a9bed4; --now: #c9a876; --now-bg: #3a332a;
+  --warn: #f0b27a; --warn-bg: #3a2c22; --ok: #8fd1a8; --ok-bg: #20332a;
+  --l0: #9ca3af; --l1: #f59e0b; --l2: #7aa2f7; --l3: #2dd4bf; --l4: #b49cf5;
+  --sh-card: inset 0 1px 0 rgb(244 241 234 / .13), 0 4px 12px -5px rgb(10 14 18 / .42);
+  --sh-button: inset 0 1px 0 rgb(244 241 234 / .13), 0 2px 6px -2px rgb(10 14 18 / .35);
+  --sh-sticky: 0 6px 10px -6px rgb(0 0 0 / .6);
+  --sh-float: inset 0 1px 0 rgb(244 241 234 / .13), 0 8px 20px -6px rgb(0 0 0 / .55);
+  --sh-overlay: inset 0 1px 0 rgb(244 241 234 / .13), 0 14px 34px -8px rgb(0 0 0 / .6);
+  color-scheme: dark }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); line-height: 1.55 }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 28px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+header.top h1 { font-size: 1.6rem; margin: 0 0 4px; text-wrap: balance; letter-spacing: .01em }
+header.top p { margin: 0; color: var(--muted-fg); max-width: 62ch }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin: 20px 0 14px }
+.seg { display: inline-flex; background: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 3px }
+.seg button { font: inherit; font-size: .88rem; border: 0; background: transparent; color: var(--muted-fg);
+  padding: 5px 12px; border-radius: 7px; cursor: pointer }
+.seg button[aria-pressed="true"] { background: var(--card); color: var(--fg); box-shadow: var(--sh-button) }
+.seg button:focus-visible, .layer-row:focus-visible, .ctl input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px }
+.ctl { display: inline-flex; align-items: center; gap: 8px; font-size: .88rem; color: var(--muted-fg) }
+.ctl input[type=range] { width: 140px; accent-color: var(--primary) }
+
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start }
+@media (max-width: 900px) { .main { grid-template-columns: minmax(0, 1fr) } }
+
+.stage-wrap { overflow: hidden; border: 1px solid var(--border); border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 40%, var(--muted), var(--bg) 70%); min-width: 0 }
+.stage { --s: 1; height: 680px; display: grid; place-items: center; perspective: 1800px }
+@media (max-width: 520px) { .stage { --s: .62; height: 520px } }
+.scene { position: relative; width: 320px; height: 560px; transform-style: preserve-3d;
+  transition: transform .7s cubic-bezier(.2,.7,.2,1); transform: scale(var(--s)) }
+.exploded .scene { transform: scale(calc(var(--s) * .78)) rotateX(var(--rx, 56deg)) rotateZ(var(--rz, -34deg)) translateZ(-120px) }
+.exploded .stage { cursor: grab; touch-action: none }
+.dragging .stage { cursor: grabbing }
+.dragging .scene { transition: none }
+.hint { font-size: .8rem; color: var(--muted-fg) }
+.linkbtn { font: inherit; font-size: .82rem; background: none; border: 0; color: var(--primary); cursor: pointer; padding: 2px 4px; border-radius: 4px }
+.linkbtn:focus-visible { outline: 2px solid var(--primary) }
+.layer { position: absolute; inset: 0; transition: transform .7s cubic-bezier(.2,.7,.2,1), opacity .3s;
+  transform: translateZ(0); pointer-events: none }
+.exploded .layer { transform: translateZ(calc(var(--i) * 78px)) }
+.exploded .layer::after { content: ""; position: absolute; inset: -1px; border-radius: 18px;
+  border: 1.5px dashed var(--lc); opacity: .55 }
+.layer .tag { position: absolute; right: -6px; top: -34px; font: 600 12px/1 var(--font); color: var(--card);
+  background: var(--lc); padding: 6px 9px; border-radius: 6px; opacity: 0; transition: opacity .3s; white-space: nowrap }
+.exploded .layer .tag { opacity: 1 }
+.focusing .layer { opacity: .18 }
+.focusing .layer.on { opacity: 1 }
+
+/* layer 0 */
+.l0 .frame { position: absolute; inset: 0; background: var(--card); border-radius: 18px; overflow: hidden; border: 1px solid var(--border) }
+.viewport { position: absolute; left: 0; right: 0; top: 150px; bottom: 0; overflow: hidden }
+.content { position: absolute; left: 0; right: 0; top: 0; will-change: transform }
+.hour { position: absolute; left: 0; right: 0; height: 64px; border-top: 1px solid var(--border);
+  font: 11px var(--mono); color: var(--muted-fg); padding: 3px 0 0 8px; font-variant-numeric: tabular-nums }
+.gridbg { position: absolute; left: 52px; right: 0; top: 0; height: 600px; background: var(--grid) }
+.band { position: absolute; left: 52px; right: 0; background: var(--band); color: var(--band-fg); padding: 8px 10px; font-size: 13px; font-weight: 600 }
+.band small { display: block; font: 11px var(--mono); font-weight: 400 }
+.nowline { position: absolute; left: 52px; right: 0; height: 2px; background: var(--now) }
+.nowline span { position: absolute; right: 6px; top: -10px; font: 10px var(--mono); background: var(--now-bg); color: var(--now); padding: 1px 6px; border-radius: 4px }
+
+/* layer 1 */
+.l1 .clip { position: absolute; inset: 0; overflow: hidden; border-radius: 18px }
+.l1 .content { top: 150px }
+.task { position: absolute; background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--sh-card); padding: 7px 26px 7px 9px; font-size: 12px; font-weight: 600; line-height: 1.35; overflow: hidden }
+.task::after { content: ""; position: absolute; right: 7px; top: 8px; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--border) }
+.task.hit { outline: 2px solid var(--warn); outline-offset: 1px }
+
+/* layer 2 */
+.sticky { position: absolute; left: 0; right: 0; top: 0; height: 150px; background: var(--card);
+  border-radius: 18px 18px 0 0; border-bottom: 1px solid transparent; transition: box-shadow .25s, border-color .25s }
+.after .sticky.scrolled { box-shadow: var(--sh-sticky); border-bottom-color: var(--border) }
+.sticky .eyebrow { position: absolute; left: 14px; top: 12px; font-size: 11px; color: var(--muted-fg); letter-spacing: .08em }
+.sticky .date { position: absolute; left: 14px; top: 30px; font: italic 600 22px/1 Georgia, "Songti SC", serif }
+.btn { position: absolute; background: var(--card); border: 1px solid var(--border); border-radius: 8px; font-size: 11px;
+  padding: 4px 9px; transition: box-shadow .25s; box-shadow: var(--sh-button) }
+.after .btn { box-shadow: none; background: var(--muted) }
+.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: transparent }
+.after .btn.primary { background: var(--primary) }
+.allday { position: absolute; left: 0; right: 0; top: 96px; height: 54px; border-top: 1px solid var(--border);
+  display: flex; align-items: center; font-size: 11px; color: var(--muted-fg) }
+.allday b { margin-left: 140px; display: inline-flex; align-items: center; gap: 6px; font-weight: 500 }
+.allday b i { font-style: normal; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: var(--primary-fg); display: grid; place-items: center; font-weight: 700 }
+
+/* layer 3 */
+.fab { position: absolute; width: 40px; height: 40px; border-radius: 50%; background: var(--card); border: 1px solid var(--border);
+  display: grid; place-items: center; font-size: 15px; box-shadow: var(--sh-button) }
+.after .fab, .after .pill { box-shadow: var(--sh-float) }
+.pill { position: absolute; right: 60px; bottom: 16px; background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; padding: 7px 12px; font-size: 12px; box-shadow: var(--sh-button) }
+
+/* layer 4 */
+.menu { position: absolute; right: 10px; top: 78px; width: 168px; background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 6px; font-size: 12px; box-shadow: var(--sh-button); transition: opacity .25s }
+.after .menu { box-shadow: var(--sh-overlay) }
+.menu div { padding: 6px 8px; border-radius: 6px }
+.menu div:first-child { background: var(--muted) }
+.no-menu .menu { opacity: 0 }
+
+/* side panel */
+.panel { display: flex; flex-direction: column; gap: 10px; min-width: 0 }
+.layer-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 4px 10px; text-align: left; font: inherit; color: inherit;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; cursor: pointer }
+.layer-row[aria-pressed="true"] { border-color: var(--lc); box-shadow: 0 0 0 1px var(--lc) }
+.layer-row .z { grid-row: span 3; width: 34px; height: 34px; border-radius: 8px; background: var(--lc); color: var(--card);
+  display: grid; place-items: center; font: 700 14px var(--mono) }
+.layer-row h3 { margin: 0; font-size: .95rem }
+.layer-row p { margin: 0; font-size: .82rem; color: var(--muted-fg) }
+.layer-row code { font: .74rem var(--mono); color: var(--fg); background: var(--muted); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere }
+.status { font-size: .78rem; padding: 2px 7px; border-radius: 5px; justify-self: start }
+.status.bad { background: var(--warn-bg); color: var(--warn) }
+.status.good { background: var(--ok-bg); color: var(--ok) }
+.note { font-size: .82rem; color: var(--muted-fg); margin: 4px 2px 0 }
+@media (prefers-reduced-motion: reduce) { .scene, .layer { transition: none } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>Dovun 日视图层级图</h1>
+    <p>把截图里的日视图拆成 5 层，沿 z 轴错开。拖动“滚动位置”，可以看到任务卡片滑进固定头部下面。切到“建议”，看每层阴影怎么拉开差距。</p>
+  </header>
+
+  <div class="controls">
+    <div class="seg" role="group" aria-label="视图">
+      <button id="v-exploded" aria-pressed="true">拆开</button>
+      <button id="v-flat" aria-pressed="false">平面</button>
+    </div>
+    <div class="seg" role="group" aria-label="方案">
+      <button id="m-before" aria-pressed="true">现状</button>
+      <button id="m-after" aria-pressed="false">建议</button>
+    </div>
+    <label class="ctl" for="scroll">滚动位置 <input id="scroll" type="range" min="0" max="220" value="120"></label>
+    <label class="ctl" for="menu"><input id="menu" type="checkbox" checked> 显示弹出菜单</label>
+    <span class="hint" id="angle">拖动画面旋转 · 俯仰 56° · 转角 -34°</span>
+    <button class="linkbtn" id="reset">复位视角</button>
+  </div>
+
+  <div class="main">
+    <div class="stage-wrap">
+      <div class="stage" id="stage" tabindex="0" aria-label="层级图，拖动或用方向键旋转">
+        <div class="scene" id="scene">
+          <div class="layer l0" style="--i:0; --lc: var(--l0)" data-l="0">
+            <div class="frame"><div class="viewport"><div class="content" id="c0"></div></div></div>
+            <span class="tag">0 背景</span>
+          </div>
+          <div class="layer l1" style="--i:1; --lc: var(--l1)" data-l="1">
+            <div class="clip"><div class="content" id="c1"></div></div>
+            <span class="tag">1 内容</span>
+          </div>
+          <div class="layer l2" style="--i:2; --lc: var(--l2)" data-l="2">
+            <div class="sticky" id="sticky">
+              <span class="eyebrow">2026年 · 规划</span>
+              <span class="date">11/30 · 周一</span>
+              <span class="btn" style="left:14px; top:62px">日 周 月</span>
+              <span class="btn" style="right:120px; top:62px">待安排 9</span>
+              <span class="btn primary" style="right:14px; top:62px">＋ 新建任务</span>
+              <span class="btn" style="right:14px; top:26px">今天</span>
+              <div class="allday"><span style="padding-left:10px">全天</span><b>周一 <i>30</i></b></div>
+            </div>
+            <span class="tag">2 固定区</span>
+          </div>
+          <div class="layer l3" style="--i:3; --lc: var(--l3)" data-l="3">
+            <span class="fab" style="left:14px; bottom:14px">▯</span>
+            <span class="pill">时间段</span>
+            <span class="fab" style="right:14px; bottom:14px">✦</span>
+            <span class="tag">3 浮动</span>
+          </div>
+          <div class="layer l4" style="--i:4; --lc: var(--l4)" data-l="4">
+            <div class="menu"><div>新建任务</div><div>新建时间段</div><div>从待安排拖入</div></div>
+            <span class="tag">4 临时层</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="panel" id="panel" aria-label="层级说明"></aside>
+  </div>
+</div>
+
+<script>
+const HOUR = 64, START = 10;
+const y = (h, m = 0) => (h - START) * HOUR + m / 60 * HOUR;
+const tasks = [
+  { t: "晨会同步", h: 10, m: 20, d: 40, l: 0, w: 1 },
+  { t: "处理前端test分支的合入", h: 11, m: 0, d: 45, l: 0, w: .5 },
+  { t: "自动建补发单？-增加 ticket_type2_thirds…", h: 11, m: 0, d: 45, l: .5, w: .5 },
+  { t: "产研过关", h: 12, m: 30, d: 45, l: 0, w: 1 },
+];
+const layers = [
+  { z: 0, name: "背景", what: "时间网格、上班时间段、现在线", token: "无阴影", before: ["good", "没问题"], after: "保持平的，只用底色区分时间段。" },
+  { z: 1, name: "内容", what: "任务卡片，随网格一起滚动", token: "--surface-card-shadow", before: ["bad", "和按钮阴影几乎一样"], after: "保留轻阴影。卡片是这一屏唯一需要“浮起来”的东西。" },
+  { z: 2, name: "固定区", what: "日期标题、工具栏、“全天”头部，固定不滚", token: "滚动后：底边线 + 短阴影", before: ["bad", "盖住卡片时没有任何提示"], after: "scrollTop > 0 时出现底边阴影，告诉用户内容在它下面继续。" },
+  { z: 3, name: "浮动", what: "侧栏按钮、AI 按钮、时间段按钮", token: "中等阴影", before: ["bad", "阴影和卡片同级，看不出在上层"], after: "比卡片重一级，并给内容区留出底部安全距离。" },
+  { z: 4, name: "临时层", what: "弹出菜单、任务面板，用完就关", token: "--surface-overlay-shadow", before: ["bad", "和按钮同级"], after: "最重的阴影，只给临时出现的东西。" },
+];
+const $ = id => document.getElementById(id);
+const scene = $("scene"), stageWrap = document.querySelector(".stage-wrap");
+let state = { exploded: true, after: false, focus: null };
+
+function grid() {
+  let h = "";
+  h += `<div class="gridbg"></div>`;
+  h += `<div class="band" style="top:${y(14)}px; height:${y(19) - y(14)}px">上班（下午）<small>14:00–19:00</small></div>`;
+  for (let i = START; i <= 18; i++) h += `<div class="hour" style="top:${y(i)}px">${String(i).padStart(2, "0")}:00</div>`;
+  h += `<div class="nowline" style="top:${y(13, 18)}px"><span>13:18 现在</span></div>`;
+  $("c0").innerHTML = h;
+  $("c1").innerHTML = tasks.map((k, i) => {
+    const L = 56, W = 320 - L - 6;
+    return `<div class="task" id="t${i}" style="top:${y(k.h, k.m) + 2}px; height:${k.d / 60 * HOUR - 4}px; left:${L + W * k.l}px; width:${W * k.w - 4}px">${k.t}</div>`;
+  }).join("");
+}
+
+function panel() {
+  $("panel").innerHTML = layers.slice().reverse().map(l => {
+    const ok = state.after ? ["good", "已调整"] : l.before;
+    return `<button class="layer-row" style="--lc: var(--l${l.z})" data-z="${l.z}" aria-pressed="${state.focus === l.z}">
+      <span class="z">${l.z}</span>
+      <h3>${l.name}</h3>
+      <p>${l.what} · <code>${l.token}</code></p>
+      <span class="status ${ok[0]}">${state.after ? l.after : ok[1]}</span>
+    </button>`;
+  }).join("") + `<p class="note">点一层只看这一层，再点一次恢复。层号越大越靠近用户，阴影越重。</p>`;
+  $("panel").querySelectorAll(".layer-row").forEach(b => b.onclick = () => {
+    const z = +b.dataset.z; state.focus = state.focus === z ? null : z; render();
+  });
+}
+
+function scroll() {
+  const s = +$("scroll").value;
+  $("c0").style.transform = $("c1").style.transform = `translateY(${-s}px)`;
+  $("sticky").classList.toggle("scrolled", s > 0);
+  tasks.forEach((k, i) => $("t" + i).classList.toggle("hit", !state.after && y(k.h, k.m) - s < 0 && y(k.h, k.m) + k.d / 60 * HOUR - s > -150));
+}
+
+function render() {
+  stageWrap.classList.toggle("exploded", state.exploded);
+  stageWrap.classList.toggle("after", state.after);
+  stageWrap.classList.toggle("focusing", state.focus !== null);
+  stageWrap.classList.toggle("no-menu", !$("menu").checked);
+  document.querySelectorAll(".layer").forEach(l => l.classList.toggle("on", +l.dataset.l === state.focus));
+  $("v-exploded").setAttribute("aria-pressed", state.exploded); $("v-flat").setAttribute("aria-pressed", !state.exploded);
+  $("m-before").setAttribute("aria-pressed", !state.after); $("m-after").setAttribute("aria-pressed", state.after);
+  panel(); scroll();
+}
+
+$("v-exploded").onclick = () => { state.exploded = true; render(); };
+$("v-flat").onclick = () => { state.exploded = false; render(); };
+$("m-before").onclick = () => { state.after = false; render(); };
+$("m-after").onclick = () => { state.after = true; render(); };
+$("scroll").oninput = scroll;
+$("menu").onchange = render;
+
+// Drag to rotate: horizontal drag turns rotateZ, vertical drag tilts rotateX.
+const DEFAULT = { rx: 56, rz: -34 };
+let view = { ...DEFAULT }, drag = null;
+function applyView() {
+  scene.style.setProperty("--rx", view.rx + "deg");
+  scene.style.setProperty("--rz", view.rz + "deg");
+  $("angle").textContent = `拖动画面旋转 · 俯仰 ${Math.round(view.rx)}° · 转角 ${Math.round(view.rz)}°`;
+}
+const stage = $("stage");
+stage.addEventListener("pointerdown", e => {
+  if (!state.exploded) return;
+  drag = { x: e.clientX, y: e.clientY, rx: view.rx, rz: view.rz };
+  stage.setPointerCapture(e.pointerId);
+  stageWrap.classList.add("dragging");
+});
+stage.addEventListener("pointermove", e => {
+  if (!drag) return;
+  view.rz = drag.rz - (e.clientX - drag.x) * 0.4;
+  view.rx = Math.min(85, Math.max(0, drag.rx - (e.clientY - drag.y) * 0.3));
+  applyView();
+});
+const endDrag = () => { drag = null; stageWrap.classList.remove("dragging"); };
+stage.addEventListener("pointerup", endDrag);
+stage.addEventListener("pointercancel", endDrag);
+stage.addEventListener("keydown", e => {
+  if (!state.exploded) return;
+  const k = { ArrowLeft: [0, 5], ArrowRight: [0, -5], ArrowUp: [5, 0], ArrowDown: [-5, 0] }[e.key];
+  if (!k) return;
+  e.preventDefault();
+  view.rx = Math.min(85, Math.max(0, view.rx + k[0])); view.rz += k[1]; applyView();
+});
+$("reset").onclick = () => { view = { ...DEFAULT }; state.exploded = true; render(); applyView(); };
+applyView();
+grid(); render();
+</script>
+
+</html>
