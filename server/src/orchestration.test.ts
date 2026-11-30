@@ -405,4 +405,28 @@ describe('node protocol', () => {
     expect(third.priorSummary).not.toContain('ROUND_ZERO_SENTINEL');
     expect((await owner().get(`/api/orchestrations/${third.id}`)).body.data.priorSummary).toContain('ROUND_TWO_MARKER');
   }, 180_000);
+
+  it('detail returns the newest bounded event window in seq order and keeps the plan summary past 600 events', async () => {
+    const at = new Date().toISOString();
+    const main = await prisma.task.create({ data: { title: '长事件', createdAt: at, updatedAt: at } });
+    created.tasks.push(main.id);
+    const project = data(await owner().post('/api/projects').send({ name: 'long-events' })); created.projects.push(project.id);
+    const row = await prisma.orchestration.create({ data: { taskId: main.id, round: 1, status: 'cancelled', projectId: project.id, integrationBranch: 'orch/long-r1', createdAt: at, updatedAt: at } });
+    created.orchestrations.push(row.id);
+    await prisma.orchestrationEvent.create({ data: { orchestrationId: row.id, seq: 1, type: 'plan_generated', actorKind: 'model', payload: JSON.stringify({ plan: {}, priorSummary: 'OLD_PLAN_SUMMARY' }), createdAt: at } });
+    await prisma.orchestrationEvent.createMany({ data: Array.from({ length: 619 }, (_, index) => ({ orchestrationId: row.id, seq: index + 2, type: 'dispatched', actorKind: 'server', payload: JSON.stringify({ message: `e${index + 2}` }), createdAt: at })) });
+    const first = data(await owner().get(`/api/orchestrations/${row.id}`));
+    expect(first.events).toHaveLength(500);
+    expect(first.events.at(-1).seq).toBe(620);
+    expect(first.events[0].seq).toBe(121);
+    expect(first.events.every((event: { seq: number }, index: number, all: Array<{ seq: number }>) => index === 0 || all[index - 1].seq < event.seq)).toBe(true);
+    // The panel shows the last 15 reversed: newest first.
+    expect(first.events.slice(-15).reverse().map((event: { seq: number }) => event.seq)).toEqual(Array.from({ length: 15 }, (_, index) => 620 - index));
+    expect(first.priorSummary).toBe('OLD_PLAN_SUMMARY');
+    await prisma.orchestrationEvent.create({ data: { orchestrationId: row.id, seq: 621, type: 'paused', actorKind: 'server', payload: JSON.stringify({ reason: 'NEWEST' }), createdAt: at } });
+    const refreshed = data(await owner().get(`/api/orchestrations/${row.id}`));
+    expect(refreshed.events).toHaveLength(500);
+    expect(refreshed.events.at(-1)).toMatchObject({ seq: 621, type: 'paused', payload: { reason: 'NEWEST' } });
+    expect(refreshed.priorSummary).toBe('OLD_PLAN_SUMMARY');
+  });
 });

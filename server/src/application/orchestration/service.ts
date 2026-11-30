@@ -32,6 +32,8 @@ type Snapshot = { main: { id: string; title: string; description: string }; subt
 const OPEN = ['draft', 'running', 'paused', 'awaiting_acceptance'];
 const MAX_CONTINUE = 2;
 const MAX_RATE_RETRIES = 3;
+/** Detail view returns at most this many of the newest events. */
+export const ORCHESTRATION_EVENT_WINDOW = 500;
 /** Thrown inside the final transaction when a user cancelled or paused while review was running. */
 class FinalTransitionLost extends Error {}
 const tasks = new TaskService();
@@ -148,11 +150,14 @@ export class OrchestrationService {
   async get(id: string) {
     const row = await prisma.orchestration.findUnique({ where: { id }, include: { steps: { orderBy: { position: 'asc' } } } });
     if (!row) throw new DomainError('NOT_FOUND', '编排不存在', 404);
-    const [events, jobs] = await Promise.all([
-      prisma.orchestrationEvent.findMany({ where: { orchestrationId: id }, orderBy: { seq: 'asc' }, take: 500 }),
+    // Newest bounded window, returned oldest-first as before. The plan event is read on its own so
+    // priorSummary survives once it scrolls out of the window.
+    const [newest, planEvent, jobs] = await Promise.all([
+      prisma.orchestrationEvent.findMany({ where: { orchestrationId: id }, orderBy: { seq: 'desc' }, take: ORCHESTRATION_EVENT_WINDOW }),
+      prisma.orchestrationEvent.findFirst({ where: { orchestrationId: id, type: 'plan_generated' }, orderBy: { seq: 'desc' } }),
       prisma.nodeJob.findMany({ where: { orchestrationId: id }, orderBy: { createdAt: 'asc' } }),
     ]);
-    const planEvent = [...events].reverse().find((event) => event.type === 'plan_generated');
+    const events = newest.reverse();
     const planPayload = planEvent ? decode<{ priorSummary?: unknown }>(planEvent.payload) : null;
     const priorSummary = typeof planPayload?.priorSummary === 'string' && planPayload.priorSummary ? planPayload.priorSummary : null;
     const node = row.nodeId ? await prisma.agentNode.findUnique({ where: { id: row.nodeId } }) : null;

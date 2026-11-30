@@ -3,7 +3,10 @@
   "description": "Changes an AI wants to make wait here. Nothing is written until you confirm. Items that depend on each other are confirmed as one group.",
   "statusAria": "Proposal status",
   "loading": "Loading…",
-  "capped": "Showing the latest 100 only",
+  "loadMore": "Load more",
+  "loadingMore": "Loading more…",
+  "loadFailed": "The next page did not load",
+  "retry": "Retry",
   "listSeparator": ", ",
   "inbox": "Inbox",
   "status": {

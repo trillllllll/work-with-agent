@@ -1,17 +1,18 @@
 import { Button } from '@/components/ui/button.js';
 import { Surface } from '@/components/ui/surface.js';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePageContext } from '@/lib/assistant-context.js';
-import { api, type Topic } from '@/lib/api.js';
+import { ApiError, api, type Topic } from '@/lib/api.js';
+import { useLoadMoreSentinel } from '@/lib/use-load-more-sentinel.js';
 import { json } from '@/lib/platform.js';
 import { analyzeProposal } from '@/lib/proposal-group.js';
 import type { ProposalKind } from '@/lib/proposal-fields.js';
 import { proposalSource, sourceGroupKey, type ConnectionName } from '@/lib/proposal-source.js';
 import { usePendingMemoryProposalCount, usePendingProposalCount } from '@/lib/use-pending-proposal-count.js';
 import { useHashRoute } from '@/hooks/useHashRoute.js';
-import { proposalsListPath, proposalsView } from '@/lib/proposals-view.js';
+import { proposalsListPath, proposalsPagePath, proposalsView, type ProposalPage } from '@/lib/proposals-view.js';
 import { cn } from '@/lib/utils.js';
 import { BulkBar } from './proposals/BulkBar.js';
 import { ChatProposalCards, isChatProposal } from './proposals/ChatProposalCards.js';
@@ -44,11 +45,19 @@ export function ProposalsPage() {
   const view = proposalsView(hashQuery);
   const memoryScope = view.mode === 'memory';
   usePageContext('proposals', { pageState: { status } });
-  const query = useQuery({
-    queryKey: view.mode === 'single' ? ['proposals', 'one', view.id] : ['proposals', status, view.mode],
-    queryFn: async () => view.mode === 'single'
-      ? [await api<Proposal>(proposalsListPath(view, status))]
-      : api<Proposal[]>(proposalsListPath(view, status)),
+  const listView = view.mode === 'single' ? null : view;
+  const single = useQuery({
+    queryKey: ['proposals', 'one', view.mode === 'single' ? view.id : ''],
+    enabled: view.mode === 'single',
+    queryFn: async () => [await api<Proposal>(proposalsListPath(view, status))],
+  });
+  // The unfiltered pages feed the source options; a chosen source loads its own server-filtered pages.
+  const base = useInfiniteQuery({
+    queryKey: ['proposals', status, view.mode, 'page', 'all'],
+    enabled: !!listView,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => api<ProposalPage<Proposal>>(proposalsPagePath(listView ?? { mode: 'memory' }, status, { cursor: pageParam }), { signal }),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
   const allCount = usePendingProposalCount();
   const memoryCount = usePendingMemoryProposalCount();
@@ -62,11 +71,13 @@ export function ProposalsPage() {
   const connectionsQuery = useQuery({ queryKey: ['connections'], queryFn: () => api<ConnectionName[]>('/api/v1/connections') });
   const topics = topicsQuery.isSuccess && Array.isArray(topicsQuery.data) ? topicsQuery.data.map((topic) => ({ id: topic.id, name: topic.name, color: topic.color })) : undefined;
   const connections = connectionsQuery.isSuccess && Array.isArray(connectionsQuery.data) ? connectionsQuery.data.map((item) => ({ id: item.id, name: item.name })) : undefined;
-  const rows = new Map<string, Proposal>();
-  for (const proposal of query.data ?? []) rows.set(proposal.id, proposal);
-  for (const proposal of pinned) rows.set(proposal.id, proposal);
-  const listed = [...rows.values()];
-  const annotated = listed.map((proposal) => {
+  const withPinned = (loaded: Proposal[]) => {
+    const rows = new Map<string, Proposal>();
+    for (const proposal of loaded) rows.set(proposal.id, proposal);
+    for (const proposal of pinned) rows.set(proposal.id, proposal);
+    return [...rows.values()];
+  };
+  const annotate = (proposal: Proposal) => {
     const analysis = analyzeProposal(proposal.commands, proposal.preview);
     return {
       proposal,
@@ -75,7 +86,9 @@ export function ProposalsPage() {
       sourceKey: sourceGroupKey(proposal.actorId, proposal.connectionId),
       sourceLabel: proposalSource(proposal.actorId, { connectionId: proposal.connectionId, connections }).label,
     };
-  });
+  };
+  const listed = withPinned(listView ? base.data?.pages.flatMap((page) => page.items) ?? [] : single.data ?? []);
+  const annotated = listed.map(annotate);
   const typeCounts = new Map<string, number>();
   const sourceCounts = new Map<string, { label: string; count: number }>();
   for (const row of annotated) {
@@ -97,12 +110,36 @@ export function ProposalsPage() {
     type: view.mode === 'all' && typeOptions.some((item) => item.id === filter.type) ? filter.type : 'all',
     source: sourceOptions.some((item) => item.id === filter.source) ? filter.source : 'all',
   };
-  const filtered = annotated.filter((row) => (effective.type === 'all' || row.type === effective.type) && (effective.source === 'all' || row.sourceKey === effective.source));
+  const sourced = !!listView && effective.source !== 'all';
+  const bySource = useInfiniteQuery({
+    queryKey: ['proposals', status, view.mode, 'page', effective.source],
+    enabled: sourced,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => api<ProposalPage<Proposal>>(proposalsPagePath(listView ?? { mode: 'memory' }, status, { cursor: pageParam, source: effective.source }), { signal }),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
+  const active = sourced ? bySource : base;
+  const shown = sourced ? withPinned(bySource.data?.pages.flatMap((page) => page.items) ?? []).map(annotate) : annotated;
+  // Pinned rows and the type filter still pass through here; the server already applied the source.
+  const filtered = shown.filter((row) => (effective.type === 'all' || row.type === effective.type) && (effective.source === 'all' || row.sourceKey === effective.source));
   const chosen = filtered.filter((row) => selected.includes(row.proposal.id) && selectable(row.proposal));
   const chosenItems = chosen.reduce((sum, row) => sum + row.items, 0);
-  const loaded = query.data?.length ?? 0;
   const pendingTotal = pendingCount.data?.pending;
-  const capped = query.isSuccess && view.mode !== 'single' && (status === 'pending' ? typeof pendingTotal === 'number' && pendingTotal > loaded : loaded >= 100);
+  const listError = listView ? active.error && !active.isFetchNextPageError ? active.error : null : single.error;
+  const listLoading = listView ? active.isLoading : single.isLoading;
+  const hasMore = !!listView && active.hasNextPage;
+  const nextPageError = !!listView && active.isFetchNextPageError;
+  const loadMore = () => { if (hasMore && !active.isFetching) void active.fetchNextPage(); };
+  const sentinel = useRef<HTMLDivElement>(null);
+  useLoadMoreSentinel(sentinel, { loading: listLoading || active.isFetchingNextPage || nextPageError, hasMore, onLoadMore: loadMore });
+  // A cursor from a changed filter or an old build: start the list over instead of retrying it forever.
+  const cursorError = nextPageError && active.error instanceof ApiError && active.error.code === 'INVALID_CURSOR' ? active.error : null;
+  const resetCursor = useRef<unknown>(null);
+  useEffect(() => {
+    if (!cursorError || resetCursor.current === cursorError) return;
+    resetCursor.current = cursorError;
+    void client.resetQueries({ queryKey: ['proposals', status, view.mode, 'page'] });
+  }, [cursorError, client, status, view.mode]);
   const barVisible = chosen.length > 0 || bulkRunning || bulkResult !== null;
   function resetView() {
     setPinned([]);
@@ -175,12 +212,11 @@ export function ProposalsPage() {
           <Button type="button" variant="outline" size="sm" onClick={() => openView({ scope: 'all' })}>{t('scope.openAll')}</Button>
         </Surface>
       ) : null}
-      {query.error ? <p role="alert" className="text-sm">{query.error.message}</p> : null}
+      {listError ? <p role="alert" className="text-sm">{listError.message}</p> : null}
       {listed.length ? <ProposalFilters types={typeOptions} sources={sourceOptions} value={effective} onChange={setFilter} /> : null}
-      {capped ? <p className="text-sm text-muted-foreground">{t('capped')}</p> : null}
       <BulkBar groups={chosen.length} items={chosenItems} running={bulkRunning} result={bulkResult} onClear={() => { setSelected([]); setBulkResult(null); }} onApprove={() => { void runBulk('approve'); }} onReject={() => { void runBulk('reject'); }} />
-      {query.isLoading && !listed.length ? <p className="text-sm">{t('loading')}</p> : null}
-      {!query.isLoading && !query.error && !listed.length ? (
+      {listLoading && !filtered.length ? <p className="text-sm">{t('loading')}</p> : null}
+      {!listLoading && !listError && !listed.length ? (
         status === 'pending' && view.mode !== 'single' ? (
           <Surface as="div" tone="sheet" className="rounded-xl px-4 py-8">
             <h2 className="text-base font-semibold">{t('empty.title')}</h2>
@@ -196,7 +232,7 @@ export function ProposalsPage() {
           </Surface>
         ) : <p className="py-8 text-sm text-muted-foreground">{t('empty.other')}</p>
       ) : null}
-      {listed.length && !filtered.length ? <p className="py-8 text-sm text-muted-foreground">{t('filter.empty')}</p> : null}
+      {listed.length && !filtered.length && !listLoading && !hasMore ? <p className="py-8 text-sm text-muted-foreground">{t('filter.empty')}</p> : null}
       <Surface tone="sheet" className="workspace-queue">
         {filtered.map(({ proposal }) => {
           const chat = proposal.appChangeCard?.review || proposal.batchCard || isChatProposal(proposal);
@@ -216,6 +252,14 @@ export function ProposalsPage() {
           );
         })}
       </Surface>
+      {listView && (hasMore || nextPageError) ? (
+        <div className="flex flex-col items-center gap-2 py-4 text-xs text-muted-foreground" data-testid="proposals-load-more">
+          {active.isFetchingNextPage ? <p>{t('loadingMore')}</p> : null}
+          {nextPageError ? <div role="alert" className="flex w-full items-center gap-2 rounded-lg border border-destructive/35 px-3 py-2 text-sm text-destructive"><span className="min-w-0 flex-1">{t('loadFailed')}</span><Button type="button" variant="outline" size="sm" onClick={() => { void active.fetchNextPage(); }}>{t('retry')}</Button></div> : null}
+          {hasMore && !active.isFetchingNextPage && !nextPageError ? <Button type="button" variant="outline" size="sm" onClick={loadMore}>{t('loadMore')}</Button> : null}
+          {hasMore ? <div ref={sentinel} className="h-px w-full" /> : null}
+        </div>
+      ) : null}
     </section>
   );
 }

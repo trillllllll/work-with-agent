@@ -20,3 +20,16 @@ export function proposalsListPath(view: ProposalsView, status: string) {
   if (view.mode === 'single') return `/api/v1/proposals/${encodeURIComponent(view.id)}`;
   return `/api/v1/proposals?status=${encodeURIComponent(status)}${view.mode === 'memory' ? '&scope=memory' : ''}`;
 }
+
+export const PROPOSALS_PAGE_SIZE = 30;
+export type ProposalPage<T> = { items: T[]; nextCursor: string | null };
+
+/** One server page of a list view. `source` is a `sourceGroupKey`; 'all' means no source filter. */
+export function proposalsPagePath(view: Exclude<ProposalsView, { mode: 'single' }>, status: string, page: { cursor?: string | null; source?: string; limit?: number } = {}) {
+  const params = new URLSearchParams({ status });
+  if (view.mode === 'memory') params.set('scope', 'memory');
+  if (page.source && page.source !== 'all') params.set('source', page.source);
+  if (page.cursor) params.set('cursor', page.cursor);
+  params.set('limit', String(page.limit ?? PROPOSALS_PAGE_SIZE));
+  return `/api/v1/proposals?${params.toString()}`;
+}
