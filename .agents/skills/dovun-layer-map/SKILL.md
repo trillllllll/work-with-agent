@@ -15,6 +15,7 @@ description: Dovun 层级图：把一个界面拆成 5 层（背景、内容、�
 | --- | --- |
 | `client/src/dev/layer-map/LayerStage.tsx` + `layer-map.css` | 通用 3D 拆层外壳：拆开/平面、拖动和方向键旋转、复位、单层聚焦 |
 | `client/src/dev/day-view-layers-demo.tsx` + `.css` | 第一个用例：计划页日视图 |
+| `client/src/dev/app-layers-demo.tsx` + `.css` | 全应用改造：全局 z 档位与阴影档位、按页面切换的拆层对照（`#tasks` 等 hash 可直达） |
 | `docs/design/dovun/layers/day-view-layers.html` | 最早的独立 HTML 原型，手抄样式，只作手感和版式参考，不照着写组件 |
 
 新做一个层级图时，复制日视图 Demo 的结构，换成目标界面的内容。不要另写一套 3D 外壳。
