@@ -1,4 +1,4 @@
-import { assistantHeaderAction, assistantInputTools } from './assistant-toolbar.js';
+import { assistantHeaderAction } from './assistant-toolbar.js';
 import { test, expect } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 const api = process.env.E2E_API_URL ?? 'http://127.0.0.1:3015';
@@ -30,9 +30,8 @@ test('同一助手放大缩小保留输入、手动附件及页面，直接进�
   // 手机上助手如今从 3/4 底部抽屉放大到独立页，尺寸真的变了，过渡与桌面一样播放一次。
   expect(await page.evaluate(() => (window as any).__assistantTransitions)).toBe(1);
   await expect(assistant.getByLabel('向 AI 提问')).toHaveValue('保留这段没有发送的草稿');
-  const tools = await assistantInputTools(page);
-  await expect(tools.getByText('手动附加 · 未保存草稿', { exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
+  const attachments = assistant.locator('[data-composer-attachments]');
+  await expect(attachments.getByText('手动附加 · 未保存草稿', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '打开 AI 助手', exact: true })).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await (await assistantHeaderAction(page, '缩小回原页面')).click();
@@ -40,6 +39,7 @@ test('同一助手放大缩小保留输入、手动附件及页面，直接进�
   await expect(assistant).toHaveAttribute('data-presentation', 'side');
   expect(await page.evaluate(() => (window as any).__assistantTransitions)).toBe(1);
   await expect(assistant.getByLabel('向 AI 提问')).toHaveValue('保留这段没有发送的草稿');
+  await expect(attachments.getByText('手动附加 · 未保存草稿', { exact: true })).toBeVisible();
   await page.goto('/#/chat');
   await expect(assistant).toHaveAttribute('data-presentation', 'direct');
   await expect(assistant.getByRole('button', { name: /放大|缩小|收起助手|返回/ })).toHaveCount(0);
