@@ -2,7 +2,7 @@ import { assertDocumentCommandWritable } from './resources/write-policy.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import type { ChangeRecord } from '@prisma/client';
+import type { ChangeRecord, Prisma } from '@prisma/client';
 import { DomainError } from '../domain/task.js';
 import { readStoredApproval } from '../domain/task-batch-types.js';
 import { prisma } from '../infrastructure/prisma.js';
@@ -465,6 +465,51 @@ function proposalScope(value: unknown): ProposalScope | undefined {
   if (value === 'memory') return 'memory';
   throw new DomainError('VALIDATION_ERROR', 'scope 只能是 memory 或 all', 400);
 }
+const PROPOSAL_PAGE_DEFAULT = 30;
+const PROPOSAL_PAGE_MAX = 100;
+const PROPOSAL_SCAN_CHUNK = 200;
+const PROPOSAL_SCAN_CAP = 2000;
+type ProposalPosition = { createdAt: string; id: string };
+const invalidProposalCursor = () => new DomainError('INVALID_CURSOR', '分页游标无效', 400);
+function encodeProposalCursor(position: ProposalPosition, filter: string) {
+  return Buffer.from(JSON.stringify({ c: position.createdAt, i: position.id, f: filter }), 'utf8').toString('base64url');
+}
+function decodeProposalCursor(cursor: string, filter: string): ProposalPosition {
+  let value: unknown;
+  try { value = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')); } catch { throw invalidProposalCursor(); }
+  const row = value as { c?: unknown; i?: unknown; f?: unknown } | null;
+  if (!row || typeof row.c !== 'string' || typeof row.i !== 'string' || row.f !== filter) throw invalidProposalCursor();
+  return { createdAt: row.c, id: row.i };
+}
+/** Server-side twin of the client's `sourceGroupKey`; each key maps to the same actor rows. */
+function proposalSourceWhere(source: string): Prisma.ProposalWhereInput {
+  if (source.startsWith('connection:')) {
+    const id = source.slice('connection:'.length);
+    if (!id) throw new DomainError('VALIDATION_ERROR', 'source 无效', 400);
+    return { actorId: { startsWith: 'connection:' }, OR: [{ connectionId: id }, { connectionId: null, actorId: `connection:${id}` }, { connectionId: '', actorId: `connection:${id}` }] };
+  }
+  if (source === 'autoMemory') return { actorId: { startsWith: 'auto-memory:' } };
+  if (source === 'autoMemoryArchive') return { actorId: 'auto-memory-archive' };
+  if (source === 'organization') return { actorId: { startsWith: 'organization:' } };
+  if (source === 'learning') return { actorId: 'orchestration-learning' };
+  if (source === 'assistant') return { actorId: 'builtin-agent' };
+  if (source === 'owner') return { actorId: 'local-owner' };
+  if (source.startsWith('raw:') && source.length > 4) return { actorId: source.slice(4) };
+  throw new DomainError('VALIDATION_ERROR', 'source 无效', 400);
+}
+function proposalPageOptions(query: Record<string, unknown>) {
+  const value = z.object({
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.coerce.number().int().min(1).max(PROPOSAL_PAGE_MAX).optional(),
+    source: z.string().min(1).max(300).optional(),
+  }).safeParse({ cursor: query.cursor, limit: query.limit, source: query.source });
+  if (!value.success) throw new DomainError('VALIDATION_ERROR', '分页参数无效', 400);
+  return value.data;
+}
+/** Callers that send none of cursor/limit/source keep the old array response. */
+function wantsProposalPage(query: Record<string, unknown>) {
+  return query.cursor !== undefined || query.limit !== undefined || query.source !== undefined;
+}
 type StoredCommand = { kind: string; entityId?: unknown; input?: { kind?: unknown; evidence?: unknown } };
 function citedMaterialIds(commands: StoredCommand[]): Set<string> {
   const cited = new Set<string>();
@@ -569,6 +614,42 @@ export class CommandService {
     }
     return { ...row, commands: JSON.parse(row.commands), preview, result: row.result ? JSON.parse(row.result) : null, preconditions: undefined, ...(batchCard ? { batchCard } : {}), ...(appChangeCard ? { appChangeCard } : {}) };
   }
+  /**
+   * Cursor-paged list, newest first by (createdAt, id). The memory filter and the source filter run
+   * before a page is filled, so a page never stops short because of rows it later drops. One proposal
+   * is one row, so a mixed proposal is never split across pages. Each request reads at most
+   * PROPOSAL_SCAN_CAP rows; when the cap is hit the cursor resumes from the last row read.
+   */
+  async page(actor: Actor, status: string | undefined, scope: ProposalScope | undefined, options: { cursor?: string; limit?: number; source?: string }) {
+    const mapped = status === 'applied' ? 'executed' : status;
+    const limit = options.limit ?? PROPOSAL_PAGE_DEFAULT;
+    const fingerprint = JSON.stringify([mapped ?? null, scope ?? null, options.source ?? null]);
+    const after = options.cursor ? decodeProposalCursor(options.cursor, fingerprint) : null;
+    const base: Prisma.ProposalWhereInput = { ...(actor.kind === 'user' ? {} : { actorId: actor.id }), ...(mapped ? { status: mapped } : {}), ...(options.source ? proposalSourceWhere(options.source) : {}) };
+    const matched: Array<{ id: string; createdAt: string }> = [];
+    let position = after;
+    let scanned = 0;
+    let exhausted = false;
+    while (matched.length <= limit) {
+      const take = Math.min(PROPOSAL_SCAN_CHUNK, PROPOSAL_SCAN_CAP - scanned);
+      if (take <= 0) break;
+      const where: Prisma.ProposalWhereInput = position ? { AND: [base, { OR: [{ createdAt: { lt: position.createdAt } }, { createdAt: position.createdAt, id: { lt: position.id } }] }] } : base;
+      const rows = await prisma.proposal.findMany({ where, select: { id: true, createdAt: true, ...(scope === 'memory' ? { commands: true } : {}) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take });
+      scanned += rows.length;
+      for (const row of rows) {
+        position = { createdAt: row.createdAt, id: row.id };
+        if (scope === 'memory' && !isMemoryOnlyProposal((row as { commands: string }).commands)) continue;
+        matched.push({ id: row.id, createdAt: row.createdAt });
+        if (matched.length > limit) break;
+      }
+      if (rows.length < take) { exhausted = matched.length <= limit; break; }
+    }
+    const items = matched.slice(0, limit);
+    let next: { createdAt: string; id: string } | null = null;
+    if (matched.length > limit) next = items[items.length - 1];
+    else if (!exhausted && position) next = position;
+    return { items: await Promise.all(items.map((row) => this.get(actor, row.id))), nextCursor: next ? encodeProposalCursor(next, fingerprint) : null };
+  }
   async list(actor: Actor, status?: string, scope?: ProposalScope) {
     const mapped = status === 'applied' ? 'executed' : status;
     const where = { ...(actor.kind === 'user' ? {} : { actorId: actor.id }), ...(mapped ? { status: mapped } : {}) };
@@ -669,7 +750,13 @@ export const commandsRouter = Router();
 commandsRouter.get('/tools', (_req, res) => send(res, [...handlers].filter(([kind]) => !kind.startsWith('skill.')).map(([kind, handler]) => ({ kind, ownerOnly: handler.ownerOnly ?? false, forceProposal: handler.forceProposal ?? false, ...commandDescriptor(kind), ...(handler.inputSchema ? { input: handler.inputSchema } : {}), ...(handler.description ? { description: handler.description } : {}) }))));
 commandsRouter.post('/commands', async (req, res, next) => { try { send(res, await service.submit(getActor(req), req.body)); } catch (error) { next(error); } });
 commandsRouter.post('/commands/preview', async (req, res, next) => { try { send(res, await service.preview(getActor(req), req.body)); } catch (error) { next(error); } });
-commandsRouter.get('/proposals', async (req, res, next) => { try { send(res, await service.list(getActor(req), typeof req.query.status === 'string' ? req.query.status : undefined, proposalScope(req.query.scope))); } catch (error) { next(error); } });
+commandsRouter.get('/proposals', async (req, res, next) => {
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const scope = proposalScope(req.query.scope);
+    send(res, wantsProposalPage(req.query) ? await service.page(getActor(req), status, scope, proposalPageOptions(req.query)) : await service.list(getActor(req), status, scope));
+  } catch (error) { next(error); }
+});
 commandsRouter.get('/proposals/count', async (req, res, next) => { try { send(res, await service.count(getActor(req), proposalScope(req.query.scope))); } catch (error) { next(error); } });
 commandsRouter.get('/proposals/:id', async (req, res, next) => { try { send(res, await service.get(getActor(req), String(req.params.id))); } catch (error) { next(error); } });
 commandsRouter.patch('/proposals/:id', async (req, res, next) => { try { send(res, await service.edit(getActor(req), String(req.params.id), req.body)); } catch (error) { next(error); } });

@@ -142,6 +142,91 @@ describe('memory-scoped proposal list and count', () => {
     }
   });
 
+  it('pages past 100 rows with a stable cursor, filters memory and source before each page, and keeps the old array response', async () => {
+    const future = Date.now() + 2 * 365 * 24 * 3600_000;
+    // 130 rows in one future window: tasks, memory-only, mixed; several share a timestamp so the id breaks ties.
+    const crowd: string[] = [];
+    const memoryRows: string[] = [];
+    for (let index = 0; index < 130; index += 1) {
+      const at = new Date(future + Math.floor(index / 3) * 1000).toISOString();
+      const kind = index % 5;
+      const commands = kind === 0 ? [{ kind: 'memory.create', input: { title: `页记忆 ${index}` } }]
+        : kind === 1 ? [{ kind: 'material.create', input: { title: `混合 ${index}` } }, { kind: 'memory.create', input: { title: `混合记忆 ${index}` } }]
+          : [{ kind: 'task.create', input: { title: `页任务 ${index}` } }];
+      const id = await rawProposal(commands, at);
+      crowd.push(id);
+      if (kind === 0) memoryRows.push(id);
+    }
+    // A connection-sourced row older than the whole crowd: it sits past the first 100 unfiltered rows.
+    const fromLink = await service.submit(link, submit([{ kind: 'memory.create', input: { topicId, title: '来源分页记忆', content: '后面一页', evidence: [{ type: 'material', id: materialId, revision: 1 }] } }]));
+    proposalIds.push(fromLink.proposalId);
+    await prisma.proposal.update({ where: { id: fromLink.proposalId }, data: { createdAt: new Date(future - 1000).toISOString() } });
+    const readAll = async (path: string) => {
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (let guard = 0; guard < 50; guard += 1) {
+        const response = await owner('get', `${path}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+        expect(response.status, JSON.stringify(response.body)).toBe(200);
+        const page = response.body.data as { items: Array<{ id: string; commands: Array<{ kind: string }> }>; nextCursor: string | null };
+        expect(page.items.length).toBeLessThanOrEqual(40);
+        seen.push(...ids(page.items));
+        cursor = page.nextCursor;
+        if (!cursor) return { seen, pages: guard + 1 };
+      }
+      throw new Error('cursor did not end');
+    };
+    try {
+      const all = await readAll('/api/v1/proposals?status=pending&limit=40');
+      expect(new Set(all.seen).size).toBe(all.seen.length);
+      const window = all.seen.filter((id) => crowd.includes(id));
+      expect(window).toHaveLength(130);
+      // Newest first, ties broken by id, no gaps: the 101st crowd row is reachable.
+      const ordered = await prisma.proposal.findMany({ where: { id: { in: crowd } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } });
+      expect(window).toEqual(ids(ordered));
+      expect(window[100]).toBe(ordered[100].id);
+      expect(all.seen).toContain(fromLink.proposalId);
+
+      const memory = await readAll('/api/v1/proposals?status=pending&scope=memory&limit=40');
+      expect(new Set(memory.seen).size).toBe(memory.seen.length);
+      for (const id of memoryRows) expect(memory.seen).toContain(id);
+      for (const id of crowd.filter((row) => !memoryRows.includes(row))) expect(memory.seen).not.toContain(id);
+      expect(memory.seen).toContain(fromLink.proposalId);
+
+      // Source filter runs on the server, so the older connection row comes back on the first page.
+      const bySource = await owner('get', `/api/v1/proposals?status=pending&source=${encodeURIComponent(`connection:${link.connectionId}`)}&limit=5`);
+      expect(bySource.status, JSON.stringify(bySource.body)).toBe(200);
+      expect(ids(bySource.body.data.items)).toContain(fromLink.proposalId);
+      for (const row of bySource.body.data.items as Array<{ actorId: string }>) expect(row.actorId.startsWith('connection:')).toBe(true);
+      const owned = await readAll('/api/v1/proposals?status=pending&source=owner&limit=40');
+      expect(owned.seen).not.toContain(fromLink.proposalId);
+      for (const id of crowd) expect(owned.seen).toContain(id);
+
+      // Approving a row between pages does not shift the next page.
+      const first = (await owner('get', '/api/v1/proposals?status=pending&limit=40')).body.data as { items: Array<{ id: string; revision: number }>; nextCursor: string };
+      const target = first.items[0];
+      const rejected = await owner('post', `/api/v1/proposals/${target.id}/reject`, { expectedRevision: target.revision, reason: '' });
+      expect(rejected.status, JSON.stringify(rejected.body)).toBe(200);
+      const second = (await owner('get', `/api/v1/proposals?status=pending&limit=40&cursor=${encodeURIComponent(first.nextCursor)}`)).body.data as { items: Array<{ id: string }> };
+      const fresh = await readAll('/api/v1/proposals?status=pending&limit=40');
+      expect(fresh.seen).not.toContain(target.id);
+      expect(ids(second.items)).toEqual(fresh.seen.slice(39, 79));
+      const stale = await owner('post', `/api/v1/proposals/${target.id}/reject`, { expectedRevision: target.revision, reason: '' });
+      expect(stale.status).toBe(409);
+
+      // Old callers without paging parameters still get the plain array of 100.
+      const legacy = await owner('get', '/api/v1/proposals?status=pending');
+      expect(Array.isArray(legacy.body.data)).toBe(true);
+      expect(legacy.body.data).toHaveLength(100);
+      // A cursor from another filter, a broken cursor and a bad limit are rejected.
+      expect((await owner('get', `/api/v1/proposals?status=pending&scope=memory&cursor=${encodeURIComponent(first.nextCursor)}`)).body.code).toBe('INVALID_CURSOR');
+      expect((await owner('get', '/api/v1/proposals?status=pending&cursor=not-a-cursor')).body.code).toBe('INVALID_CURSOR');
+      expect((await owner('get', '/api/v1/proposals?status=pending&limit=500')).status).toBe(400);
+      expect((await owner('get', '/api/v1/proposals?status=pending&source=bogus')).status).toBe(400);
+    } finally {
+      await prisma.proposal.deleteMany({ where: { id: { in: crowd } } });
+    }
+  });
+
   it('keeps task and mixed proposals reviewable by id and approves the mixed one as one unit', async () => {
     const taskRow = await owner('get', `/api/v1/proposals/${made.task}`);
     expect(taskRow.status).toBe(200);

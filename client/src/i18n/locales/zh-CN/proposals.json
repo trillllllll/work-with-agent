@@ -3,7 +3,10 @@
   "description": "AI 想改的东西先停在这里。确认后才会写入；有依赖的几项会作为一组一起确认。",
   "statusAria": "提议状态",
   "loading": "正在加载…",
-  "capped": "仅显示最近 100 条",
+  "loadMore": "加载更多",
+  "loadingMore": "正在加载更多…",
+  "loadFailed": "下一页没有加载成功",
+  "retry": "重试",
   "listSeparator": "、",
   "inbox": "收集箱",
   "status": {
