@@ -8,7 +8,7 @@ import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDro
 import type { Tag, Task, Topic } from '@/lib/api.js';
 import { useMediaQuery } from '@/hooks/useMediaQuery.js';
 import { useLocalDate, useTasks } from '@/hooks/useTodo.js';
-import { addDays, addMinutes, applyDrop, eachDate, formatTime, isOverdue, layoutTimed, localDateTime, minutesBetween, minutesOf, occursOn, rangeOf, resizeSchedule, scheduleDateKey, scheduleLabel, shiftMonth, type SchedulePatch, type TimedBlock } from '@/lib/schedule.js';
+import { addDays, addMinutes, eachDate, formatTime, isOverdue, layoutTimed, localDateTime, minutesBetween, minutesOf, occursOn, rangeOf, resizeSchedule, scheduleDateKey, scheduleLabel, shiftMonth, type SchedulePatch, type TimedBlock } from '@/lib/schedule.js';
 import { intlLocale } from '@/i18n/index.js';
 import { cn } from '@/lib/utils.js';
 import { Button } from '@/components/ui/button.js';
@@ -25,7 +25,7 @@ import { TimeBandDialog, TimeBandLoadError } from './TimeBandDialog.js';
 import { usePlanTimeBands } from './usePlanTimeBands.js';
 import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, PanelRight, Plus } from 'lucide-react';
 import { laneCap, layoutLanes, type LaneMore } from '@/lib/plan-layout.js';
-import { clampPlanDragOverlay, createPlanCollisionDetection, formatPlanDay, horizontalPlanDrag, planAutoScroll, planLaneDrop, weekdayIdOf, type PlanLaneDrop } from '@/lib/plan-drag.js';
+import { clampPlanDragOverlay, createPlanCollisionDetection, createPlanDragSession, formatPlanDay, planActivatorPoint, planAutoScroll, planDropCandidate, planDropCandidateKey, planFinalDropCandidate, planLaneSource, startPlanDragSession, trackPlanDragIntent, weekdayIdOf, type PlanDropCandidate, type PlanLaneDrop, type PlanLaneSource } from '@/lib/plan-drag.js';
 import { loadPlanLaneOrders, movePlanLaneOrder, planLaneOrderLimit, savePlanLaneOrder, type PlanLaneOrders } from '@/lib/plan-lane-order.js';
 import { PanelHeader } from '@/components/ui/panel-header.js';
 import { ActionMenu, ActionMenuItem } from '@/components/ui/action-menu.js';
@@ -65,7 +65,7 @@ function DropTarget({ id, className, style, children }: { id: string; className?
   const { setNodeRef, isOver } = useDroppable({ id });
   return <div ref={setNodeRef} data-drop-id={id} data-over={isOver ? '' : undefined} style={style} className={cn(className, isOver && 'bg-primary/10 outline-2 outline-primary/40')}>{children}</div>;
 }
-type LaneGroup = { groupKey: string; dateKey: string };
+type LaneGroup = { groupKey: string; dateKey: string; startMin: number; endMin: number };
 function DragTask({ task, instance, busy, offset = 0, className, style, lane, laneCount, laneGroup, children }: { task: Task; instance: string; busy: boolean; offset?: number; className?: string; style?: CSSProperties; lane?: number; laneCount?: number; laneGroup?: LaneGroup; children: ReactNode }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `${task.id}:${instance}`, data: { task, offset, laneGroup }, disabled: busy });
   return <div ref={setNodeRef} style={{ ...style, touchAction: 'manipulation' }} className={cn('plan-drag-source', className, isDragging && 'opacity-40')} {...listeners} {...attributes} data-dragging={isDragging || undefined} data-lane={lane} data-lane-count={laneCount}>{children}</div>;
@@ -104,7 +104,7 @@ function clock(min: number) {
 function timedRange(block: TimedBlock) {
   return `${block.startsHere ? formatTime(block.task.scheduledStart!) : '00:00'}—${block.endsHere ? formatTime(block.task.scheduledEnd!) : '24:00'}`;
 }
-function TimedTask({ block, dateKey, busy, left, width, lane, laneCount, groupKey, groupTaskIds, laneDrop, detailOpen, onOpen, onToggle, skipClick }: { block: TimedBlock; dateKey: string; busy: boolean; left: number; width: number; lane: number; laneCount: number; groupKey: string; groupTaskIds: string[]; laneDrop: PlanLaneDrop | null; detailOpen: boolean; onOpen: Props['onOpen']; onToggle: Props['onToggle']; skipClick: { current: boolean } }) {
+function TimedTask({ block, dateKey, busy, left, width, lane, laneCount, groupKey, groupSpan, groupTaskIds, laneDrop, detailOpen, onOpen, onToggle, skipClick }: { block: TimedBlock; dateKey: string; busy: boolean; left: number; width: number; lane: number; laneCount: number; groupKey: string; groupSpan: { startMin: number; endMin: number }; groupTaskIds: string[]; laneDrop: PlanLaneDrop | null; detailOpen: boolean; onOpen: Props['onOpen']; onToggle: Props['onToggle']; skipClick: { current: boolean } }) {
   const { t } = useTranslation('plan');
   const task = block.task;
   const { setNodeRef: setDropRef } = useDroppable({ id: `lane:${dateKey}:${task.id}`, disabled: busy, data: { laneDrop: { groupKey, dateKey, taskId: task.id, groupTaskIds } } });
@@ -117,7 +117,7 @@ function TimedTask({ block, dateKey, busy, left, width, lane, laneCount, groupKe
   const title = <>{block.point && <span>● {formatTime(task.scheduledStart!)} </span>}{!block.startsHere && '↳ '}{task.title}</>;
   const blockTitle = t('plan.blockTitle', { title: task.title, schedule: scheduleLabel(task) });
   const dropping = laneDrop?.targetTaskId === task.id && laneDrop.groupKey === groupKey ? laneDrop : null;
-  return <DragTask task={task} instance={dateKey} offset={offset} busy={busy} lane={lane} laneCount={laneCount} laneGroup={{ groupKey, dateKey }} className="plan-lane-card pointer-events-auto absolute z-[2]" style={{ top, height, left: `calc(${left * 100}% + 2px)`, width: `calc(${width * 100}% - 4px)` }}>
+  return <DragTask task={task} instance={dateKey} offset={offset} busy={busy} lane={lane} laneCount={laneCount} laneGroup={{ groupKey, dateKey, ...groupSpan }} className="plan-lane-card pointer-events-auto absolute z-[2]" style={{ top, height, left: `calc(${left * 100}% + 2px)`, width: `calc(${width * 100}% - 4px)` }}>
     <article ref={setDropRef} data-testid="task-block" data-task-id={task.id} data-date={dateKey} data-point={block.point} data-tier={tier} data-done={task.status === 'done' ? '' : undefined} data-lane-drop={dropping?.side} style={dropping ? { boxShadow: dropping.side === 'before' ? 'inset 0 3px 0 var(--primary)' : 'inset 0 -3px 0 var(--primary)' } : undefined} className={cn('plan-timed-task relative h-full overflow-hidden', block.point && 'flex items-center border-dashed')}>
       {!block.point && block.startsHere && <ResizeHandle task={task} edge="start" busy={busy} onOpen={onOpen} />}
       <Tooltip content={detailOpen ? null : blockTitle} side="bottom">
@@ -207,6 +207,13 @@ function Timeline({ days, tasks, today, busy, bands, allDayOpen, onAllDayOpen, d
           const blocks = layoutTimed(tasks, day);
           const occupied = blocks.filter((block) => !block.point).map((block) => ({ start: block.startMin, end: block.endMin }));
           const { placed, mores } = layoutLanes(blocks, laneCaps[day] ?? laneCap(0), { pinnedTaskId: activeTaskId ?? undefined, manualOrders });
+          // Minutes each lane group covers on this day; a horizontal drag inside them only reorders.
+          const groupSpans = new Map<string, { startMin: number; endMin: number }>();
+          for (const item of placed) {
+            const end = item.block.point ? item.block.startMin + 28 / hourHeight * 60 : item.block.endMin;
+            const span = groupSpans.get(item.groupKey);
+            groupSpans.set(item.groupKey, span ? { startMin: Math.min(span.startMin, item.block.startMin), endMin: Math.max(span.endMin, end) } : { startMin: item.block.startMin, endMin: end });
+          }
           return <div key={day} data-testid="time-band-day" data-date={day} className="relative isolate border-[var(--glass-divider)]">
             <TimeBandLayer bands={bands} dateKey={day} occupied={occupied} />
             {Array.from({ length: 48 }, (_, index) => {
@@ -216,7 +223,7 @@ function Timeline({ days, tasks, today, busy, bands, allDayOpen, onAllDayOpen, d
             })}
             {Array.from({ length: 24 }, (_, hour) => <div key={hour} className="pointer-events-none absolute inset-x-0 z-[1] border-b border-[var(--glass-divider)]" style={{ top: hour * hourHeight, height: hourHeight }} />)}
             <div data-testid="plan-task-lane" className="pointer-events-none absolute inset-y-0 right-0 z-[2]" style={{ left: banded && !week ? 'var(--plan-context-inset, 20px)' : 0 }}>
-              {placed.map((item) => <TimedTask key={item.block.id} block={item.block} dateKey={day} left={item.left} width={item.width} lane={item.lane} laneCount={item.laneCount} groupKey={item.groupKey} groupTaskIds={item.groupTaskIds} laneDrop={laneDrop} detailOpen={detailOpen} busy={busy} onOpen={onOpen} onToggle={onToggle} skipClick={skipClick} />)}
+              {placed.map((item) => <TimedTask key={item.block.id} block={item.block} dateKey={day} left={item.left} width={item.width} lane={item.lane} laneCount={item.laneCount} groupKey={item.groupKey} groupSpan={groupSpans.get(item.groupKey)!} groupTaskIds={item.groupTaskIds} laneDrop={laneDrop} detailOpen={detailOpen} busy={busy} onOpen={onOpen} onToggle={onToggle} skipClick={skipClick} />)}
               {mores.map((more) => <LaneMoreButton key={more.id} more={more} onOpen={(button, taskIds) => { overlapOpener.current = button; openingTask.current = false; setOverlap({ day, taskIds }); }} />)}
             </div>
             <NowLine dateKey={day} today={today} />
@@ -282,10 +289,12 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
   const [laneDrop, setLaneDrop] = useState<PlanLaneDrop | null>(null);
   const [preview, setPreview] = useState<{ task: Task; patch: SchedulePatch } | null>(null);
   const [creating, setCreating] = useState<ScheduleValue | null>(null);
-  const horizontalDrag = useRef(false);
-  const collisionDetection = useMemo(() => createPlanCollisionDetection(() => horizontalDrag.current), []);
+  // Intent and source group are frozen per drag; collision detection updates intent so it matches the same frame's handlers.
+  const dragSession = useRef(createPlanDragSession());
+  const collisionDetection = useMemo(() => createPlanCollisionDetection((pointer) => trackPlanDragIntent(dragSession.current, pointer), () => dragSession.current.source), []);
   const previewRef = useRef(preview);
-  const dragData = useRef<{ task: Task; edge?: 'start' | 'end'; offset?: number } | null>(null);
+  const candidateRef = useRef<PlanDropCandidate | null>(null);
+  const dragData = useRef<{ task: Task; edge?: 'start' | 'end'; offset?: number; source?: PlanLaneSource | null } | null>(null);
   const skipClick = useRef(false);
   const savedTouchAction = useRef<string | null>(null);
   const narrow = useMediaQuery('(max-width: 639px)');
@@ -311,7 +320,7 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
   );
   const clearDrag = () => {
-    setDragging(null); setActiveTaskId(null); setLaneDrop(null); setPreview(null); previewRef.current = null; dragData.current = null; horizontalDrag.current = false;
+    setDragging(null); setActiveTaskId(null); setLaneDrop(null); setPreview(null); previewRef.current = null; candidateRef.current = null; dragData.current = null; dragSession.current = createPlanDragSession();
     if (savedTouchAction.current !== null) { document.body.style.touchAction = savedTouchAction.current; savedTouchAction.current = null; }
   };
   const save = async (task: Task, patch: SchedulePatch) => {
@@ -327,44 +336,35 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
       if (savedTouchAction.current === null) { savedTouchAction.current = document.body.style.touchAction; document.body.style.touchAction = 'none'; }
     }
     const data = event.active.data.current;
-    dragData.current = data ? { task: data.task, edge: data.edge, offset: data.offset } : null;
+    const source = planLaneSource(data);
+    startPlanDragSession(dragSession.current, planActivatorPoint(event.activatorEvent), source);
+    candidateRef.current = null;
+    dragData.current = data ? { task: data.task, edge: data.edge, offset: data.offset, source } : null;
     setDragging(data?.edge ? null : data?.task ?? null);
     setActiveTaskId(data?.task?.id ?? null);
   };
+  /** Show one canonical candidate; skip state updates while it is unchanged so the grid does not re-render every pointer move. */
+  const showCandidate = (event: DragMoveEvent | DragOverEvent) => {
+    const data = dragData.current;
+    if (!data || data.edge) return;
+    const next = planDropCandidate(event, dragSession.current.horizontal, data);
+    if (planDropCandidateKey(next) === planDropCandidateKey(candidateRef.current)) return;
+    candidateRef.current = next;
+    setLaneDrop(next?.kind === 'lane' ? next.drop : null);
+    setPreview(next?.kind === 'move' ? { task: data.task, patch: next.patch } : null);
+  };
   const onDragMove = (event: DragMoveEvent) => {
     const data = dragData.current;
-    if (!data?.edge) {
-      horizontalDrag.current = horizontalPlanDrag(event.delta);
-      const reorder = planLaneDrop(event);
-      setLaneDrop(reorder);
-      if (reorder) setPreview(null);
-      return;
-    }
+    if (!data?.edge) { showCandidate(event); return; }
     const patch = resizeSchedule(data.task, data.edge, event.delta.y / hourHeight * 60);
     previewRef.current = patch ? { task: data.task, patch } : null;
     setPreview(previewRef.current);
   };
-  const dropPatch = (event: DragEndEvent | DragOverEvent): SchedulePatch | null => {
-    const data = dragData.current;
-    if (!data?.task || !event.over) return null;
-    const target = String(event.over.id);
-    const patch = applyDrop(data.task, target);
-    if (!patch || !data.offset || !data.task.scheduledStart) return patch;
-    // Grabbing a continuation moves the grabbed day's segment, not the original first day.
-    if (target.startsWith('slot:') && patch.scheduledStart) {
-      patch.scheduledStart = addMinutes(patch.scheduledStart, -data.offset);
-      patch.scheduledEnd = data.task.scheduledEnd ? addMinutes(patch.scheduledStart, minutesBetween(data.task.scheduledStart, data.task.scheduledEnd)) : null;
-      patch.dueDate = patch.scheduledStart.slice(0, 10);
-    } else if ((target.startsWith('dayhead:') || target.startsWith('cell:')) && patch.dueDate) {
-      const dayOffset = Math.round(minutesBetween(`${data.task.scheduledStart.slice(0, 10)}T00:00`, addMinutes(data.task.scheduledStart, data.offset).slice(0, 10) + 'T00:00') / 1440);
-      return applyDrop(data.task, `cell:${addDays(patch.dueDate, -dayOffset)}`);
-    }
-    return patch;
-  };
   const onDragEnd = (event: DragEndEvent) => {
     const data = dragData.current;
-    const reorder = data?.edge ? null : planLaneDrop(event);
-    const patch = reorder ? null : data?.edge ? previewRef.current?.patch : dropPatch(event);
+    const final = data?.edge ? null : planFinalDropCandidate(event, dragSession.current.horizontal, data, candidateRef.current);
+    const reorder = final?.kind === 'lane' ? final.drop : null;
+    const patch = data?.edge ? previewRef.current?.patch : final?.kind === 'move' ? final.patch : null;
     clearDrag();
     window.setTimeout(() => { skipClick.current = false; }, 400);
     if (reorder && !disabled) {
@@ -377,15 +377,7 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
   const error = planned.error || trayQuery.error;
   const overlayDate = dragging ? (preview?.patch.dueDate ?? scheduleDateKey(dragging)) : null;
   const overlayDetail = !dragging ? null : narrow ? (overlayDate ? t('plan.movePreview', { date: formatPlanDay(overlayDate, intlLocale()), weekday: t(`weekday.${weekdayIdOf(overlayDate)}.short`) }) : null) : scheduleLabel({ ...dragging, ...preview?.patch });
-  return <DndContext sensors={sensors} autoScroll={planAutoScroll(mode, narrow, dragging)} collisionDetection={collisionDetection} onDragStart={onDragStart} onDragMove={onDragMove} onDragOver={(event) => {
-    if (dragData.current?.edge) return;
-    horizontalDrag.current = horizontalPlanDrag(event.delta);
-    const reorder = planLaneDrop(event);
-    setLaneDrop(reorder);
-    if (reorder) { setPreview(null); return; }
-    const patch = dropPatch(event);
-    setPreview(patch && dragData.current ? { task: dragData.current.task, patch } : null);
-  }} onDragEnd={onDragEnd} onDragCancel={() => { clearDrag(); window.setTimeout(() => { skipClick.current = false; }, 400); }}>
+  return <DndContext sensors={sensors} autoScroll={planAutoScroll(mode, narrow, dragging)} collisionDetection={collisionDetection} onDragStart={onDragStart} onDragMove={onDragMove} onDragOver={showCandidate} onDragEnd={onDragEnd} onDragCancel={() => { clearDrag(); window.setTimeout(() => { skipClick.current = false; }, 400); }}>
     <div data-testid="plan-page" className="plan-page mx-auto p-4 pb-10 sm:p-6">
       <header className="plan-header">
         <div className="plan-date-cluster">

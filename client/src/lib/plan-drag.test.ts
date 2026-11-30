@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CollisionDetection, DragOverEvent, Modifier } from '@dnd-kit/core';
-import { clampPlanDragOverlay, createPlanCollisionDetection, formatPlanDay, horizontalPlanDrag, planAutoScroll, planLaneDrop, weekdayIdOf } from './plan-drag.js';
+import type { CollisionDetection, DragEndEvent, DragOverEvent, Modifier } from '@dnd-kit/core';
+import { clampPlanDragOverlay, createPlanCollisionDetection, createPlanDragSession, formatPlanDay, horizontalPlanDrag, nextPlanDragIntent, planActivatorPoint, planAutoScroll, planDropCandidate, planDropCandidateKey, planFinalDropCandidate, planLaneDrop, startPlanDragSession, trackPlanDragIntent, weekdayIdOf } from './plan-drag.js';
 
 function scrollElement(testId: string | null): Element {
   return { getAttribute: (name: string) => (name === 'data-testid' ? testId : null) } as unknown as Element;
@@ -140,5 +140,123 @@ describe('plan lane drag', () => {
     expect(planLaneDrop(dragEvent({ x: 2, y: 30 }))).toBeNull();
     expect(planLaneDrop(dragEvent({ x: 30, y: 2 }, { ...lane, groupKey: 'other' }))).toBeNull();
     expect(planLaneDrop(dragEvent({ x: 30, y: 2 }, { ...lane, dateKey: '2026-10-17' }))).toBeNull();
+  });
+});
+
+describe('plan drag intent', () => {
+  // Diagonal jitter: |dx|/|dy| alternates between 1.4 and 1.1, straddling the 1.25 entry ratio.
+  const jitter = Array.from({ length: 30 }, (_, index) => ({ x: -(20 + index * 4), y: (20 + index * 4) / (index % 2 ? 1.1 : 1.4) }));
+  const flips = (values: boolean[]) => values.slice(1).filter((value, index) => value !== values[index]).length;
+
+  it('holds the intent while a diagonal drag jitters around the threshold', () => {
+    expect(flips(jitter.map(horizontalPlanDrag))).toBeGreaterThan(20);
+    let horizontal = false;
+    const intents = jitter.map((delta) => (horizontal = nextPlanDragIntent(horizontal, delta)));
+    expect(flips(intents)).toBeLessThanOrEqual(1);
+    expect(intents.at(-1)).toBe(true);
+  });
+
+  it('enters like horizontalPlanDrag and leaves only on a clearly vertical or short drag', () => {
+    expect(nextPlanDragIntent(false, { x: 20, y: 2 })).toBe(true);
+    expect(nextPlanDragIntent(false, { x: 20, y: 17 })).toBe(false);
+    expect(nextPlanDragIntent(true, { x: 20, y: 17 })).toBe(true);
+    expect(nextPlanDragIntent(true, { x: 20, y: 26 })).toBe(false);
+    expect(nextPlanDragIntent(true, { x: 6, y: 0 })).toBe(false);
+  });
+
+  it('tracks pointer travel from the press point and is stable when a frame repeats', () => {
+    const session = createPlanDragSession();
+    startPlanDragSession(session, { x: 100, y: 100 }, { taskId: 'a' });
+    expect(trackPlanDragIntent(session, { x: 125, y: 102 })).toBe(true);
+    expect(trackPlanDragIntent(session, { x: 125, y: 102 })).toBe(true);
+    expect(trackPlanDragIntent(session, { x: 125, y: 118 })).toBe(true);
+    expect(trackPlanDragIntent(session, null)).toBe(true);
+    expect(trackPlanDragIntent(session, { x: 102, y: 140 })).toBe(false);
+    const lazy = createPlanDragSession();
+    expect(trackPlanDragIntent(lazy, { x: 0, y: 0 })).toBe(false);
+    expect(lazy.origin).toEqual({ x: 0, y: 0 });
+  });
+
+  it('reads the press point from mouse and touch activators', () => {
+    expect(planActivatorPoint({ clientX: 3, clientY: 4 } as unknown as Event)).toEqual({ x: 3, y: 4 });
+    expect(planActivatorPoint({ touches: [{ clientX: 5, clientY: 6 }] } as unknown as Event)).toEqual({ x: 5, y: 6 });
+    expect(planActivatorPoint(null)).toBeNull();
+  });
+});
+
+describe('plan drop candidate', () => {
+  const day = '2026-10-16';
+  const rect = { left: 0, top: 0, right: 100, bottom: 56, width: 100, height: 56 };
+  // Source "a" sits in a 10:00–11:00 group with "b"; frozen at drag start.
+  const source = { taskId: 'a', groupKey: 'group', dateKey: day, startMin: 600, endMin: 660 };
+  const task = { id: 'a', scheduledStart: `${day}T10:00`, scheduledEnd: `${day}T11:00`, dueDate: day, estimatedMinutes: null };
+  const drag = { task, offset: 0, source };
+  const laneOf = (taskId: string) => ({ groupKey: 'group', dateKey: day, taskId, groupTaskIds: ['a', 'b'] });
+  const container = (id: string, laneDrop?: unknown) => ({ id, key: id, disabled: false, data: { current: laneDrop ? { laneDrop } : {} }, node: { current: null }, rect: { current: rect } });
+  const collide = (horizontal: boolean, ids: [string, unknown?][]) => {
+    const containers = ids.map(([id, laneDrop]) => container(id, laneDrop)) as unknown as Parameters<CollisionDetection>[0]['droppableContainers'];
+    return createPlanCollisionDetection(() => horizontal, () => source)({
+      active: { data: { current: { task, laneGroup: source } } },
+      collisionRect: rect,
+      droppableRects: new Map(containers.map((item) => [item.id, rect])),
+      droppableContainers: containers,
+      pointerCoordinates: { x: 75, y: 20 },
+    } as unknown as Parameters<CollisionDetection>[0]).map((item) => String(item.id));
+  };
+  const event = (overId: string | null, laneDrop?: unknown, side: 'before' | 'after' = 'after'): DragEndEvent => ({
+    delta: { x: 0, y: 0 },
+    active: { data: { current: { task, laneGroup: source } } },
+    over: overId ? { id: overId, data: { current: laneDrop ? { laneDrop } : {} } } : null,
+    collisions: overId ? [{ id: overId, data: { laneSide: side } }] : [],
+  }) as unknown as DragEndEvent;
+
+  it('never offers the dragged card its own lane', () => {
+    expect(collide(true, [[`lane:${day}:a`, laneOf('a')], [`slot:${day}:13:00`]])).toEqual([`slot:${day}:13:00`]);
+    expect(collide(false, [[`lane:${day}:a`, laneOf('a')], [`slot:${day}:10:30`]])).toEqual([`slot:${day}:10:30`]);
+  });
+
+  it('drops slots inside the source group only during a horizontal drag', () => {
+    expect(collide(true, [[`slot:${day}:10:30`], [`lane:${day}:b`, laneOf('b')]])).toEqual([`lane:${day}:b`]);
+    expect(collide(true, [[`slot:${day}:10:30`]])).toEqual([]);
+    expect(collide(false, [[`slot:${day}:10:30`], [`lane:${day}:b`, laneOf('b')]])).toEqual([`slot:${day}:10:30`, `lane:${day}:b`]);
+    expect(collide(true, [['slot:2026-10-17:10:30']])).toEqual(['slot:2026-10-17:10:30']);
+    expect(collide(true, [[`slot:${day}:11:00`]])).toEqual([`slot:${day}:11:00`]);
+  });
+
+  it('resolves to a lane reorder only with horizontal intent', () => {
+    expect(planDropCandidate(event(`lane:${day}:b`, laneOf('b'), 'before'), true, drag)).toEqual({ kind: 'lane', overId: `lane:${day}:b`, drop: { groupKey: 'group', sourceTaskId: 'a', targetTaskId: 'b', taskIds: ['a', 'b'], side: 'before' } });
+    expect(planDropCandidate(event(`lane:${day}:b`, laneOf('b')), false, drag)).toBeNull();
+    expect(planDropCandidate(event(`lane:${day}:a`, laneOf('a')), true, drag)).toBeNull();
+  });
+
+  it('moves on slots with the duration kept, but not inside its own group when horizontal', () => {
+    expect(planDropCandidate(event(`slot:${day}:13:00`), false, drag)).toEqual({ kind: 'move', overId: `slot:${day}:13:00`, patch: { dueDate: day, scheduledStart: `${day}T13:00`, scheduledEnd: `${day}T14:00` } });
+    expect(planDropCandidate(event(`slot:${day}:10:30`), true, drag)).toBeNull();
+    expect(planDropCandidate(event(`slot:${day}:10:30`), false, drag)?.kind).toBe('move');
+    expect(planDropCandidate(event('slot:2026-10-17:10:30'), true, drag)).toMatchObject({ kind: 'move', patch: { dueDate: '2026-10-17', scheduledStart: '2026-10-17T10:30', scheduledEnd: '2026-10-17T11:30' } });
+  });
+
+  it('keeps unschedule, all-day and continuation semantics', () => {
+    expect(planDropCandidate(event('unschedule'), true, drag)).toEqual({ kind: 'move', overId: 'unschedule', patch: { dueDate: null, scheduledStart: null, scheduledEnd: null } });
+    expect(planDropCandidate(event(`allday:${day}`), false, drag)).toMatchObject({ patch: { dueDate: day, scheduledStart: null, scheduledEnd: null } });
+    // Grabbing the second day of a 22:00 → 02:00 task and dropping it at 09:00 keeps the 4h block and moves its start back by the 2h offset.
+    const overnight = { task: { ...task, scheduledStart: `${day}T22:00`, scheduledEnd: '2026-10-17T02:00' }, offset: 120, source: { taskId: 'a' } };
+    expect(planDropCandidate(event('slot:2026-10-18:09:00'), false, overnight)).toMatchObject({ patch: { dueDate: '2026-10-18', scheduledStart: '2026-10-18T07:00', scheduledEnd: '2026-10-18T11:00' } });
+  });
+
+  it('has no candidate without a target or a drag', () => {
+    expect(planDropCandidate(event(null), false, drag)).toBeNull();
+    expect(planDropCandidate(event(`slot:${day}:13:00`), false, null)).toBeNull();
+    expect(planDropCandidate(event('lane-more'), false, drag)).toBeNull();
+    expect(planDropCandidateKey(null)).toBe('');
+  });
+
+  it('commits the last shown candidate on the same target and nothing over no target', () => {
+    const shown = planDropCandidate(event(`lane:${day}:b`, laneOf('b'), 'before'), true, drag);
+    expect(planFinalDropCandidate(event(`lane:${day}:b`, laneOf('b'), 'after'), true, drag, shown)).toBe(shown);
+    expect(planFinalDropCandidate(event(`slot:${day}:13:00`), false, drag, shown)).toMatchObject({ kind: 'move', overId: `slot:${day}:13:00` });
+    expect(planFinalDropCandidate(event(null), true, drag, shown)).toBeNull();
+    expect(planFinalDropCandidate(event(`slot:${day}:13:00`), false, null, shown)).toBeNull();
+    expect(planDropCandidateKey(shown)).toBe(`lane|lane:${day}:b|before`);
   });
 });
