@@ -21,7 +21,7 @@ type FixtureSession = {
   id: string; nodeId: string; nodeName: string; online: boolean; projectName: string; threadId: string; epoch: number;
   status: string; error: string | null; startCommandId: string; harness: string; locationId: string; title: string;
   activity: 'approval' | 'running' | null; updatedAt: string; archived?: boolean; historyAvailable: boolean;
-  settingsAvailable: boolean; workspaceAvailable: boolean; messageOriginAvailable: boolean;
+  settingsAvailable: boolean; workspaceAvailable: boolean; messageOriginAvailable: boolean; pinned?: boolean;
 };
 function fixtureSessions(offlineMostRecent = false): FixtureSession[] {
   const base = {
@@ -54,8 +54,9 @@ function detail(session: FixtureSession) {
     },
   };
 }
-async function mockHarness(page: Page, options: { offlineMostRecent?: boolean; listError?: boolean } = {}) {
-  const sessions = fixtureSessions(Boolean(options.offlineMostRecent));
+async function mockHarness(page: Page, options: { offlineMostRecent?: boolean; listError?: boolean; sessions?: FixtureSession[] } = {}) {
+  // 传入的数组按引用读取：测试里改动其中的会话，下一次列表轮询就会返回新内容。
+  const sessions = options.sessions ?? fixtureSessions(Boolean(options.offlineMostRecent));
   await page.route(/\/api\/v1\/harness-sessions(?:\?.*)?$/, route => {
     if (options.listError) return route.fulfill({ status: 503, json: { data: null, error: '合成列表不可用' } });
     const url = new URL(route.request().url());
@@ -98,8 +99,11 @@ test('desktop sidebar footer resumes the last Harness session and reuses the rea
   await expect(entry).toHaveAttribute('aria-current', 'page');
   const chat = page.getByRole('region', { name: '会话详情' });
   await expect(chat.getByText('历史锚点：最近的 Claude 会话', { exact: true })).toBeVisible();
-  // 只有应用侧栏一层：对话打开时不再并排显示会话列表。
-  await expect(page.locator('.harness-list-pane')).toBeHidden();
+  // 宽窗：会话列表和对话并排，列表里选中的是同一个会话 ID。
+  await expect(page.getByTestId('harness-workspace')).toHaveAttribute('data-layout', 'split');
+  await expect(page.locator('.harness-list-pane')).toBeVisible();
+  await expect(chat).toHaveAttribute('data-session-id', 'session-claude');
+  await expect(page.locator('[data-session-id="session-claude"] .harness-session-row-open')).toHaveAttribute('aria-current', 'page');
   // 回到别的页面后，⌘⇧H 回到上次打开的会话。
   await page.goto('/#/today');
   await page.keyboard.press('ControlOrMeta+Shift+H');
@@ -109,11 +113,14 @@ test('desktop sidebar footer resumes the last Harness session and reuses the rea
   await expect(page.getByRole('menuitem').filter({ hasText: '最近的 Claude 会话' })).toHaveAttribute('aria-current', 'true');
   await expect(page.getByRole('menuitem').filter({ hasText: '不应打开的归档会话' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: '前往会话列表' }).click();
-  await expect(page).toHaveURL(/#\/runs\?tab=sessions(?:&harness=claude&project=location-dovun)?$/);
+  // 并排时列表已在旁边：保留打开的会话，列表滚到当前行。
+  await expect(page).toHaveURL(/sessionId=session-claude/);
+  await expect(page.locator('[data-session-id="session-claude"] .harness-session-row-open')).toBeInViewport();
   await expect(page.getByRole('button', { name: 'AI 执行', exact: true })).not.toHaveAttribute('aria-current', 'page');
   await page.goto('/#/runs?tab=sessions');
-  await page.getByRole('radio', { name: 'Claude Code', exact: true }).click();
-  const row = page.getByRole('button', { name: /最近的 Claude 会话/ });
+  await page.getByRole('combobox', { name: 'Harness', exact: true }).selectOption('claude');
+  const row = page.locator('[data-session-id="session-claude"] .harness-session-row-open');
+  await expect(row).toContainText('最近的 Claude 会话');
   await expect(row).toContainText('Claude Code · Dovun · 验收 Mac');
   await page.getByRole('button', { name: '新建会话', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '新建会话' });
@@ -215,6 +222,83 @@ test('recent-list refresh failure cannot open an old cached session', async ({ p
   await expect(recent).not.toHaveAttribute('data-session-id');
   await recent.click();
   await expect(page).toHaveURL(/#\/runs\?tab=sessions$/);
+});
+
+test('desktop split list keeps one session ID, freezes order while hovered and narrow back keeps list state', async ({ page }, testInfo) => {
+  const base = fixtureSessions()[3];
+  const at = (minutes: number) => new Date(Date.UTC(2026, 10, 27, 12, minutes)).toISOString();
+  const sessions: FixtureSession[] = [
+    { ...base, id: 'split-a', threadId: 'thread-split-a', startCommandId: 'start-split-a', title: '甲：最近活动', updatedAt: at(50) },
+    { ...base, id: 'split-b', threadId: 'thread-split-b', startCommandId: 'start-split-b', title: '乙：待确认', updatedAt: at(40), activity: 'approval' },
+    { ...base, id: 'split-c', threadId: 'thread-split-c', startCommandId: 'start-split-c', title: '丙：旧置顶', updatedAt: at(30), pinned: true },
+    ...Array.from({ length: 30 }, (_, i) => ({ ...base, id: 'split-f' + i, threadId: 'thread-split-f' + i, startCommandId: 'start-split-f' + i,
+      title: '合成会话 ' + i, updatedAt: at(29 - i) })),
+  ];
+  await mockHarness(page, { sessions });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/#/runs?tab=sessions&harness=codex');
+  const workspace = page.getByTestId('harness-workspace');
+  await expect(workspace).toHaveAttribute('data-layout', 'split');
+  await page.getByRole('button', { name: '最近更新', exact: true }).click();
+  const rows = page.locator('.harness-session-row');
+  const ids = () => rows.evaluateAll((items) => items.slice(0, 3).map((item) => item.getAttribute('data-session-id')));
+  // 最近活动只按活动时间倒序；置顶只是行上的标记，不提前。
+  await expect.poll(ids).toEqual(['split-a', 'split-b', 'split-c']);
+  await expect(page.locator('[data-session-id="split-c"]').getByRole('img', { name: '已置顶' })).toBeVisible();
+  await expect(page.locator('[data-session-id="split-b"]')).toContainText('待确认');
+  // 待确认入口只筛选已加载的行。
+  const approvals = page.getByTestId('harness-approvals-filter');
+  await expect(approvals).toContainText('1 条会话待确认');
+  await approvals.click();
+  await expect(rows).toHaveCount(1);
+  await approvals.click();
+  await expect(rows).toHaveCount(33);
+
+  // 打开一行：对话在右侧，列表行和对话是同一个 ID。
+  await page.locator('[data-session-id="split-a"] .harness-session-row-open').click();
+  await expect(page).toHaveURL(/sessionId=split-a/);
+  const chat = page.getByRole('region', { name: '会话详情' });
+  await expect(chat).toHaveAttribute('data-session-id', 'split-a');
+  await expect(page.locator('[data-session-id="split-a"] .harness-session-row-open')).toHaveAttribute('aria-current', 'page');
+  await expect(chat.getByRole('button', { name: '返回会话列表' })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('harness-split-1280.png') });
+
+  // 悬停冻结：内容更新但不换位置；离开后按新顺序排列。焦点先离开列表。
+  await chat.getByRole('textbox', { name: '输入消息' }).focus();
+  await page.locator('[data-session-id="split-b"]').hover();
+  await expect(page.getByTestId('harness-list-scroll').locator('[data-frozen]')).toHaveCount(1);
+  sessions[2] = { ...sessions[2], title: '丙：刚刚完成', updatedAt: at(59) };
+  await expect(page.locator('[data-session-id="split-c"]')).toContainText('丙：刚刚完成', { timeout: 15_000 });
+  await expect(page.getByTestId('harness-list-scroll').locator('[data-frozen]')).toHaveCount(1);
+  expect(await ids()).toEqual(['split-a', 'split-b', 'split-c']);
+  await chat.hover();
+  await expect.poll(ids).toEqual(['split-c', 'split-a', 'split-b']);
+
+  // 收起与展开列表。
+  await page.getByRole('button', { name: '收起会话列表' }).click();
+  await expect(page.locator('.harness-list-pane')).toBeHidden();
+  await chat.getByRole('button', { name: '展开会话列表' }).click();
+  await expect(page.locator('.harness-list-pane')).toBeVisible();
+
+  // 在列表中部打开一行，再切到窄窗：单列、左上返回；返回后滚动、选中和视图都还在。
+  const scroll = page.getByTestId('harness-list-scroll');
+  await scroll.evaluate((element) => { element.scrollTop = 400; });
+  await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(400);
+  const middle = page.locator('[data-session-id="split-f6"] .harness-session-row-open');
+  await expect(middle).toBeInViewport();
+  await middle.click();
+  await expect(chat).toHaveAttribute('data-session-id', 'split-f6');
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect(workspace).toHaveAttribute('data-layout', 'single');
+  await expect(page.locator('.harness-list-pane')).toBeHidden();
+  await chat.getByRole('button', { name: '返回会话列表' }).click();
+  await expect(page).not.toHaveURL(/sessionId=/);
+  await expect(page.locator('.harness-list-pane')).toBeVisible();
+  expect(Math.abs(await scroll.evaluate((element) => element.scrollTop) - 400)).toBeLessThanOrEqual(2);
+  await expect(middle).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: '最近更新', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(720);
+  await page.screenshot({ path: testInfo.outputPath('harness-single-720.png') });
 });
 
 test('recent API and list keep activity order and separate cursors across view switches', async ({ request, page }) => {
