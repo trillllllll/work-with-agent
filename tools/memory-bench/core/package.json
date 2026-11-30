@@ -1,0 +1,15 @@
+{
+  "name": "@dovun/memory-bench-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dovun 记忆评测台 core：离线导入、双路标注、人审 API、冻结与检索计分。无外部依赖。",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "smoke": "node --disable-warning=ExperimentalWarning scripts/smoke.js",
+    "serve": "node --disable-warning=ExperimentalWarning src/cli.js serve",
+    "cli": "node --disable-warning=ExperimentalWarning src/cli.js"
+  }
+}
