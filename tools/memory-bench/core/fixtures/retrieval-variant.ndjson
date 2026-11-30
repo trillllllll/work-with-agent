@@ -1,0 +1,4 @@
+{"caseId":"c01","retrieved":["c01-e2","c01-e2","x-noise-6"],"latencyMs":12}
+{"caseId":"c02","retrieved":["c02-e2","c02-e1"],"latencyMs":25}
+{"caseId":"c03","retrieved":["x-noise-7"],"latencyMs":8}
+{"caseId":"c04","retrieved":["c04-e1"],"latencyMs":30}

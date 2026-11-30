@@ -1,0 +1,19 @@
+{
+  "scripts": {
+    "c01:a": { "verdict": "supports", "evidenceIds": ["c01-e1"], "reason": "合成：名字直接出现" },
+    "c01:b": { "verdict": "supports", "evidenceIds": ["c01-e1", "c01-e2"], "reason": "合成：后文确认问的是当时的名字" },
+    "c02:a": { "verdict": "insufficient", "evidenceIds": ["c02-e1"], "reason": "合成：只找到过敏" },
+    "c02:b": { "verdict": "supports", "evidenceIds": ["c02-e1", "c02-e2"], "reason": "合成：后文说明两件事都要" },
+    "c03:a": { "verdict": "irrelevant", "evidenceIds": [], "reason": "合成：无相关候选" },
+    "c03:b": { "verdict": "irrelevant", "evidenceIds": [], "reason": "合成：无相关候选" },
+    "c04:a": { "verdict": "supports", "evidenceIds": ["c04-e1"], "reason": "合成" },
+    "c04:b": { "verdict": "supports", "evidenceIds": ["c04-e1"], "reason": "合成" },
+    "c05:a": { "verdict": "insufficient", "evidenceIds": [], "reason": "合成：指代不明" },
+    "c05:b": { "verdict": "irrelevant", "evidenceIds": [], "reason": "合成：后文仍不明" },
+    "c06:a": { "verdict": "insufficient", "evidenceIds": [], "reason": "合成" },
+    "c06:b": { "verdict": "insufficient", "evidenceIds": [], "reason": "合成" }
+  },
+  "failures": { "c04:b": 1 },
+  "invalid": { "c05:a": 1 },
+  "hang": ["c06:a"]
+}

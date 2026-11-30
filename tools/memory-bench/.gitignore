@@ -1,0 +1,33 @@
+# 防误存：真实配置、数据、导出快照和日志都不进仓库。
+# 默认数据目录在仓库外（~/.dovun-memory-bench/），这里只是第二道保险。
+
+# 数据库
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+*.db-*
+
+# 数据与导出
+data/
+exports/
+snapshots/
+*.ndjson
+*.ndjson.meta.json
+!core/fixtures/*.ndjson
+!web/**/*.ndjson
+
+# 配置与凭据
+.env
+.env.*
+config.json
+*.local.json
+*.secret.*
+
+# 日志
+logs/
+*.log
+
+# 系统杂项
+.DS_Store
+node_modules/

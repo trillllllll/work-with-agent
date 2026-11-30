@@ -1,0 +1,11 @@
+{
+  "enabled": false,
+  "listenHost": "127.0.0.1",
+  "listenPort": 4443,
+  "publicHost": "mac-review.example.internal",
+  "tlsCertFile": "/ABSOLUTE/PATH/OUTSIDE/REPO/server.pem",
+  "tlsKeyFile": "/ABSOLUTE/PATH/OUTSIDE/REPO/server.key",
+  "upstreamPort": 4317,
+  "sessionTtlMinutes": 480,
+  "pairingTtlMinutes": 5
+}
