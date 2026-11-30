@@ -22,9 +22,11 @@ import { readStoredApproval, type TaskBatchPreview } from './domain/task-batch-t
 import { approveTaskBatch, prepareTaskBatch, rejectTaskBatch, taskBatchCommitError } from './application/chat-task-batch.js';
 import { builtinToolDefinitions } from './agent/capabilities.js';
 import { approveAppChanges, readEnvelope, rejectAppChanges, repreviewApproval, undoPreview, type DecisionInput } from './agent/decision.js';
-import { activeRunView, followRun, resumeRun, runEvents, runView, scheduleRun, startChat, startRunScheduler, stopRun } from './agent/runs.js';
+import { activeRunView, followRun, resumeRun, runEvents, runView, scheduleRun, startChat, startRunScheduler, stopRun, type ModelStream } from './agent/runs.js';
 import { approvalView } from './agent/views.js';
 import { mergeModelUsage, readOpenAIUsage, type ModelUsage, type ModelUsageFrame } from './agent/model-usage.js';
+import { assistantFailure } from './agent/assistant-failure.js';
+import { errorCodeOf, logModelCall, newModelCallId, readSafeUpstreamError, summarizeRequest, upstreamRequestId, type ModelCallRecord, type ModelCallTrace, type SafeUpstreamError } from './agent/model-diagnostics.js';
 
 export type { ModelUsage } from './agent/model-usage.js';
 
@@ -68,6 +70,8 @@ export type ChatEvent = {
   proposalId?: string;
   proposalRevision?: number;
   previewHash?: string;
+  /** Model call diagnostic ID (`mc_…`) for failures; matches the server log. */
+  diagnosticId?: string;
 };
 export type ModelContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 export type ModelMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | ModelContentPart[] | null; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string };
@@ -81,32 +85,100 @@ export type ModelToolDefinition = { type: 'function'; function: { name: string; 
 
 const modelError = (message: string, code = 'MODEL_ERROR') => Object.assign(new Error(message), { code });
 
+type CallContext = { started: number; base: Pick<ModelCallRecord, 'callId' | 'trace' | 'model' | 'stream' | 'startedAt'>; upstreamRequestId?: ModelCallRecord['upstreamRequestId'] };
+
+/** Attach the model call ID to the original error without replacing it. */
+function tagDiagnostic(error: unknown, callId: string) {
+  if (error && typeof error === 'object' && !('diagnosticId' in error)) {
+    try { Object.assign(error, { diagnosticId: callId }); } catch { /* frozen error: keep it as is */ }
+  }
+  return error;
+}
+
 export class ModelAdapter {
   constructor(private readonly settings = new SettingsService(), private readonly toolDefinitions: () => ModelToolDefinition[] = () => []) {}
 
   private endpoint(config: ModelConfig) { return `${config.baseUrl.replace(/\/$/, '')}/chat/completions`; }
 
-  private async request(config: ModelConfig, messages: ModelMessage[], includeTools: boolean, stream: boolean, signal?: AbortSignal, tools?: ModelToolDefinition[]) {
-    const response = await fetch(this.endpoint(config), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-      signal,
-      body: JSON.stringify({ model: config.model, messages, ...(includeTools ? { tools: tools ?? this.toolDefinitions(), tool_choice: 'auto' } : {}), stream, ...(stream ? { stream_options: { include_usage: true } } : {}) }),
+  private async request(config: ModelConfig, messages: ModelMessage[], includeTools: boolean, stream: boolean, signal: AbortSignal | undefined, tools: ModelToolDefinition[] | undefined, call: CallContext) {
+    const toolList = includeTools ? tools ?? this.toolDefinitions() : [];
+    const body = JSON.stringify({ model: config.model, messages, ...(includeTools ? { tools: toolList, tool_choice: 'auto' } : {}), stream, ...(stream ? { stream_options: { include_usage: true } } : {}) });
+    const failure = (phase: 'http_error' | 'network_error' | 'aborted', extra: Partial<ModelCallRecord>) => logModelCall({
+      ...call.base, phase, durationMs: Date.now() - call.started, ...extra,
+      ...(phase === 'aborted' ? {} : { request: summarizeRequest(messages, toolList.length, Buffer.byteLength(body)) }),
     });
-    if (!response.ok) throw modelError(`模型服务错误：${response.status}`, 'MODEL_HTTP_ERROR');
+    let response: Response;
+    try {
+      response = await fetch(this.endpoint(config), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+        signal,
+        body,
+      });
+    } catch (error) {
+      failure(signal?.aborted ? 'aborted' : 'network_error', { errorName: error instanceof Error ? error.name : undefined });
+      throw tagDiagnostic(error, call.base.callId);
+    }
+    call.upstreamRequestId = upstreamRequestId(response.headers);
+    if (!response.ok) {
+      let upstreamError: SafeUpstreamError | undefined;
+      try { upstreamError = await readSafeUpstreamError(response); } catch { upstreamError = { bodyState: 'unreadable' }; }
+      failure('http_error', { status: response.status, upstreamRequestId: call.upstreamRequestId, upstreamError });
+      throw Object.assign(modelError(`模型服务错误：${response.status}`, 'MODEL_HTTP_ERROR'), { upstreamStatus: response.status, diagnosticId: call.base.callId });
+    }
     return response;
   }
 
+  private callContext(config: ModelConfig, stream: boolean, trace?: ModelCallTrace): CallContext {
+    const callId = newModelCallId();
+    // Callers may read the ID back from their trace object, even when the
+    // failure happens outside this adapter (e.g. while consuming the stream).
+    if (trace) trace.callId = callId;
+    const started = Date.now();
+    return { started, base: { callId, trace, model: config.model, stream, startedAt: new Date(started).toISOString() } };
+  }
+
   async testConnection(config: ModelConfig) {
-    const response = await this.request(config, [{ role: 'system', content: '你是连接测试助手。' }, { role: 'user', content: '请回复“连接成功”。' }], false, false);
+    const call = this.callContext(config, false, { purpose: 'connection_test' });
+    const response = await this.request(config, [{ role: 'system', content: '你是连接测试助手。' }, { role: 'user', content: '请回复“连接成功”。' }], false, false, undefined, undefined, call);
     const payload = await response.json().catch(() => null) as any;
+    logModelCall({ ...call.base, phase: payload?.choices?.[0] ? 'completed' : 'stream_error', durationMs: Date.now() - call.started, status: response.status, upstreamRequestId: call.upstreamRequestId, ...(payload?.choices?.[0] ? {} : { errorCode: 'MODEL_INVALID_RESPONSE' }) });
     if (!payload?.choices?.[0]) throw modelError('模型服务返回了无效的连接测试结果', 'MODEL_INVALID_RESPONSE');
   }
 
-  async *stream(messages: ModelMessage[], signal?: AbortSignal, includeTools = true, tools?: ModelToolDefinition[], identityId?: string): AsyncGenerator<ModelDelta> {
+  async *stream(messages: ModelMessage[], signal?: AbortSignal, includeTools = true, tools?: ModelToolDefinition[], identityId?: string, trace?: ModelCallTrace): AsyncGenerator<ModelDelta> {
     const config = await this.settings.credentials(identityId);
     if (!config) throw modelError('未配置模型服务，请先在设置页填写接口地址、API Key 和模型名称', 'MODEL_NOT_CONFIGURED');
-    const response = await this.request(config, messages, includeTools, true, signal, tools);
+    const call = this.callContext(config, true, trace);
+    const response = await this.request(config, messages, includeTools, true, signal, tools, call);
+    const result = { textChars: 0, toolCalls: 0, inputTokens: undefined as number | undefined, outputTokens: undefined as number | undefined };
+    let settled = false;
+    const finish = (phase: 'completed' | 'stream_error' | 'aborted', error?: unknown) => {
+      if (settled) return;
+      settled = true;
+      logModelCall({ ...call.base, phase, durationMs: Date.now() - call.started, status: response.status, upstreamRequestId: call.upstreamRequestId,
+        result: { textChars: result.textChars, toolCalls: result.toolCalls, ...(result.inputTokens !== undefined ? { inputTokens: result.inputTokens } : {}), ...(result.outputTokens !== undefined ? { outputTokens: result.outputTokens } : {}) },
+        ...(error !== undefined ? { errorName: error instanceof Error ? error.name : undefined, errorCode: errorCodeOf(error) } : {}) });
+    };
+    try {
+      for await (const delta of this.consumeStream(response, config)) {
+        if (delta.text) result.textChars += delta.text.length;
+        if (delta.toolCalls) result.toolCalls += delta.toolCalls.length;
+        if (typeof delta.usage?.inputTokens === 'number') result.inputTokens = delta.usage.inputTokens;
+        if (typeof delta.usage?.outputTokens === 'number') result.outputTokens = delta.usage.outputTokens;
+        yield delta;
+      }
+      finish('completed');
+    } catch (error) {
+      finish(signal?.aborted ? 'aborted' : 'stream_error', error);
+      throw tagDiagnostic(error, call.base.callId);
+    } finally {
+      // The consumer stopped iterating early (its own error, stop or lease loss).
+      finish('aborted', Object.assign(new Error('consumer closed'), { name: 'ConsumerClosed' }));
+    }
+  }
+
+  private async *consumeStream(response: Response, config: ModelConfig): AsyncGenerator<ModelDelta> {
     if (!response.body) throw modelError('模型服务没有返回流', 'MODEL_EMPTY_STREAM');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -203,18 +275,20 @@ export class AgentService {
 
   constructor(model: ModelAdapter | undefined = undefined, tools = new ToolService()) { this.tools = tools; this.model = model ?? new ModelAdapter(new SettingsService(), () => builtinToolDefinitions()); this.context = new ContextService(this.model); }
 
-  private streamModel(messages: ModelMessage[], signal?: AbortSignal, includeTools = true, tools?: ModelToolDefinition[], identityId?: string) { return this.model.stream(messages, signal, includeTools, tools, identityId); }
+  private streamModel(messages: ModelMessage[], signal?: AbortSignal, includeTools = true, tools?: ModelToolDefinition[], identityId?: string, trace?: ModelCallTrace) { return this.model.stream(messages, signal, includeTools, tools, identityId, trace); }
+
+  private readonly runStream: ModelStream = (messages, signal, includeTools, tools, identityId, trace) => this.streamModel(messages, signal, includeTools ?? true, tools, identityId, trace);
 
   async boot() {
     this.stopRuns?.();
-    this.stopRuns = startRunScheduler((messages, signal, includeTools, tools, identityId) => this.streamModel(messages, signal, includeTools ?? true, tools, identityId), this.context);
+    this.stopRuns = startRunScheduler(this.runStream, this.context);
   }
 
   stopScheduler() { this.stopRuns?.(); this.stopRuns = null; }
 
   async *chatStream(input: { conversationId?: string; message: string; learningMapId?: string | null; pageContext?: PageContext; context?: unknown; requestKey?: string; identityId?: string; signal?: AbortSignal }): AsyncGenerator<ChatEvent> {
     const run = await startChat(input);
-    if (run.state === 'queued') scheduleRun(run.id, (messages, signal, includeTools, tools, identityId) => this.streamModel(messages, signal, includeTools ?? true, tools, identityId), this.context);
+    if (run.state === 'queued') scheduleRun(run.id, this.runStream, this.context);
     yield* followRun(run.id);
     return;
   }
@@ -238,7 +312,7 @@ export class AgentService {
     const envelope = readEnvelope(approval.result);
     if (envelope) {
       const body = await approveAppChanges(approvalId, input);
-      if (body && typeof body === 'object' && (body as { resumed?: boolean }).resumed) scheduleRun(envelope.runId, (messages, signal, includeTools, tools, identityId) => this.streamModel(messages, signal, includeTools ?? true, tools, identityId), this.context);
+      if (body && typeof body === 'object' && (body as { resumed?: boolean }).resumed) scheduleRun(envelope.runId, this.runStream, this.context);
       return { approval: await approvalView(approvalId), run: await runView(envelope.runId), ...(body as object) };
     }
     if (readStoredApproval(approval.result).resultState === 'batch') return approveTaskBatch(approvalId);
@@ -290,7 +364,7 @@ export class AgentService {
   async previewApproval(approvalId: string) { return this.approvals.preview(approvalId); }
   async getRun(runId: string) { const run = await runView(runId); if (!run) throw Object.assign(new Error('请求不存在'), { status: 404 }); return run; }
   async listRunEvents(runId: string, after = 0) { return runEvents(runId, after); }
-  async resume(runId: string) { const run = await resumeRun(runId, (messages, signal, includeTools, tools) => this.streamModel(messages, signal, includeTools ?? true, tools), this.context); return runView(run.id); }
+  async resume(runId: string) { const run = await resumeRun(runId, (messages, signal, includeTools, tools, _identityId, trace) => this.streamModel(messages, signal, includeTools ?? true, tools, undefined, trace), this.context); return runView(run.id); }
   async stop(runId: string) { const run = await stopRun(runId); return runView(run.id); }
   async getApproval(approvalId: string) { const approval = await approvalView(approvalId); if (!approval) throw Object.assign(new Error('审核记录不存在'), { status: 404 }); return { approval, run: approval.runId ? await runView(approval.runId) : null }; }
   async repreview(approvalId: string, input: { requestKey?: string } = {}) { return repreviewApproval(approvalId, input); }
@@ -355,7 +429,8 @@ export class AgentService {
       const conversation = await tx.conversation.findUnique({ where: { id: conversationId } });
       if (!conversation) throw Object.assign(new Error('会话不存在'), { status: 404 });
       const messages = await tx.message.findMany({ where: { conversationId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-      const runs = await tx.agentRun.findMany({ where: { conversationId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, state: true, pauseReason: true, nextEventSeq: true, sourceUserMessageId: true, contextJson: true, cursorJson: true } });
+      const runs = await tx.agentRun.findMany({ where: { conversationId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, state: true, pauseReason: true, errorCode: true, errorMessage: true, nextEventSeq: true, sourceUserMessageId: true, contextJson: true, cursorJson: true } });
+      const runById = new Map(runs.map(run => [run.id, run]));
       const approvals = await tx.approval.findMany({ where: { conversationId }, orderBy: { createdAt: 'asc' } });
       const active = runs.find((run) => run.id === conversation.activeRunId) ?? null;
       const contextEvent = active
@@ -378,6 +453,7 @@ export class AgentService {
           ...(citationPart ? { runId: citationPart.runId, citationSources: citationPart.sources ?? [] } : {}),
           ...(blocks.length ? { blocksJson: JSON.stringify({ schemaVersion: 1, blocks }), content: projectBlocks(blocks) } : {}),
           status: message.status === 'streaming' && message.id !== liveMessageId ? 'completed' : message.status,
+          ...(message.role === 'assistant' && message.status === 'failed' ? { failure: assistantFailure(message.partsJson, citationPart?.runId ? runById.get(citationPart.runId) : undefined) } : {}),
           ...(message.role === 'user' ? { context: contexts.get(message.id) ?? null } : {}),
           sources: (JSON.parse(message.partsJson || '[]') as Array<{ type: string; sources?: AssistantSource[] }>).filter((part) => part.type === 'assistant_sources').flatMap((part) => part.sources ?? []),
         }); }),

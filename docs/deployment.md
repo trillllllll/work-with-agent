@@ -121,3 +121,28 @@ docker compose up -d --build
 | 登录后所有请求 403 HOST_DENIED | nginx 缺 `proxy_set_header Host $host;`，或 `DOVUN_PUBLIC_URL` 与实际访问域名不一致 |
 | cookie 登不上（反复回登录页） | HTTPS 未生效或缺 `X-Forwarded-Proto` 头，Secure cookie 被 http 丢弃 |
 | 恢复快照后一直转圈 | 查看日志确认容器以退出码 75 重启（`docker compose ps` 短暂 Exited 属预期） |
+| 助手回复失败，界面显示诊断编号 | 按下文「按诊断编号查模型调用」检索容器日志 |
+
+### 按诊断编号查模型调用
+
+助手回复失败时，失败的回复框内会显示诊断编号（`mc_` 加 16 位十六进制，例如 `mc_0123456789abcdef`）。每次模型 HTTP 调用结束时，服务往容器标准输出/标准错误写一行 `[model-http]` 开头的 JSON，`callId` 就是这个编号。这些日志走原来的容器日志通道，没有另建采集服务。
+
+```bash
+# 在部署目录执行；按编号找到这一次调用
+docker compose logs --no-color --since 72h wwa | grep -F 'mc_0123456789abcdef'
+# 用该行里的 runId 找同一次请求的全部模型调用（多轮工具之后的每次调用编号都不同）
+docker compose logs --no-color --since 72h wwa | grep -F '[model-http]' | grep -F '"runId":"<runId>"'
+```
+
+查询时请限定 `--since`，不要无界扫描全部日志。每行包含的字段：
+
+- `callId`、`runId`、`round`（同一次请求里第几轮模型调用）、`purpose`；`phase` 为 `completed`、`http_error`、`network_error`、`stream_error` 或 `aborted`（用户停止或调用方提前结束）。
+- `model`、`stream`、`startedAt`、`durationMs`、HTTP `status`。
+- `upstreamRequestId`：从 `x-request-id` 等已知响应头取到的上游请求 ID，只保留 6–128 位的字母、数字和 `_.:-`；不符合或匹配常见凭据格式时省略。向模型供应商报障时提供它。
+- `upstreamError`：错误体最多读取 16 KB，且最多等待 1 秒。`bodyState` 表示 `json`、`not_json`、`too_large`、`empty` 或 `unreadable`；只有能识别的 JSON 错误格式才从中取 `code`、`type`、`param` 这几个短标识（只记录已知错误标签、短整数错误码和已知请求字段路径），错误说明文字和原始错误体一律不记录。
+- `request`：请求结构摘要，只有消息数量、角色顺序（`s`/`u`/`a`/`t`，过长时保留首尾）、工具调用数与工具结果数、未回应的工具调用数、找不到对应调用的工具结果数、工具结果位置是否异常、图片数量、工具定义数量、请求字节数。只在失败时记录。
+- `result`：成功时的输出字符数、工具调用数和用量 token 数。
+
+日志不记录对话正文、系统提示、工具参数值或结果、附件、原始错误体或错误说明、完整地址和查询串，也不记录 Authorization、Cookie 或 API Key。
+
+**日志保留由谁控制**：应用本身不轮转、不删除这些日志，保留时长和大小由运行容器的宿主机 Docker 日志驱动决定（`/etc/docker/daemon.json` 的 `log-driver`/`log-opts`，或 Compose 服务的 `logging` 配置），由服务器管理员负责设置。默认 `json-file` 驱动不设 `max-size` 时会一直保留到容器被删除。线上实例改日志配置属于线上运维操作，需要单独授权。
