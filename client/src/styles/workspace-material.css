@@ -142,7 +142,7 @@
 .dovun-task-content .quadrant-lane .quadrant-completed { margin-top: 2px; border-top: 1px solid var(--workspace-divider); }
 .quadrant-hint { padding-inline: 4px; font-size: 12px; color: var(--muted-foreground); }
 
-/* 手机四象限页（App 给内容加 .is-mobile-quadrant，仅 <1024px）：页头一行 + 2×2 矩阵占满一屏。
+/* 手机四象限（独立页和清单内的四象限布局；App 给内容加 .is-mobile-quadrant，仅 <1024px）：页头一行 + 2×2 矩阵占满一屏。
    高度按可见视口减去底部悬浮行的让位（--dovun-float-clearance，main 的 padding-bottom 同值），
    所以最后一行不被导航 / AI 按钮和安全区盖住；四格等高，各自滚动，滚到底不带动整页。
    行改成两列网格：左侧勾选是独立的整行高热区，标题最多两行，日期落在标题下方，右侧保留行菜单。 */

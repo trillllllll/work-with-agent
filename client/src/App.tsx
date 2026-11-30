@@ -584,7 +584,8 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   const filterSummary = page === 'board' ? describeTaskFilters(page, scoped, filters, topics, tags).summary : '';
   const briefNotes = (briefNotesQuery.data?.manualNotes ?? '').trim();
   // 手机四象限把筛选和「显示已完成」收进与今天页同一个「···」菜单，矩阵才能占满一屏；桌面保持原有筛选行。
-  const quadrantMenu = page === 'quadrant' && !isDesktop;
+  // 独立四象限页与清单内的四象限布局共用这一套手机外壳，只是任务范围不同。
+  const quadrantMenu = quadrantView && !isDesktop;
   const filterBar = page === 'today' || quadrantMenu ? <TaskFilterMenu page={page} scoped={scoped} filters={filters} topics={topics} tags={tags} onChange={updateFilter} onClear={() => setFilters(emptyFilters)} showCompleted={quadrantMenu ? { checked: showCompleted, onChange: setShowCompleted } : undefined} /> : <TaskFilterBar page={page} scoped={scoped} filters={filters} sortMode={sortMode} topics={topics} tags={tags} open={filtersOpen} onOpenChange={setFiltersOpen} onChange={updateFilter} onSort={setSortMode} onClear={() => setFilters(emptyFilters)} presentation={page === 'board' || page === 'inbox' ? 'popover' : 'bar'} />;
   const taskList = <TaskList {...listProps} tasks={tasks} foldDone={foldDone} hierarchical={manualSort} onDragSettled={markDragHint} onReorder={manualSort && !archived ? reorder : undefined} onNest={manualSort && !archived ? nest : undefined} />;
   const taskContent = <div className={`dovun-task-content mx-auto max-w-5xl p-4 pb-10 sm:p-6${page === 'today' ? ' is-today' : ''}${page === 'inbox' ? ' dovun-inbox' : ''}${quadrantMenu ? ' is-mobile-quadrant' : ''}`}>
