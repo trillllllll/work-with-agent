@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button.js';
 import { ActionMenu, ActionMenuItem } from '@/components/ui/action-menu.js';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
+import { GuidedReference } from '@/components/learning/GuidedReference.js';
 import { LearningFigureViewer } from '@/components/learning/LearningFigureViewer.js';
 import { MasteryBadge } from '@/components/learning/MasteryDisplay.js';
 import { flattenTree, type LearningMapAggregate, type LearningMapSummary, type LearningNode } from '@/components/learning/learning-model.js';
@@ -18,10 +19,10 @@ import { LEARNING_FIGURE_EVENT, navigateLearning } from './learning-events.js';
 import { PanelHeader } from '@/components/ui/panel-header.js';
 
 /** Topic switcher and the 学习主图 sheet for the study assistant. The figure is one keystroke (M) away while learning. */
-export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, onNewTopic, onBriefing, moreTrigger, onOpenNode, onAsk }: {
+export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, onNewTopic, onBriefing, onGuided, moreTrigger, onOpenNode, onAsk }: {
   topicId: string; focusNodeId?: string; disabled?: boolean;
   moreTrigger?: Ref<HTMLButtonElement>;
-  onSelectTopic: (mapId: string) => void; onNewTopic: () => void; onBriefing: () => void; onOpenNode: (hash: string) => void; onAsk: (prompt: string) => void;
+  onSelectTopic: (mapId: string) => void; onNewTopic: () => void; onBriefing: () => void; onGuided: () => void; onOpenNode: (hash: string) => void; onAsk: (prompt: string) => void;
 }) {
   const { t } = useTranslation('chat');
   const scope = useEditorRuntime()?.scopeKey;
@@ -86,6 +87,7 @@ export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, o
         <DropdownMenuTrigger asChild><Button ref={moreTrigger} variant="ghost" size="icon-sm" className="size-11 shrink-0" data-testid="study-more-actions" aria-label={t('studyTopic.moreTools')}><Ellipsis /></Button></DropdownMenuTrigger>
         <DropdownMenuContent data-assistant-floating side="top" align="end">
           <DropdownMenuGroup><DropdownMenuLabel>{t('studyTopic.reviewGroup')}</DropdownMenuLabel>
+            <DropdownMenuItem disabled={!current} onSelect={onGuided}>{t('guided:title')}</DropdownMenuItem>
             <DropdownMenuItem disabled={!current} onSelect={onBriefing}>{t('briefing.title')}</DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
@@ -102,10 +104,12 @@ export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, o
         : !figure ? <div className="space-y-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground"><p>{t('studyTopic.noFigure')}</p><Button size="sm" variant="outline" onClick={() => askFigure('figure.askDraw')}>{t('studyTopic.drawFigure')}</Button></div>
           : <>
             {figure.stale && <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-warning-bg/70 px-3 py-2 text-xs" role="status" data-testid="figure-stale"><span className="flex-1">{t('studyTopic.stale', { count: missing })}</span><Button size="xs" variant="outline" onClick={() => askFigure('figure.askUpdate')}>{t('studyTopic.updateFigure')}</Button></div>}
-            <LearningFigureViewer scope={scope} mapId={topicId} revision={figure.revision}
-              svg={figure.svg} nodes={nodes} currentId={focusNodeId} selectedId={picked} onPick={setPicked} label={t('studyTopic.figureOf', { title: current?.title ?? '' })}
-              onFullscreenChange={setFullscreen} fullscreenDetail={node && detail(node, true)} />
-            {node ? detail(node, false) : <p className="mt-2 text-[11px] text-muted-foreground">{t('studyTopic.shortcutHint')}</p>}
+            <GuidedReference scope={scope ?? ''} mapId={topicId} reference={{ kind: 'figure', nodeIds: figure.nodeIds, figureRevision: figure.revision }}>
+              <LearningFigureViewer scope={scope} mapId={topicId} revision={figure.revision}
+                svg={figure.svg} nodes={nodes} currentId={focusNodeId} selectedId={picked} onPick={setPicked} label={t('studyTopic.figureOf', { title: current?.title ?? '' })}
+                onFullscreenChange={setFullscreen} fullscreenDetail={node && detail(node, true)} />
+              {node ? detail(node, false) : <p className="mt-2 text-[11px] text-muted-foreground">{t('studyTopic.shortcutHint')}</p>}
+            </GuidedReference>
           </>}
     </PopoverContent>
   </Popover>;

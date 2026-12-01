@@ -10,7 +10,7 @@ export function GradeFeedback({grade}:{grade:PracticeGradeView}){
   const {t}=useTranslation('learning');
   return <div className="space-y-2"><h3 className="font-semibold">{t(`workflow.results.${grade.result}`)}{grade.score!==null?` · ${grade.score}/${grade.maxScore}`:''}</h3>{grade.strengths&&<MarkdownView content={grade.strengths}/>}<MarkdownView content={grade.explanation}/>{grade.mistakes.length>0&&<ul className="list-disc space-y-1 pl-5 text-sm">{grade.mistakes.map((mistake,index)=><li key={index}>{mistake}</li>)}</ul>}<p className="text-xs text-muted-foreground">{t(grade.method==='model'?'workflow.practice.modelGrade':'workflow.practice.ruleGrade')} · {t('revision',{revision:grade.version})}</p></div>;
 }
-export function GradeHistory({ scope, attempt }: { scope: string; attempt: PracticeAttemptView }) {
+export function GradeHistory({ scope, attempt, includeSingle = false }: { scope: string; attempt: PracticeAttemptView; includeSingle?: boolean }) {
   const { t } = useTranslation('learning');
   const older = useInfiniteQuery({
     queryKey: learningKey(scope, 'grades', attempt.id, attempt.gradesNextCursor), enabled: false,
@@ -18,7 +18,7 @@ export function GradeHistory({ scope, attempt }: { scope: string; attempt: Pract
     queryFn: ({ pageParam }) => api<{ items: PracticeGradeView[]; nextCursor: string | null }>(`/api/v1/learning/practice/attempts/${encodeURIComponent(attempt.id)}/grades?${new URLSearchParams({ cursor: pageParam })}`),
     getNextPageParam: page => page.nextCursor ?? undefined,
   });
-  if (attempt.grades.length < 2 && !attempt.gradesNextCursor) return null;
+  if (attempt.grades.length < (includeSingle ? 1 : 2) && !attempt.gradesNextCursor) return null;
   const grades = [...new Map([...attempt.grades, ...(older.data?.pages.flatMap(page => page.items) ?? [])].map(grade => [grade.id, grade])).values()].sort((a, b) => a.version - b.version);
   const canLoad = older.data ? older.hasNextPage : Boolean(attempt.gradesNextCursor);
   return <Disclosure><DisclosureTrigger className="min-h-11 text-sm">{t('workflow.records.gradeHistory')}</DisclosureTrigger><div className="space-y-3 pt-2">

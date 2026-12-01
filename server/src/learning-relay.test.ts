@@ -40,6 +40,18 @@ describe('learning writes through the authoritative workspace relay', () => {
     expect(test.fetch).not.toHaveBeenCalled(); expect(test.synchronize).toHaveBeenCalledOnce();
     expect(test.next).toHaveBeenCalledWith(expect.objectContaining({ code: 'SYNC_PENDING' }));
   });
+  it('forwards the owner guided mutations without draining unrelated task changes', async () => {
+    const relay = setup();
+    for (const suffix of ['exposures','start','unit/step','reviews/node','units/unit/artifacts']) {
+      const path='/api/v1/learning/guided/'+suffix;
+      expect(isIndependentLearningWrite('POST',path)).toBe(true);
+      expect(isIndependentLearningWrite('POST',path+'/extra')).toBe(false);
+      await relay.request(path,{requestId:'test-guided-'+suffix});
+    }
+    expect(relay.fetch).toHaveBeenCalledTimes(5);
+    expect(relay.authenticate).toHaveBeenCalledTimes(5);
+    expect(relay.synchronize).not.toHaveBeenCalled();
+  });
   it('forwards a native answer while an unrelated task outbox is pending', async () => {
     const test = setup();
     const body = { requestId: 'native-submit', activeAttemptId: 'attempt', questionVersionId: 'version', answer: 'A' };

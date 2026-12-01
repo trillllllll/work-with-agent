@@ -1,3 +1,5 @@
+import { readGuidedUnit, latestGuidedUnit } from './guided.js';
+import { guidedSettlement, guidedReviews } from './guided-evidence.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import type { Actor } from '../security.js';
@@ -29,7 +31,7 @@ export async function practiceOverview(actor: Actor = ownerActor): Promise<Learn
       SELECT s.id, s.mapId, s.mapTitle, s.state, s.currentPosition, s.updatedAt,
         (SELECT COUNT(*) FROM learning_practice_items item WHERE item.sessionId = s.id) AS total
       FROM learning_practice_sessions s JOIN learning_maps m ON m.id = s.mapId AND m.deleted_at IS NULL
-      WHERE s.ownerId = ${actor.id} AND s.state IN ('active', 'paused')
+      WHERE s.ownerId = ${actor.id} AND s.mode <> 'guided' AND s.state IN ('active', 'paused')
         AND EXISTS (SELECT 1 FROM learning_practice_items item
           JOIN learning_question_versions v ON v.id = item.questionVersionId
           JOIN learning_questions q ON q.id = v.questionId AND q.archived = 0
@@ -58,7 +60,7 @@ export async function practiceOverview(actor: Actor = ownerActor): Promise<Learn
     `),
     prisma.$queryRaw<Array<{id:string}>>(Prisma.sql`
       SELECT j.id FROM learning_jobs j JOIN learning_maps m ON m.id = j.mapId AND m.deleted_at IS NULL
-      WHERE j.ownerId = ${actor.id} AND j.kind = 'generate' AND j.adoptedSessionId IS NULL AND j.state <> 'cancelled'
+      WHERE j.ownerId = ${actor.id} AND j.kind = 'generate' AND j.sessionId IS NULL AND j.adoptedSessionId IS NULL AND j.state <> 'cancelled'
         AND EXISTS (SELECT 1 FROM json_each(j.inputJson, '$.nodes'))
         AND NOT EXISTS (SELECT 1 FROM json_each(j.inputJson, '$.nodes') selected
           WHERE NOT EXISTS (SELECT 1 FROM learning_nodes n WHERE n.id = json_extract(selected.value, '$.id')
@@ -143,7 +145,7 @@ export async function readPracticeItem(itemId: string, actor: Actor = ownerActor
 export async function readPracticeJob(jobId: string, actor: Actor = ownerActor) {
   owner(actor);
   const j = await prisma.learningJob.findUnique({ where: { id: jobId } });
-  if (!j || j.ownerId !== actor.id)
+  if (!j || j.ownerId !== actor.id || !['generate','grade'].includes(j.kind))
     fail('NOT_FOUND', '任务不存在', 404);
   return jobView(j!);
 }
@@ -160,17 +162,24 @@ export async function practiceGrades(attemptId: string, value: unknown, actor: A
 }
 export async function practiceHistory(value: unknown, actor: Actor = ownerActor): Promise<PracticeHistoryView> {
   owner(actor);
-  const input = pageSchema.extend({ mapId: z.string().optional(), nodeId: z.string().optional(), sessionId: z.string().optional(), itemId: z.string().optional(), questionId: z.string().optional() }).parse(value);
+  const input = pageSchema.extend({ mapId: z.string().optional(), nodeId: z.string().optional(), sessionId: z.string().optional(), itemId: z.string().optional(), questionId: z.string().optional(),
+    track: z.enum(['guided', 'practice', 'all']).optional() }).parse(value);
   const skip = offset(input.cursor);
   if (input.sessionId) await requireSession(prisma, input.sessionId, actor.id);
   if (input.itemId) await requireItem(prisma, input.itemId, actor.id);
+  const track = input.track ?? (input.itemId || input.sessionId || input.questionId ? 'all' : 'practice');
   // Apply all ownership and scope filters before LIMIT. No whole-history ID lists.
-  const selected = await prisma.$queryRaw<Array<{ id: string; sessionId: string }>>(Prisma.sql`
-    SELECT a.id, i.sessionId FROM learning_attempts a
+  const selected = await prisma.$queryRaw<Array<{ id: string; sessionId: string; mapId:string; track: 'guided' | 'practice'; guidedExclusion: 'ambiguous' | 'untaught' | null }>>(Prisma.sql`
+    SELECT a.id, i.sessionId, s.mapId, CASE WHEN s.mode='guided' THEN 'guided' ELSE 'practice' END AS track, CASE WHEN s.mode='guided' THEN (
+      SELECT json_extract(e.payloadJson,'$.reason') FROM learning_guided_events e WHERE e.sessionId=s.id AND e.itemId=i.id AND e.kind='excluded'
+        AND (e.attemptId IS NULL OR e.attemptId=a.id)
+        AND (json_extract(e.payloadJson,'$.gradeId') IS NULL OR json_extract(e.payloadJson,'$.gradeId')=a.currentGradeId)
+      ORDER BY e.sequence DESC LIMIT 1) END AS guidedExclusion FROM learning_attempts a
     JOIN learning_question_versions v ON v.id = a."questionVersionId"
     JOIN learning_practice_items i ON i.id = a."itemId"
     JOIN learning_practice_sessions s ON s.id = i."sessionId"
     WHERE a."ownerId" = ${actor.id} AND s."ownerId" = ${actor.id}
+      ${track === 'guided' ? Prisma.sql`AND s.mode = 'guided'` : track === 'practice' ? Prisma.sql`AND s.mode <> 'guided'` : Prisma.empty}
       ${input.mapId ? Prisma.sql`AND s."mapId" = ${input.mapId}` : Prisma.empty}
       ${input.nodeId ? Prisma.sql`AND v."nodeId" = ${input.nodeId}` : Prisma.empty}
       ${input.questionId ? Prisma.sql`AND v."questionId" = ${input.questionId}` : Prisma.empty}
@@ -195,7 +204,8 @@ export async function practiceHistory(value: unknown, actor: Actor = ownerActor)
     const v = versionById.get(a.questionVersionId)!;
     const sourceQuestion = questionById.get(v.questionId), sourceNode = nodeById.get(v.nodeId);
     const archived = !sourceQuestion || sourceQuestion.archived || !sourceNode || Boolean(sourceNode.deletedAt || sourceNode.map.deletedAt);
-    return { ...viewById.get(a.id)!, sessionId: selectedRow.sessionId, question: questionView(json<FrozenQuestion>(v.contentJson), v.id, v.questionId, archived, Boolean(sourceQuestion?.archived)), nodeTitle: v.nodeTitle };
+    return { ...viewById.get(a.id)!, sessionId: selectedRow.sessionId, mapId:selectedRow.mapId, track:selectedRow.track, question: questionView(json<FrozenQuestion>(v.contentJson), v.id, v.questionId, archived, Boolean(sourceQuestion?.archived)), nodeTitle: v.nodeTitle,
+      ...(selectedRow.guidedExclusion ? { guidedExclusion: selectedRow.guidedExclusion } : {}) };
   });
   return { items, nextCursor: selected.length > input.limit ? String(skip + input.limit) : null };
 }
@@ -290,7 +300,11 @@ export async function validatePracticeReference(input: {
 }
 /** Study identity dispatcher. Every result uses the same public projection as owner UI. */
 export async function practiceRead(args: Record<string, unknown>, actor: Actor = ownerActor) {
-  const input = z.object({ action: z.enum(['overview', 'practice_session', 'practice_item', 'practice_history', 'practice_grades', 'reviews', 'practice_job', 'search', 'activity']), sessionId: z.string().optional(), itemId: z.string().optional(), attemptId: z.string().optional(), jobId: z.string().optional() }).passthrough().parse(args);
+  const input = z.object({ action: z.enum(['guided_unit','guided_reviews','guided_settlement','overview', 'practice_session', 'practice_item', 'practice_history', 'practice_grades', 'reviews', 'practice_job', 'search', 'activity']), sessionId: z.string().optional(), itemId: z.string().optional(), attemptId: z.string().optional(), jobId: z.string().optional() }).passthrough().parse(args);
+  if (input.action === 'guided_unit')
+    return input.sessionId ? readGuidedUnit(input.sessionId,actor) : (await latestGuidedUnit(z.string().min(1).parse(args.mapId),actor)).unit;
+  if (input.action === 'guided_reviews') return guidedReviews({mapId:z.string().min(1).parse(args.mapId)},actor);
+  if (input.action === 'guided_settlement') return guidedSettlement(z.string().min(1).parse(input.sessionId),actor);
   if (input.action === 'overview')
     return practiceOverview(actor);
   if (input.action === 'practice_session')

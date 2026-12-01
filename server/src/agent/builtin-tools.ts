@@ -378,7 +378,7 @@ export async function executeBuiltinTool(input: {
     if (input.name === 'memory_read') return redact(await memoryRead(args, input.context)) as BuiltinResult;
     if (input.name === 'learning_read') {
       if (input.context.identityId !== 'study') return CAPABILITY_UNAVAILABLE;
-      const extended = ['overview', 'practice_session', 'practice_item', 'practice_history', 'practice_grades', 'reviews', 'practice_job', 'search'].includes(String(args.action));
+      const extended = ['guided_unit','guided_settlement','guided_reviews','overview', 'practice_session', 'practice_item', 'practice_history', 'practice_grades', 'reviews', 'practice_job', 'search'].includes(String(args.action));
       return { success: true, data: redact(await (extended ? practiceRead(args) : learningRead(args))) };
     }
     if (input.name === 'show_learning_card') {

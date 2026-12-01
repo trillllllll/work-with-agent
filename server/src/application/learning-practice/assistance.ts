@@ -45,10 +45,11 @@ export async function assistanceForItem(tx: Db, itemId: string) {
 export async function resolveSubmittedAssistance(tx: Db, itemId: string, sourceMessageId: string, eventId: string) {
   const scope = await questionScope(tx, itemId);
   let afterId = '';
-  let changed = false;
+  let changed = false, specialistChanged=false;
   for (;;) {
-    const targets = await tx.$queryRaw<Array<{ id: string; payloadJson: string }>>(Prisma.sql`
-      SELECT a.id, snapshot."payloadJson" FROM learning_attempts a
+    const targets = await tx.$queryRaw<Array<{ id: string; payloadJson: string; mode: string }>>(Prisma.sql`
+      SELECT a.id, snapshot."payloadJson",s.mode FROM learning_attempts a
+      JOIN learning_practice_items i ON i.id=a.itemId JOIN learning_practice_sessions s ON s.id=i.sessionId
       JOIN learning_question_versions v ON v.id = a."questionVersionId"
       JOIN learning_practice_events snapshot ON snapshot."eventKey" = 'submission:' || a.id
       WHERE a."ownerId" = ${scope.ownerId} AND v."questionId" = ${scope.questionId} AND a.id > ${afterId}
@@ -70,9 +71,10 @@ export async function resolveSubmittedAssistance(tx: Db, itemId: string, sourceM
         assistanceUncertain: Number(resolved.ended) < snapshot.pendingSources.length,
       } });
       changed = true;
+      if(target.mode!=='guided') specialistChanged=true;
     }
     afterId = targets.at(-1)!.id;
   }
   // The projection reads current evidence once, after all affected snapshots are corrected.
-  if (changed) await refreshReviewForQuestion(tx, scope.ownerId, scope.questionId, `assistance:${eventId}`);
+  if (changed) await refreshReviewForQuestion(tx, scope.ownerId, scope.questionId, `assistance:${eventId}`,specialistChanged?'all':'guided');
 }

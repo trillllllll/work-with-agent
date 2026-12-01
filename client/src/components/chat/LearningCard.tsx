@@ -8,6 +8,7 @@ import { useEditorRuntime } from '@/lib/task-editor-runtime.js';
 import { Button } from '@/components/ui/button.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
+import { GuidedReference } from '@/components/learning/GuidedReference.js';
 import { LearningFigure } from '@/components/learning/LearningFigure.js';
 import { MasteryBadge } from '@/components/learning/MasteryDisplay.js';
 import { flattenTree, type LearningMapAggregate } from '@/components/learning/learning-model.js';
@@ -33,7 +34,7 @@ function TopicCard({ part }: { part: LearningCardPart }) {
     const figure = aggregate.data?.figure;
     return <Surface as="section" tone="card" className="learning-card max-w-[640px] space-y-2 rounded-xl p-3" data-testid="learning-card-figure" aria-label={t('studyTopic.figureOf', { title: mapTitle })}>
       <div className="flex items-center gap-2"><MapIcon className="size-4 text-muted-foreground" /><h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{t('studyTopic.figureOf', { title: mapTitle })}</h3></div>
-      {figure ? <LearningFigure svg={figure.svg} nodes={nodes} currentId={part.nodeId} onPick={(id) => showLearningFigure(part.mapId, id)} label={t('studyTopic.figureOf', { title: mapTitle })} />
+      {figure ? <GuidedReference scope={scope??''} mapId={part.mapId} reference={{kind:'figure',nodeIds:figure.nodeIds,figureRevision:figure.revision}}><LearningFigure svg={figure.svg} nodes={nodes} currentId={part.nodeId} onPick={(id) => showLearningFigure(part.mapId, id)} label={t('studyTopic.figureOf', { title: mapTitle })} /></GuidedReference>
         : <p className="text-xs text-muted-foreground">{t('studyTopic.noFigure')}</p>}
     </Surface>;
   }

@@ -560,3 +560,49 @@ test('cached adoption and session actions wait for durable pending requests to r
   expect((await pause).postDataJSON().requestId).toBe(pauseId);
   await expect(card.getByText('本轮练习已暂停，继续后可作答。', { exact: true })).toBeVisible();
 });
+
+for (const topic of ['Pulsar 订阅确认', 'B+树叶页范围查找']) {
+  test('guided unit resumes the same frozen question and answer across study chat and archive · '+topic, async ({page, request}) => {
+    const title = topic+' '+randomUUID().slice(0,8);
+    const created = await write(request, '/api/v1/commands', {requestId:randomUUID(),commands:[
+      {kind:'learning.map.create',clientRef:'map',input:{title,goal:topic}},
+      {kind:'learning.node.create',clientRef:'node',input:{mapId:{$ref:'map'},parentId:null,kind:'item',title:topic,detail:'合成课程笔记',status:'todo',sortOrder:0}},
+      {kind:'learning.figure.save',input:{mapId:{$ref:'map'},nodeRefs:{point:{$ref:'node'}},svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60"><g data-node-id="point"><rect width="100" height="40"/></g></svg>'}},
+    ]});
+    const mapId=created.results[0].id as string;
+    await openStudy(page);
+    await selectTopic(page,title);
+    await page.getByTestId('study-more-actions').click();
+    await page.getByRole('menuitem',{name:'跟我学',exact:true}).click();
+    const start=page.getByTestId('guided-start');
+    await start.getByRole('button',{name:'开始本单元'}).click();
+    const unit=page.getByTestId('guided-unit');
+    await expect(unit).toHaveAttribute('data-phase','lesson',{timeout:45000});
+    await expect(unit.getByTestId('learning-figure')).toBeVisible();
+    await expect(unit.getByTestId('practice-question')).toHaveCount(0);
+    const sessionId=await unit.getAttribute('data-session-id');
+    await unit.getByRole('button',{name:'开始作答',exact:true}).click();
+    const question=unit.getByTestId('practice-question');
+    await expect(question).toBeVisible({timeout:45000});
+    const questionId=await question.getAttribute('data-question-id');
+    await expect(unit.getByTestId('guided-feedback')).toHaveCount(0);
+    const draftSaved=page.waitForResponse(r=>r.url().endsWith('/draft')&&r.request().method()==='POST'&&r.ok());
+    await question.getByRole('radio').first().check();
+    await draftSaved;
+    await page.goto('/#/learning?map='+mapId+'&session='+sessionId);
+    await page.reload();
+    const closeAssistant=await assistantHeaderAction(page,/^(关闭聊天|返回学习)$/);
+    if(await closeAssistant.isVisible())await closeAssistant.click();
+    await expect(unit).toHaveAttribute('data-session-id',sessionId!);
+    await expect(question).toHaveAttribute('data-question-id',questionId!);
+    await expect(question.getByRole('radio').first()).toBeChecked();
+    await unit.getByTestId('practice-submit').click();
+    await expect(unit.getByTestId('guided-feedback')).toContainText('参考答案');
+    await unit.getByRole('button',{name:'根据本次作答继续'}).click();
+    await expect(unit.getByTestId('guided-settlement')).toContainText('原始作答已保存 1 次');
+    const state=await (await request.get(api+'/api/v1/learning/guided/'+sessionId)).json();
+    expect(state.data.session.items).toHaveLength(1);
+    expect(state.data.session.items[0].attempts).toHaveLength(1);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  });
+}

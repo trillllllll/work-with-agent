@@ -66,6 +66,11 @@ export async function requireItem(tx: Db, itemId: string, ownerId: string, writa
   if (!version)
     fail('NOT_FOUND', '题目版本不存在', 404);
   if (writable) {
+    if(session.mode==='guided') {
+      const issued=await tx.learningGuidedEvent.findFirst({where:{sessionId:session.id,kind:{in:['issued','queued']}},orderBy:{sequence:'desc'}});
+      if(session.state!=='active' || session.currentPosition!==item!.position || issued?.itemId!==itemId)
+        fail('GUIDED_ITEM_INACTIVE','只能操作当前进行中的学习题目');
+    }
     await requireNode(tx, version!.nodeId, session.mapId);
     const question = await tx.learningQuestion.findUnique({ where: { id: version!.questionId } });
     if (!question || question.archived)
@@ -130,8 +135,36 @@ export async function itemExposure(tx: Db, itemId: string) {
     FROM learning_practice_events WHERE "itemId" = ${itemId}`);
   return { hintCount: Number(facts.hintCount), assistance: Boolean(facts.assisted), solutionViewed: Boolean(facts.solutionViewed) };
 }
+/** Attach the exact frozen version to a new item, never sharing the source session's draft. */
+export async function placePracticeQuestion(tx: Db, session: LearningPracticeSession, question: FrozenQuestion, placement: {
+  existingVersionId?: string; nodeTitle: string; model: string | null; promptVersion: string;
+  position: number; selectionReason: string; stamp: string;
+}) {
+  const stamp=placement.stamp;
+  let versionId=placement.existingVersionId;
+  if (versionId) {
+    const version=await tx.learningQuestionVersion.findUnique({where:{id:versionId}});
+    const original=version && await tx.learningQuestion.findUnique({where:{id:version.questionId}});
+    if (!version || !original || original.archived || original.mapId!==session.mapId || version.nodeId!==question.nodeId
+      || commandDigest(json(version.contentJson))!==commandDigest(question))
+      return fail('QUESTION_UNAVAILABLE','原题版本已不可用，请重新组题');
+  } else {
+    const questionId=id();
+    versionId=id();
+    await tx.learningQuestion.create({data:{id:questionId,mapId:session.mapId,nodeId:question.nodeId,currentVersionId:versionId,createdAt:stamp}});
+    await tx.learningQuestionVersion.create({data:{id:versionId,questionId,nodeId:question.nodeId,nodeTitle:placement.nodeTitle,
+      contentJson:JSON.stringify(question),model:placement.model,promptVersion:placement.promptVersion,createdAt:stamp}});
+  }
+  const item=await tx.learningPracticeItem.create({data:{id:id(),sessionId:session.id,questionVersionId:versionId,position:placement.position,selectionReason:placement.selectionReason}});
+  const draft=await tx.learningAnswerDraft.create({data:{id:id(),itemId:item.id,activeAttemptId:id(),answerJson:question.type==='multiple'?'[]':'""',updatedAt:stamp}});
+  if (placement.existingVersionId && await tx.learningAttempt.findFirst({where:{ownerId:session.ownerId,questionVersionId:versionId,currentGradeId:{not:null}},select:{id:true}})) {
+    await tx.learningPracticeEvent.create({data:{id:id(),ownerId:session.ownerId,itemId:item.id,activeAttemptId:draft.activeAttemptId,type:'prior_feedback',eventKey:'adopt-feedback:'+item.id,createdAt:stamp}});
+  }
+  return item;
+}
+
 export function questionView(q: FrozenQuestion, versionId: string, questionId: string, archived = false, retired = false): PracticeQuestionView {
-  return { id: questionId, versionId, nodeId: q.nodeId, type: q.type, prompt: q.prompt, options: q.options, difficulty: q.difficulty, objective: q.objective, source: q.source, ...(q.variantOfQuestionVersionId ? { variantOfQuestionVersionId: q.variantOfQuestionVersionId } : {}), archived, retired };
+  return { id: questionId, versionId, nodeId: q.nodeId, type: q.type, prompt: q.prompt, options: q.options, difficulty: q.difficulty, objective: q.objective, source: q.source, ...(q.figure ? { figure: q.figure } : {}), ...(q.variantOfQuestionVersionId ? { variantOfQuestionVersionId: q.variantOfQuestionVersionId } : {}), archived, retired };
 }
 /** A fixed practice session shares bounded source/grade/exposure reads across its items. */
 export async function itemViews(tx: Db, items: readonly LearningPracticeItem[]): Promise<PracticeItemView[]> {

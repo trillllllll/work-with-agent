@@ -1711,3 +1711,65 @@ model LearningResumeState {
   updatedAt String
   @@map("learning_resume_state")
 }
+
+model LearningGuidedEvent {
+  id String @id
+  sessionId String
+  nodeId String
+  sequence Int
+  kind String
+  itemId String?
+  attemptId String?
+  questionVersionId String?
+  payloadJson String @default("{}")
+  createdAt String
+  @@unique([sessionId, sequence])
+  @@index([nodeId, kind, createdAt])
+  @@index([itemId, kind])
+  @@map("learning_guided_events")
+}
+
+/// A node-level projection of guided evidence. The legacy question schedule remains independent.
+model GuidedNodeReview {
+  id              String  @id
+  ownerId         String
+  mapId           String
+  nodeId          String
+  stage           Int     @default(0)
+  suggestedDueDay String?
+  manualDueDay    String?
+  paused          Boolean @default(false)
+  lastVerifiedDay String?
+  lastAttemptId   String?
+  lastGradeId     String?
+  revision        Int     @default(1)
+  updatedAt       String
+  @@unique([ownerId, nodeId])
+  @@index([ownerId, mapId])
+  @@map("guided_node_reviews")
+}
+
+model GuidedNodeReviewEvent {
+  id         String @id
+  reviewId   String
+  eventKey   String
+  beforeJson String
+  afterJson  String
+  createdAt  String
+  @@unique([reviewId, eventKey])
+  @@index([reviewId, createdAt])
+  @@map("guided_node_review_events")
+}
+
+model GuidedEngineeringArtifact {
+  id             String @id
+  ownerId        String
+  sessionId      String
+  nodeId         String
+  title          String
+  reference      String
+  observedResult String
+  createdAt      String
+  @@index([ownerId, sessionId])
+  @@map("guided_engineering_artifacts")
+}

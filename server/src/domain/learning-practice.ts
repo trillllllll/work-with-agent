@@ -31,6 +31,7 @@ export type PracticeQuestionView = {
     nodeRevision?: number;
   };
   variantOfQuestionVersionId?: string;
+  figure?: PracticeFigureCondition;
   archived: boolean;
   /** Explicitly retired question, independent from an archived source map/node. */
   retired?: boolean;
@@ -110,12 +111,13 @@ export type PracticeSummary = {
   incorrect: number;
   unresolved: number;
 };
+export type PracticeFigureCondition = { svg: string; conditions: string; sourceFigureRevision?: number };
 export type PracticeSessionView = {
   id: string;
   mapId: string;
   mapTitle: string;
   ownerId: string;
-  mode: PracticeMode;
+  mode: PracticeMode | 'guided';
   state: 'active' | 'paused' | 'finished';
   currentPosition: number;
   revision: number;
@@ -221,8 +223,11 @@ export type LearningSearchView = {
 export type PracticeHistoryView = {
   items: Array<PracticeAttemptView & {
     sessionId: string;
+    mapId?: string;
     question: PracticeQuestionView;
     nodeTitle: string;
+    track?: 'guided' | 'practice';
+    guidedExclusion?: 'ambiguous' | 'untaught';
   }>;
   nextCursor: string | null;
 };

@@ -37,6 +37,7 @@ export function relayPathAllowed(path: string, method = 'GET') {
 export function isIndependentLearningWrite(method: string, path: string) {
   if (method !== 'POST') return false;
   if (previewAcknowledgement.test(path)) return true;
+  if (/^\/api\/v1\/learning\/guided\/(?:start|exposures|[^/%]+\/step|reviews\/[^/%]+|units\/[^/%]+\/artifacts)$/.test(path)) return true;
   return /^\/api\/v1\/learning\/(?:practice\/(?:generate|start|items\/[^/%]+\/(?:draft|submit|retry|events|archive)|sessions\/[^/%]+\/update|attempts\/[^/%]+\/regrade)|reviews\/update|jobs\/[^/%]+\/(?:retry|cancel)|resume)$/.test(path);
 }
 /** The composer's pre-send estimate is a POST that only reads. It must not wait for,

@@ -29,6 +29,7 @@ import { ChatModelPicker } from './ChatModelPicker.js';
 import { WebSearchToggle } from './WebSearchToggle.js';
 import { AssistantInputProvider } from './assistant-input.js';
 import { StudyTopicBar } from './StudyTopicBar.js';
+import { GuidedLauncher } from '../learning/GuidedLauncher.js';
 import { StudyBriefing } from './StudyBriefing.js';
 import { useCurrentTopic } from '@/lib/learning-topic.js';
 import { focusedLearningNode } from './learning-focus.js';
@@ -61,6 +62,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
   const [drafting, setDrafting] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [inputToolsOpen, setInputToolsOpen] = useState(false);
+  const [guidedOpen,setGuidedOpen]=useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -186,7 +188,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
           </DropdownMenu>
         </>,
       }}
-      dockLead={identityId === 'study' && <StudyTopicBar topicId={topicId} focusNodeId={focusNodeId} disabled={chat.switchingBlocked} onSelectTopic={(id) => void chat.selectTopic(id)} onNewTopic={newTopic} moreTrigger={studyMoreTrigger} onBriefing={() => setBriefingOpen(true)}
+      dockLead={identityId === 'study' && <StudyTopicBar topicId={topicId} focusNodeId={focusNodeId} disabled={chat.switchingBlocked} onSelectTopic={(id) => void chat.selectTopic(id)} onNewTopic={newTopic} moreTrigger={studyMoreTrigger} onBriefing={() => setBriefingOpen(true)} onGuided={()=>setGuidedOpen(true)}
         onOpenNode={(hash) => { window.location.hash = hash; if (mobile) onClose(); }} onAsk={(prompt) => setInput(input.trim() ? `${input}\n\n${prompt}` : prompt)} />}
       composerAreaProps={{ 'data-testid': 'assistant-context' }}
       composerLead={<>
@@ -198,6 +200,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
         tools={<ComposerToolsButton ref={toolsTrigger} testId="assistant-input-tools" open={inputToolsOpen} indicator={materialCount > 0} title={chat.contextCleared ? t('chatPanel.noReference') : chat.context?.label} onClick={() => setInputToolsOpen(true)} />}
         contextUsage={<ContextUsageButton ref={usageTrigger} testId="context-usage-trigger" stats={usageShown} pending={busy} label={`${t('usage.open')} · ${usageValue}`} onClick={() => setUsageOpen(true)} />} />}
       overlays={<>
+        {identityId==='study'&&topicId&&guidedOpen&&<GuidedLauncher key={topicId} mapId={topicId} onClose={()=>setGuidedOpen(false)}/>}
         {identityId === 'study' && topicId && briefingOpen && <ConversationSheet title={t('briefing.title')} onClose={() => setBriefingOpen(false)} returnFocus={studyMoreTrigger}>
           <StudyBriefing key={topicId} topicId={topicId} />
         </ConversationSheet>}
@@ -221,6 +224,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
       </>}>
       <AssistantInputProvider setInput={setInput}><DecisionLayoutProvider value={workV2}><MessageList emptyState={<>
       <div className="dovun-assistant-welcome"><img src={mark} alt="" /><h3>{t(identityId === 'study' ? 'chatPanel.studyWelcomeTitle' : 'chatPanel.title')}</h3><p>{t(identityId === 'study' ? 'chatPanel.studyGreeting' : 'chatPanel.greeting')}</p></div>
+      {identityId === 'study' && topicId && <Button onClick={() => setGuidedOpen(true)}>{t('guided:title')}</Button>}
       <Surface tone="sheet" className="dovun-assistant-suggestions workspace-chat-prompts workspace-rows">{(identityId === 'study' ? studySuggestions() : suggestions(chat.context?.page ?? '')).map((item) => <Button key={item} size="sm" variant="row" className="workspace-row h-auto whitespace-normal text-left" onClick={() => setInput(input.trim() ? `${input}\n\n${item}` : item)}>{item}</Button>)}</Surface>
       </>} messages={messages} activeRunId={chat.activeRunId} approvals={approvals} approvalPending={approve.isPending || reject.isPending} executingApprovalId={executingApprovalId} unknownApprovalIds={unknownApprovalIds} unresolvedApprovalIds={unresolvedApprovalIds} phase={decisionPhase} onApprove={(id) => approve.mutate(id)} onReject={(id) => reject.mutate(id)} onChanged={refreshApprovals} onRepreviewed={showRepreview} sendSeq={sendSeq} notice={conversationNotice} onScrolledChange={setScrolled} history={chat.history} onLoadOlder={chat.loadOlder} historyKey={chat.conversationId} /></DecisionLayoutProvider></AssistantInputProvider>
     </ConversationShell>

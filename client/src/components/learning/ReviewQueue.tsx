@@ -1,3 +1,4 @@
+import { GuidedReviews } from './GuidedRecord.js';
 import { GroupedFilterMenu } from '@/components/ui/filter-menu.js';
 import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,7 +17,7 @@ import { Disclosure, DisclosureTrigger } from '@/components/ui/disclosure.js';
 
 type ReviewPage = { items: PracticeReviewView[]; nextCursor: string | null };
 
-export function ReviewQueue({ filterTarget, scope, mapId, nodeId, initialDue='all', onPractice, onNode }: { filterTarget?: HTMLElement | null; scope: string; mapId?: string; nodeId?: string; initialDue?:'all'|'due'; onPractice: (mapId: string,nodeId: string) => void; onNode: (mapId: string,nodeId: string) => void }) {
+export function ReviewQueue({ filterTarget, scope, mapId, nodeId, initialDue='all', onPractice, onNode, onGuided }: { onGuided?:(mapId:string,nodeId:string,title:string)=>void; filterTarget?: HTMLElement | null; scope: string; mapId?: string; nodeId?: string; initialDue?:'all'|'due'; onPractice: (mapId: string,nodeId: string) => void; onNode: (mapId: string,nodeId: string) => void }) {
   const { t, i18n } = useTranslation('learning');
   const [due, setDue] = useState<string>(initialDue);
   useEffect(()=>setDue(initialDue),[initialDue]);
@@ -29,6 +30,7 @@ export function ReviewQueue({ filterTarget, scope, mapId, nodeId, initialDue='al
   const items = query.data?.pages.flatMap(page => page.items) ?? [];
   const refresh = () => client.invalidateQueries({queryKey:learningKey(scope)});
   return <section className="workspace-sheet workspace-learning-records space-y-4 p-4 sm:p-6" data-testid="learning-review-queue" aria-label={t('workflow.reviews.title')}>
+    <GuidedReviews onReview={onGuided} scope={scope} mapId={mapId} nodeId={nodeId}/>
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">{t('workflow.reviews.title')}</h2><GroupedFilterMenu target={filterTarget} groups={[{
       title: t('workflow.reviews.filter'), value: due, clearValue: 'all', onChange: setDue,
       options: [{ value: 'all', label: t('workflow.reviews.all') }, { value: 'due', label: t('workflow.reviews.due') }],

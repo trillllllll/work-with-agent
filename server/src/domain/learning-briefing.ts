@@ -5,5 +5,6 @@ export type LearningBriefing = {
   moreAttempts: boolean;
   reviews: Array<{ id: string; nodeId: string; nodeTitle: string; dueAt: string | null }>;
   moreReviews: boolean;
+  guidedUnit?: {sessionId:string; state:string; nodeId:string; goal:string};
   sessions: Array<{ id: string; state: string; updatedAt: string }>;
 };

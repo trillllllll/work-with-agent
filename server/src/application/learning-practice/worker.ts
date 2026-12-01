@@ -7,7 +7,8 @@ import type { GenerationInput } from './service.js';
 import { refreshReviewForQuestion } from './reviews.js';
 import type { LearningJob } from '@prisma/client';
 import { ZodError } from 'zod';
-import { generatePrompt, gradePrompt } from './prompts.js';
+import { generatePrompt, gradePrompt, guidedDiagnosisPrompt, guidedLessonPrompt, guidedQuestionPrompt, guidedVariationReviewPrompt } from './prompts.js';
+import { diagnosisOutput, parseGuidedGeneration, publishGuidedGeneration, recordGuidedGrade, tryExistingGuidedQuestion, variationVerdict, type VariationReview, type GuidedDiagnosis } from './guided.js';
 export interface PracticeModel {
   complete(messages: ModelMessage[], signal?: AbortSignal): Promise<{
     text: string;
@@ -71,7 +72,31 @@ async function performJob(claim: LearningJob) {
   const timeout = setTimeout(() => controller.abort(new Error('模型任务超时')), 90000);
   timeout.unref();
   try {
-    if (claim.kind === 'generate') {
+    if (claim.kind === 'guided_question' || claim.kind === 'guided_lesson') {
+      if (claim.kind==='guided_question') {
+        const resolved=await runSerializedCommand(async tx=>{
+          if(!sameLease(await tx.learningJob.findUnique({where:{id:claim.id}}),claim)) return true;
+          return tryExistingGuidedQuestion(tx,claim);
+        });
+        if(resolved) return;
+      }
+      const prompt = claim.kind === 'guided_question' ? guidedQuestionPrompt : guidedLessonPrompt;
+      const response = await complete([{ role: 'system', content: prompt }, { role: 'user', content: claim.inputJson }], controller.signal);
+      const output = parseGuidedGeneration(claim, parseJson(response.text));
+      let variationReview:VariationReview|undefined;
+      if (output.kind==='question' && output.variation) {
+        const {sourceQuestion}=json<{sourceQuestion:{question:FrozenQuestion}}>(claim.inputJson);
+        // The independent reviewer sees both frozen questions, never the generator's justification.
+        const reviewed=await complete([{role:'system',content:guidedVariationReviewPrompt},{role:'user',content:JSON.stringify({original:sourceQuestion.question,proposed:output.question})}],controller.signal);
+        const verdict=variationVerdict.parse(parseJson(reviewed.text));
+        variationReview={promptVersion:'guided-variation-review-v1',substantive:true,model:reviewed.model ?? reviewed.usage?.model ?? null};
+        output.variation=verdict.changedCondition+'；'+verdict.changedReasoning;
+      }
+      await runSerializedCommand(async tx => {
+        if (!sameLease(await tx.learningJob.findUnique({where:{id:claim.id}}),claim)) return;
+        await publishGuidedGeneration(tx, claim, output, response.model ?? response.usage?.model ?? null,undefined,variationReview);
+      });
+    } else if (claim.kind === 'generate') {
       const input = json<GenerationInput>(claim.inputJson);
       const response = await complete([{ role: 'system', content: generatePrompt }, { role: 'user', content: JSON.stringify(input) }], controller.signal);
       const candidate = candidateSchema.parse(parseJson(response.text));
@@ -113,6 +138,7 @@ async function performJob(claim: LearningJob) {
         answer: unknown;
         assistance: unknown;
         reason: string;
+        guided?: unknown;
       }>(claim.inputJson);
       let result: GradeResult, method = 'rule', model: string | null = null;
       if (input.question.type === 'short' || input.reason) {
@@ -123,6 +149,17 @@ async function performJob(claim: LearningJob) {
       }
       else
         result = ruleGrade(input.question, input.answer);
+      let diagnosis: GuidedDiagnosis | undefined;
+      if (input.guided && ['incorrect','partial'].includes(result.result) && !result.needsReview) {
+        const assessment = await complete([{role:'system',content:guidedDiagnosisPrompt},{role:'user',content:JSON.stringify({...input, ruleOrRubricResult:result})}],controller.signal);
+        diagnosis = {...diagnosisOutput.parse(parseJson(assessment.text)),model:assessment.model ?? assessment.usage?.model ?? null};
+        if(diagnosis.kind !== 'misconception') {
+          result={...result,result:'unresolved',score:null,explanation:diagnosis.detail,mistakes:[],needsReview:true};
+          method='model';
+          model=diagnosis.model ?? null;
+        }
+        else result={...result,mistakes:[diagnosis.detail]};
+      }
       if (result.needsReview || result.result === 'unresolved') {
         result.result = 'unresolved';
         result.score = null;
@@ -141,15 +178,16 @@ async function performJob(claim: LearningJob) {
           await tx.learningJob.update({ where: { id: claim.id }, data: { state: 'cancelled', leaseToken: null, leaseExpiresAt: null, updatedAt: now() } });
           return;
         }
-        const grade = await tx.learningGrade.upsert({ where: { attemptId_version: { attemptId: a.id, version: claim.gradingVersion! } }, create: { id: id(), attemptId: a.id, version: claim.gradingVersion!, method, state: result.needsReview ? 'needs_review' : 'succeeded', result: result.result, score: result.score, maxScore: result.maxScore, explanation: result.explanation, strengths: result.strengths, mistakesJson: JSON.stringify(result.mistakes), model, promptVersion: 'practice-grade-v1', createdAt: now() }, update: {} });
+        const grade = await tx.learningGrade.upsert({ where: { attemptId_version: { attemptId: a.id, version: claim.gradingVersion! } }, create: { id: id(), attemptId: a.id, version: claim.gradingVersion!, method, state: result.needsReview ? 'needs_review' : 'succeeded', result: result.result, score: result.score, maxScore: result.maxScore, explanation: result.explanation, strengths: result.strengths, mistakesJson: JSON.stringify(result.mistakes), model, promptVersion: input.guided && diagnosis?.kind && diagnosis.kind !== 'misconception' ? 'guided-diagnosis-v1' : 'practice-grade-v1', createdAt: now() }, update: {} });
         if (auditOnly) {
           await tx.learningJob.update({ where: { id: claim.id }, data: { outputJson: JSON.stringify({ gradeId: grade.id, obsolete: true, supersededByVersion }), model, leaseToken: null, leaseExpiresAt: null, updatedAt: now() } });
           return;
         }
         await tx.learningAttempt.update({ where: { id: a.id, gradingVersion: claim.gradingVersion! }, data: { currentGradeId: grade.id, gradingState: grade.state, error: null } });
         await tx.learningJob.update({ where: { id: claim.id }, data: { state: 'succeeded', outputJson: JSON.stringify({ gradeId: grade.id }), model, leaseToken: null, leaseExpiresAt: null, error: null, updatedAt: now() } });
+        if(input.guided && claim.sessionId) await recordGuidedGrade(tx,claim.sessionId,a.ownerId,a.id,grade.id,diagnosis);
         const version = await tx.learningQuestionVersion.findUniqueOrThrow({ where: { id: a.questionVersionId } });
-        await refreshReviewForQuestion(tx, a.ownerId, version.questionId, `grade:${grade.id}`);
+        await refreshReviewForQuestion(tx, a.ownerId, version.questionId, `grade:${grade.id}`, input.guided?'guided':'all');
       });
     }
   }

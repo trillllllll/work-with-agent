@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { Prisma, type LearningReviewItem, type LearningQuestionVersion } from '@prisma/client';
+import { Prisma, type LearningReviewItem, type LearningQuestionVersion, type LearningAttempt } from '@prisma/client';
 import type { Actor } from '../security.js';
 import { configSchema, draftSchema, submitSchema, sessionUpdateSchema, reviewUpdateSchema, requestIdSchema, validAnswer, type Candidate, type FrozenQuestion } from './input.js';
-import { ownerActor, owner, mutation, now, id, json, fail, requireMap, requireNode, requireItem, requireSession, assertDraft, draftView, itemView, itemExposure, sessionView, attemptView, jobView, reviewView, commandDigest, runSerializedCommand, type Db } from './store.js';
+import { ownerActor, owner, mutation, placePracticeQuestion, now, id, json, fail, requireMap, requireNode, requireItem, requireSession, assertDraft, draftView, itemView, itemExposure, sessionView, attemptView, jobView, reviewView, commandDigest, runSerializedCommand, type Db } from './store.js';
+import { assertGuidedBudget, guidedGradeContext } from './guided.js';
 import { refreshReviewForQuestion } from './reviews.js';
 import { assistanceForItem, resolveSubmittedAssistance } from './assistance.js';
 export { assistanceForItem } from './assistance.js';
@@ -63,9 +64,13 @@ export async function generatePracticeInTransaction(tx: Db, config: ReturnType<t
   const input: GenerationInput = { config: { ...config, nodeIds: nodes.map(n => n.id) }, nodes: nodes.map(n => ({ id: n.id, title: n.title, detail: n.detail.slice(0, Math.min(6000, Math.floor(30000 / nodes.length))), revision: n.revision })), recentAttempts: [] };
   const versions = await tx.$queryRaw<LearningQuestionVersion[]>(Prisma.sql`
     SELECT v.* FROM learning_question_versions v JOIN learning_questions q ON q.id = v.questionId
-    WHERE q.archived = 0 AND v.nodeId IN (${Prisma.join(nodes.map(n => n.id))})
+    WHERE q.archived = 0 AND v.promptVersion <> 'guided-question-v1' AND v.nodeId IN (${Prisma.join(nodes.map(n => n.id))})
     ORDER BY v.createdAt DESC, v.id DESC LIMIT 300`);
-  const recent = await tx.learningAttempt.findMany({ where: { ownerId: ownerId, questionVersionId: { in: versions.map(v => v.id) } }, orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }], take: 100 });
+  const recent = versions.length ? await tx.$queryRaw<LearningAttempt[]>(Prisma.sql`
+    SELECT a.* FROM learning_attempts a JOIN learning_practice_items i ON i.id=a.itemId
+    JOIN learning_practice_sessions s ON s.id=i.sessionId AND s.mode<>'guided'
+    WHERE a.ownerId=${ownerId} AND a.questionVersionId IN (${Prisma.join(versions.map(v=>v.id))})
+    ORDER BY a.submittedAt DESC,a.id DESC LIMIT 100`) : [];
   const seen = new Set<string>();
   const wrong: string[] = [];
   for (const a of recent) {
@@ -183,26 +188,11 @@ export async function startPracticeCandidate(tx: Db, ownerId: string, input: {
   const stamp = now();
   const session = await tx.learningPracticeSession.create({ data: { id: id(), ownerId, mapId: map.id, mapTitle: map.title, generationJobId: job.id, mode: generation.config.mode, configJson: JSON.stringify(generation.config), createdAt: stamp, updatedAt: stamp } });
   for (const [position, q] of candidate.questions.entries()) {
-    let versionId = generation.reuseVersions?.[position];
-    if (versionId) {
-      const v = await tx.learningQuestionVersion.findUnique({ where: { id: versionId } });
-      const base = v ? await tx.learningQuestion.findUnique({ where: { id: v.questionId } }) : null;
-      if (!v || !base || base.archived || commandDigest(json(v.contentJson)) !== commandDigest(q))
-        fail('QUESTION_UNAVAILABLE', '原题版本已不可用，请重新组题');
-    }
-    else {
-      const questionId = id();
-      versionId = id();
-      await tx.learningQuestion.create({ data: { id: questionId, mapId: map.id, nodeId: q.nodeId, currentVersionId: versionId, createdAt: stamp } });
-      await tx.learningQuestionVersion.create({ data: { id: versionId, questionId, nodeId: q.nodeId, nodeTitle: generation.nodes.find(n => n.id === q.nodeId)?.title ?? '', contentJson: JSON.stringify(q), model: job.model, promptVersion: 'practice-generate-v1', createdAt: stamp } });
-    }
-    const item = await tx.learningPracticeItem.create({ data: { id: id(), sessionId: session.id, questionVersionId: versionId, position, selectionReason: q.variantOfQuestionVersionId ? 'recent_mistake_variant' : generation.config.mode === 'wrong' ? 'recent_incorrect' : generation.config.mode === 'review' ? 'review_queue' : generation.config.mode === 'mixed' ? 'mixed_practice' : 'selected_knowledge' } });
-    const draft = await tx.learningAnswerDraft.create({ data: { id: id(), itemId: item.id, activeAttemptId: id(), answerJson: q.type === 'multiple' ? '[]' : '""', updatedAt: stamp } });
-    if (generation.reuseVersions) {
-      const previous = await tx.learningAttempt.findFirst({ where: { ownerId, questionVersionId: versionId, currentGradeId: { not: null } } });
-      if (previous)
-        await tx.learningPracticeEvent.create({ data: { id: id(), ownerId, itemId: item.id, activeAttemptId: draft.activeAttemptId, type: 'prior_feedback', eventKey: `adopt-feedback:${item.id}`, createdAt: stamp } });
-    }
+    await placePracticeQuestion(tx, session, q, {
+      existingVersionId:generation.reuseVersions?.[position],nodeTitle:generation.nodes.find(n=>n.id===q.nodeId)?.title ?? '',
+      model:job.model,promptVersion:'practice-generate-v1',position,stamp,
+      selectionReason:q.variantOfQuestionVersionId ? 'recent_mistake_variant' : generation.config.mode === 'wrong' ? 'recent_incorrect' : generation.config.mode === 'review' ? 'review_queue' : generation.config.mode === 'mixed' ? 'mixed_practice' : 'selected_knowledge',
+    });
   }
   await tx.learningJob.update({ where: { id: job.id }, data: { adoptedSessionId: session.id, updatedAt: stamp } });
   await saveResumeNode(tx, ownerId, candidate.questions[0].nodeId);
@@ -244,7 +234,7 @@ export async function submitPracticeAttempt(itemId: string, value: unknown, acto
     await tx.learningPracticeEvent.create({ data: { id: id(), ownerId: actor.id, itemId, activeAttemptId: attempt.id, type: 'submission_snapshot', eventKey: `submission:${attempt.id}`, payloadJson: JSON.stringify(support), createdAt: stamp } });
     await tx.learningAnswerDraft.update({ where: { id: draft.id, revision: input.expectedDraftRevision }, data: { answerJson: attempt.answerJson, submitted: true, revision: { increment: 1 }, updatedAt: stamp } });
     await tx.learningPracticeItem.update({ where: { id: itemId }, data: { skipped: false } });
-    await tx.learningJob.create({ data: { id: id(), ownerId: actor.id, kind: 'grade', mapId: session.mapId, sessionId: session.id, attemptId: attempt.id, gradingVersion: 1, inputJson: JSON.stringify({ question, answer: input.answer, assistance: support, reason: '' }), createdAt: stamp, updatedAt: stamp } });
+    await tx.learningJob.create({ data: { id: id(), ownerId: actor.id, kind: 'grade', mapId: session.mapId, sessionId: session.id, attemptId: attempt.id, gradingVersion: 1, inputJson: JSON.stringify({ question, answer: input.answer, assistance: support, reason: '', guided: await guidedGradeContext(tx,session) }), createdAt: stamp, updatedAt: stamp } });
     await tx.learningPracticeSession.update({ where: { id: session.id }, data: { currentPosition: item.position, updatedAt: stamp, revision: { increment: 1 } } });
     await saveResumeNode(tx, actor.id, version.nodeId);
     return { attempt: await attemptView(tx, attempt), sessionId: session.id, itemId };
@@ -253,7 +243,10 @@ export async function submitPracticeAttempt(itemId: string, value: unknown, acto
 export async function retryPracticeItem(itemId: string, value: unknown, actor: Actor = ownerActor) {
   const input = z.object({ requestId: requestIdSchema, expectedDraftRevision: z.number().int().positive() }).strict().parse(value);
   return mutation(actor, input.requestId, 'practice.retry_item', { itemId, ...input }, async (tx) => {
-    const { draft, question } = await requireItem(tx, itemId, actor.id, true);
+    const { draft, question, session } = await requireItem(tx, itemId, actor.id, true);
+    await assertGuidedBudget(tx,session);
+    if (session.mode==='guided' && !await tx.learningAttempt.count({where:{id:draft.activeAttemptId,gradingState:{in:['succeeded','needs_review']}}}))
+      fail('GRADE_UNAVAILABLE','请先等待本次判题，再重答原题');
     if (draft.revision !== input.expectedDraftRevision)
       fail('VERSION_CONFLICT', '草稿已经变化');
     if (!draft.submitted)
@@ -288,7 +281,11 @@ export async function archivePracticeQuestion(itemId: string, value: unknown, ac
 export async function practiceEvent(itemId: string, value: unknown, actor: Actor = ownerActor) {
   const input = z.object({ requestId: requestIdSchema, activeAttemptId: z.string().min(1), type: z.enum(['hint', 'solution', 'skip']) }).strict().parse(value);
   return mutation(actor, input.requestId, 'practice.event', { itemId, ...input }, async (tx) => {
-    const { item, question, draft } = await requireItem(tx, itemId, actor.id, true);
+    const { item, session, question, draft } = await requireItem(tx, itemId, actor.id, true);
+    if(input.type==='hint') await assertGuidedBudget(tx,session);
+    if (session.mode === 'guided' && input.type === 'skip') fail('GUIDED_STEP_REQUIRED', '可直接暂停或结束学习单元');
+    if (session.mode === 'guided' && input.type === 'solution' && !draft.submitted)
+      fail('ANSWER_FIRST', '请先提交作答，再查看本题解析');
     if (draft.activeAttemptId !== input.activeAttemptId)
       fail('VERSION_CONFLICT', '当前尝试已变化');
     const { hintCount: current } = await itemExposure(tx, itemId);
@@ -306,6 +303,7 @@ export async function updatePracticeSession(sessionId: string, value: unknown, a
   const input = sessionUpdateSchema.parse(value);
   return mutation(actor, input.requestId, 'practice.session.update', { sessionId, ...input }, async (tx) => {
     const s = await requireSession(tx, sessionId, actor.id, true);
+    if (s.mode==='guided') fail('GUIDED_STEP_REQUIRED', '请从学习单元继续或结束');
     if (s.revision !== input.expectedRevision)
       fail('VERSION_CONFLICT', '练习进度已在其他位置更新');
     if (input.currentPosition !== undefined && input.currentPosition >= await tx.learningPracticeItem.count({ where: { sessionId } }))
@@ -330,12 +328,14 @@ export async function regradePractice(attemptId: string, value: unknown, actor: 
     const { session, question, version: sourceVersion } = await requireItem(tx, a!.itemId, actor.id);
     const sourceQuestion = await tx.learningQuestion.findUnique({ where: { id: sourceVersion.questionId } });
     if (!sourceQuestion || sourceQuestion.archived) fail('QUESTION_UNAVAILABLE', '此题已停用，历史答案仍保留');
+    const originalJob = session.mode==='guided' ? await tx.learningJob.findUnique({where:{attemptId_gradingVersion:{attemptId,gradingVersion:1}}}) : null;
+    const guided = originalJob ? json<{guided?: unknown}>(originalJob.inputJson).guided : undefined;
     const version = a!.gradingVersion + 1;
     await tx.learningAttempt.update({ where: { id: attemptId, gradingVersion: a!.gradingVersion }, data: { gradingVersion: version, gradingState: 'queued', error: null } });
     await tx.learningJob.updateMany({ where: { attemptId, state: { in: ['queued', 'running'] } }, data: { state: 'cancelled', leaseExpiresAt: null, outputJson: JSON.stringify({ supersededByVersion: version }), updatedAt: now() } });
-    const job = await tx.learningJob.create({ data: { id: id(), ownerId: actor.id, kind: 'grade', mapId: session.mapId, sessionId: session.id, attemptId, gradingVersion: version, inputJson: JSON.stringify({ question, answer: json(a!.answerJson), assistance: { assisted: a!.assisted, solutionViewed: a!.solutionViewed, uncertain: a!.assistanceUncertain }, reason: input.reason }), createdAt: now(), updatedAt: now() } });
+    const job = await tx.learningJob.create({ data: { id: id(), ownerId: actor.id, kind: 'grade', mapId: session.mapId, sessionId: session.id, attemptId, gradingVersion: version, inputJson: JSON.stringify({ question, answer: json(a!.answerJson), assistance: { assisted: a!.assisted, solutionViewed: a!.solutionViewed, uncertain: a!.assistanceUncertain }, reason: input.reason, guided }), createdAt: now(), updatedAt: now() } });
     const v = await tx.learningQuestionVersion.findUniqueOrThrow({ where: { id: a!.questionVersionId } });
-    await refreshReviewForQuestion(tx, actor.id, v.questionId, `dispute:${job.id}`);
+    await refreshReviewForQuestion(tx, actor.id, v.questionId, `dispute:${job.id}`,session.mode==='guided'?'guided':'all');
     return { job: jobView(job) };
   });
 }
@@ -345,6 +345,7 @@ export async function updatePracticeJob(jobId: string, operation: 'retry' | 'can
     const j = await tx.learningJob.findUnique({ where: { id: jobId } });
     if (!j || j.ownerId !== actor.id)
       fail('NOT_FOUND', '任务不存在', 404);
+    if (j!.kind==='guided_lesson' || j!.kind==='guided_question') fail('GUIDED_STEP_REQUIRED', '请从学习单元重试或结束');
     if (j!.adoptedSessionId)
       fail('CANDIDATE_ADOPTED', '题集已经采用，不能重新生成');
     if (operation === 'retry' && !['failed', 'cancelled'].includes(j!.state))

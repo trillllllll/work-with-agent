@@ -1,5 +1,6 @@
 import { Prisma, type LearningReviewItem } from '@prisma/client';
 import { now, id, json, reviewView, type Db } from './store.js';
+import { refreshGuidedEvidenceForQuestion } from './guided-evidence.js';
 
 type Evidence = {
   attemptId: string; submittedAt: string; gradingState: string; gradingVersion: number;
@@ -16,6 +17,8 @@ async function evidence(tx: Db, ownerId: string, scope: Prisma.Sql): Promise<Evi
         CASE WHEN a.gradingState = 'succeeded' AND g.state = 'succeeded' AND g.result = 'correct'
           AND a.assisted = 0 AND a.solutionViewed = 0 AND a.assistanceUncertain = 0 THEN 1 ELSE 0 END AS independent
       FROM learning_attempts a
+      JOIN learning_practice_items i ON i.id = a.itemId
+      JOIN learning_practice_sessions s ON s.id = i.sessionId AND s.mode <> 'guided'
       JOIN learning_question_versions v ON v.id = a.questionVersionId
       JOIN learning_questions q ON q.id = v.questionId AND q.archived = 0
       LEFT JOIN learning_grades g ON g.id = a.currentGradeId
@@ -61,9 +64,17 @@ async function project(tx: Db, row: LearningReviewItem, latest: Evidence | null,
 }
 
 /** Corrected grades recompute both original-question evidence and an explicitly enabled node arrangement. */
-export async function refreshReviewForQuestion(tx: Db, ownerId: string, questionId: string, eventKey: string) {
+export async function refreshReviewForQuestion(tx: Db, ownerId: string, questionId: string, eventKey: string, track: 'guided'|'all'='all') {
   const question = await tx.learningQuestion.findUnique({ where: { id: questionId } });
   if (!question) return;
+  // Retiring a specialist original can also invalidate a guided variant of that original.
+  await refreshGuidedEvidenceForQuestion(tx, ownerId, questionId, eventKey);
+  if(track==='guided') return;
+  const specialistSource = await tx.$queryRaw<Array<{ present: number }>>(Prisma.sql`
+    SELECT 1 AS present FROM learning_practice_items i JOIN learning_question_versions v ON v.id=i.questionVersionId
+    JOIN learning_practice_sessions s ON s.id=i.sessionId AND s.mode <> 'guided'
+    WHERE v.questionId=${questionId} AND s.ownerId=${ownerId} LIMIT 1`);
+  if (!specialistSource.length) return;
   const latest = await evidence(tx, ownerId, Prisma.sql`v.questionId = ${questionId}`);
   const scopeKey = `question:${questionId}`;
   let row = await tx.learningReviewItem.findUnique({ where: { ownerId_scopeKey: { ownerId, scopeKey } } });

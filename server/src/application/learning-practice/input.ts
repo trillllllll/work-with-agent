@@ -39,7 +39,9 @@ export const questionSchema = z.object({
       issue('多选题答案必须为数组');
   }
 });
-export type FrozenQuestion = z.infer<typeof questionSchema>;
+export type FrozenQuestion = z.infer<typeof questionSchema> & {
+  figure?: import('../../domain/learning-practice.js').PracticeFigureCondition;
+};
 export const candidateSchema = z.object({ title: z.string().trim().min(1).max(200), questions: z.array(questionSchema).min(1).max(20) }).strict();
 export type Candidate = z.infer<typeof candidateSchema>;
 export const gradeSchema = z.object({
