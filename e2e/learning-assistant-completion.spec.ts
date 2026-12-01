@@ -1,6 +1,6 @@
 import { assistantMenuItem, assistantHeaderAction } from './assistant-toolbar.js';
 import { randomUUID } from 'node:crypto';
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 // Needs the learning model fixture and isolated server from playwright.learning-assistant.config.ts.
 test.skip(process.env.LEARNING_WORKFLOW_E2E !== '1', 'Run with playwright.learning-assistant.config.ts');
@@ -196,7 +196,124 @@ async function seedWide(request: APIRequestContext) {
   return { mapId: created.results[0].id as string, farId: created.results[2].id as string, title };
 }
 
-test('the figure zooms, fits, opens a full view and restores the sheet view and selection', async ({ page, request, isMobile }) => {
+function drawingBounds(viewport: Locator) {
+  return viewport.evaluate(element => {
+    const box = element.getBoundingClientRect(), svg = element.querySelector('svg')!.getBoundingClientRect();
+    return { x: svg.left - box.left, y: svg.top - box.top, width: svg.width, height: svg.height };
+  });
+}
+
+async function expectDrawingBounds(viewport: Locator, expected: Awaited<ReturnType<typeof drawingBounds>>) {
+  await expect.poll(async () => {
+    const actual = await drawingBounds(viewport);
+    return Math.max(...(['x', 'y', 'width', 'height'] as const).map(key => Math.abs(actual[key] - expected[key])));
+  }).toBeLessThan(0.025);
+}
+
+test('the learning figure remembers a panned map after leaving and refreshing, scoped to the map and SVG revision', async ({ page, request, isMobile, browserName }) => {
+  if (isMobile) await page.setViewportSize({ width: browserName === 'webkit' ? 390 : 320, height: 844 });
+  const a = await seedWide(request), b = await seedWide(request);
+  const map = page.getByTestId('learning-knowledge-map'), inline = map.getByTestId('learning-figure-viewport');
+  async function visit(topic: typeof a) {
+    await page.goto(`/#/learning?map=${topic.mapId}`);
+    await expect(map).toHaveAttribute('aria-label', new RegExp(topic.title));
+    await expect(inline.locator('svg')).toBeVisible();
+    await expect(page.getByTestId('learning-figure-fullscreen')).toHaveCount(0);
+  }
+  await visit(a);
+  const initial = await drawingBounds(inline);
+  await inline.press('+'); await inline.press('+');
+  const zoomed = await drawingBounds(inline);
+  expect(zoomed.width).toBeGreaterThan(initial.width * 1.5);
+  if (isMobile) await inline.press('ArrowRight');
+  else {
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(key => key.includes('figure-viewport')))).toBe(true);
+    const writes = await page.evaluateHandle(() => {
+      const setItem = Storage.prototype.setItem;
+      let count = 0;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.includes('figure-viewport')) count++;
+        setItem.call(this, key, value);
+      };
+      return { count: () => count, stop: () => { Storage.prototype.setItem = setItem; } };
+    });
+    await inline.scrollIntoViewIfNeeded();
+    const bounds = (await inline.boundingBox())!;
+    const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down();
+    await page.mouse.move(x - 60, y, { steps: 10 });
+    expect(await writes.evaluate(tracker => tracker.count())).toBe(0);
+    await page.mouse.up();
+    expect(await writes.evaluate(tracker => tracker.count())).toBe(1);
+    await writes.evaluate(tracker => tracker.stop());
+  }
+  const panned = await drawingBounds(inline);
+  expect(panned.x).toBeLessThan(zoomed.x - 20);
+  await visit(b);
+  await expectDrawingBounds(inline, initial);
+  await visit(a);
+  await expectDrawingBounds(inline, panned);
+  const full = page.getByTestId('learning-figure-fullscreen');
+  const fullViewport = full.getByTestId('learning-figure-viewport');
+  const more = map.getByRole('button', { name: '更多视图操作', exact: true });
+  async function openFull() {
+    await more.click();
+    await page.getByRole('menuitem', { name: '全图展示', exact: true }).click();
+    await expect(fullViewport).toBeFocused();
+  }
+  await openFull();
+  await fullViewport.press('+'); await fullViewport.press('ArrowLeft');
+  const fullPanned = await drawingBounds(fullViewport);
+  await page.reload();
+  await expectDrawingBounds(inline, panned);
+  await expect(inline.locator('[data-figure-selected]')).toHaveCount(0);
+  await expect(full).toHaveCount(0);
+  await openFull();
+  await expectDrawingBounds(fullViewport, fullPanned);
+  await full.getByRole('button', { name: '退出全图', exact: true }).click();
+  await expect(more).toBeFocused();
+  await expectDrawingBounds(inline, panned);
+  if (isMobile) {
+    const screen = page.viewportSize()!;
+    const width = () => inline.evaluate(element => element.clientWidth);
+    const previousWidth = await width();
+    await page.setViewportSize({ ...screen, width: screen.width === 320 ? 390 : 320 });
+    await expect.poll(width).not.toBe(previousWidth);
+    const nextWidth = await width();
+    const centeredX = panned.x + (nextWidth - previousWidth) / 2;
+    const clampedX = Math.min(8, Math.max(nextWidth - 8 - panned.width, centeredX));
+    await expect.poll(async () => Math.abs((await drawingBounds(inline)).x - clampedX)).toBeLessThan(0.025);
+    expect(Math.abs((await drawingBounds(inline)).width - panned.width)).toBeLessThan(0.025);
+    await page.setViewportSize(screen);
+    await expectDrawingBounds(inline, panned);
+  }
+
+  // Save exactly the same SVG in a new revision, so markup or size cannot distinguish the versions.
+  const readFigure = async () => {
+    const response = await request.get(`${api}/api/v1/learning/maps/${a.mapId}`);
+    expect(response.ok()).toBe(true);
+    return (await response.json()).data.figure as { revision: number; svg: string };
+  };
+  const figure = await readFigure();
+  await write(request, '/api/v1/commands', { requestId: randomUUID(), commands: [{
+    kind: 'learning.figure.save', expectedRevision: figure.revision, input: { mapId: a.mapId, svg: figure.svg },
+  }] });
+  const nextFigure = await readFigure();
+  expect(nextFigure.revision).toBe(figure.revision + 1);
+  expect(nextFigure.svg).toBe(figure.svg);
+  await page.reload();
+  await expectDrawingBounds(inline, initial);
+  await inline.press('+');
+  await inline.press('0');
+  await expect(inline).toHaveAttribute('data-fitted', '');
+  const fit = await drawingBounds(inline);
+  await page.reload();
+  await expectDrawingBounds(inline, fit);
+  await expect(inline).toHaveAttribute('data-fitted', '');
+});
+
+test('the figure zooms, fits, opens a full view and restores the sheet view and selection', async ({ page, request, isMobile, browserName }) => {
+  if (isMobile) await page.setViewportSize({ width: browserName === 'webkit' ? 390 : 320, height: 844 });
   const topic = await seedWide(request); const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await openStudy(page); await selectTopic(page, topic.title);
@@ -229,26 +346,46 @@ test('the figure zooms, fits, opens a full view and restores the sheet view and 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 
   // Zoom in / out by buttons and fit to window from the more menu.
-  const before = await zoom();
+  const svgWidth = () => inline.locator('svg').evaluate(svg => svg.getBoundingClientRect().width);
+  const before = await zoom(), beforeWidth = await svgWidth();
   await zoomIn.click(); await expect.poll(() => zoom()).toBeGreaterThan(before);
+  expect(Math.abs(await svgWidth() - beforeWidth * 1.25)).toBeLessThan(1);
   await expect(zoomOut).toHaveAttribute('aria-disabled', 'false');
   await zoomOut.click(); await expect.poll(() => zoom()).toBeLessThan(before + 1);
+  expect(Math.abs(await svgWidth() - beforeWidth)).toBeLessThan(1);
   await more.click();
   await page.getByRole('menuitemcheckbox', { name: '适应窗口', exact: true }).click();
   await expect(inline).toHaveAttribute('data-fitted', '');
   expect(await contained()).toBe(true);
   await expect(more).toBeFocused();
 
+  await inline.press('+'); await inline.press('+'); await inline.press('ArrowRight');
+  const beforeClose = await drawingBounds(inline);
+  await sheet.getByRole('button', { name: '收起', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await page.getByTestId('study-topic-bar').getByRole('button', { name: /主图/ }).click();
+  await expectDrawingBounds(inline, beforeClose);
+  await expect(page.getByTestId('learning-figure-fullscreen')).toHaveCount(0);
+  await inline.press('0');
+
   // Keyboard: + zooms, 0 fits, Enter on a node selects it; the sheet keeps the detail card.
   await inline.focus(); await page.keyboard.press('+');
   await expect(inline).not.toHaveAttribute('data-fitted', /.*/);
   await page.keyboard.press('0'); await expect(inline).toHaveAttribute('data-fitted', '');
-  await sheet.locator('[data-node-id]', { hasText: '远端知识点' }).focus(); await page.keyboard.press('Enter');
+  // Tab focus on a partially visible drawing reveals each point before activation.
+  await inline.press('+');
+  const near = inline.getByRole('button', { name: /^近端知识点/ }), far = inline.getByRole('button', { name: /^远端知识点/ });
+  await near.focus(); await near.press('Tab');
+  await expect(far).toBeFocused();
+  const visibleBox = (await inline.boundingBox())!, focusedBox = (await far.boundingBox())!;
+  expect(focusedBox.x).toBeGreaterThanOrEqual(visibleBox.x);
+  expect(focusedBox.x + focusedBox.width).toBeLessThanOrEqual(visibleBox.x + visibleBox.width + 1);
+  await page.keyboard.press('Enter');
   await expect(sheet.getByTestId('figure-node-detail')).toContainText('远端知识点');
 
   // Remember a zoomed view, open the full view, change it there, and come back.
   await zoomIn.click();
-  const saved = { zoom: await inline.getAttribute('data-zoom'), transform: await inline.locator('.learning-figure-layer').evaluate(element => (element as HTMLElement).style.transform) };
+  const saved = { zoom: await inline.getAttribute('data-zoom'), transform: await inline.locator('.figure-layer').evaluate(element => (element as HTMLElement).style.transform) };
   await more.click();
   await page.getByRole('menuitem', { name: '全图展示', exact: true }).click();
   const full = page.getByTestId('learning-figure-fullscreen');
@@ -263,18 +400,22 @@ test('the figure zooms, fits, opens a full view and restores the sheet view and 
   await expect(full.locator('[data-node-id][aria-label^="远端知识点"] [data-figure-selected]')).toHaveCount(1);
   await full.getByRole('button', { name: '放大', exact: true }).click();
   await expect(fullViewport).not.toHaveAttribute('data-fitted', /.*/);
+  await fullViewport.press('ArrowRight');
+  const fullBeforeClose = await drawingBounds(fullViewport);
   await page.keyboard.press('m');  // M must not close the sheet underneath the full view
   await page.keyboard.press('Escape');
   await expect(full).toHaveCount(0);
   await expect(sheet).toBeVisible();
   await expect(inline).toHaveAttribute('data-zoom', saved.zoom!);
-  expect(await inline.locator('.learning-figure-layer').evaluate(element => (element as HTMLElement).style.transform)).toBe(saved.transform);
+  expect(await inline.locator('.figure-layer').evaluate(element => (element as HTMLElement).style.transform)).toBe(saved.transform);
   await expect(sheet.getByTestId('figure-node-detail')).toContainText('远端知识点');
   await expect(more).toBeFocused();
 
   // Learning actions still work from the full view: 看笔记 leaves both layers and opens the note.
   await more.click();
   await page.getByRole('menuitem', { name: '全图展示', exact: true }).click();
+  await expectDrawingBounds(fullViewport, fullBeforeClose);
+  await expect(fullViewport).toBeFocused();
   await full.getByTestId('figure-node-detail').getByRole('button', { name: '看笔记', exact: true }).click();
   await expect(full).toHaveCount(0); await expect(sheet).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`map=${topic.mapId}.*node=${topic.farId}`));

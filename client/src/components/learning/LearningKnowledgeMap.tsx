@@ -123,7 +123,8 @@ export function LearningKnowledgeMap({ scope, map, figure, nodes, mobile, onOpen
     <Button variant={mastery ? 'secondary' : 'ghost'} className="min-h-11 ml-auto" aria-pressed={mastery} title={t('figure.map.masteryHint')} onClick={() => setMastery(value => !value)}>{t('figure.map.mastery')}</Button>
   </div>;
 
-  const viewer = <LearningFigureViewer svg={figure.svg} nodes={nodes} selectedId={selected?.id} onPick={setPicked} label={label}
+  const viewer = <LearningFigureViewer scope={scope} mapId={map.id} revision={figure.revision}
+    svg={figure.svg} nodes={nodes} selectedId={selected?.id} onPick={setPicked} label={label}
     mastery={mastery} emphasis={emphasis} inlineMaxHeight={mobile ? 420 : 640} revealSelection fullscreenDetail={selected && detail(true)} />;
 
   return <section className="learning-knowledge-map space-y-3" data-testid="learning-knowledge-map" aria-label={label}

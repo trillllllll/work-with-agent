@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FIGURE_MAX_SCALE, FIGURE_READABLE_SCALE, canZoom, clampView, fitScale, fittedView, hiddenEdges, initialView, isFitted, panView, revealView,
-  svgContentSize, zoomAt, zoomStep,
+  figureAnchor, restoreFigureView, svgContentSize, zoomAt, zoomStep,
 } from './figure-view.js';
 
 const none = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -11,6 +11,31 @@ const desktop = { width: 616, height: 340 };
 const phone = { width: 270, height: 220 };
 
 describe('figure view', () => {
+  it('restores the same drawing coordinates after resizing a viewport with an asymmetric dock', () => {
+    const inset = { top: 16, right: 16, bottom: 72, left: 16 };
+    const view = { scale: 1.4, x: -250, y: -99 };
+    const anchor = figureAnchor(view, desktop, inset);
+    const restored = restoreFigureView(anchor, desktop, wide, inset);
+    expect(restored.scale).toBe(view.scale);
+    expect(restored.x).toBeCloseTo(view.x, 12);
+    expect(restored.y).toBeCloseTo(view.y, 12);
+    const resized = restoreFigureView(anchor, phone, wide, inset);
+    const resizedAnchor = figureAnchor(resized, phone, inset);
+    expect(resizedAnchor.scale).toBe(anchor.scale);
+    expect(resizedAnchor.centerX).toBeCloseTo(anchor.centerX, 12);
+    expect(resizedAnchor.centerY).toBeCloseTo(anchor.centerY, 12);
+    expect(resized.x).not.toBe(view.x);
+    expect(resized.y).not.toBe(view.y);
+  });
+
+  it('clamps restored positions and refits to the current viewport', () => {
+    const anchor = { scale: 1, centerX: 0, centerY: wide.height };
+    expect(restoreFigureView(anchor, phone, wide, pad)).toEqual({ scale: 1, x: 8, y: phone.height - 8 - wide.height });
+    const larger = { width: 1500, height: 800 };
+    expect(restoreFigureView({ ...anchor, scale: 0.3 }, larger, wide, pad)).toEqual(fittedView(larger, wide, pad));
+    expect(restoreFigureView('fit', phone, wide, pad)).toEqual(fittedView(phone, wide, pad));
+  });
+
   it('fits the whole figure inside the padded box and never enlarges past 100%', () => {
     expect(fitScale(desktop, wide, pad)).toBeCloseTo(600 / 1280);
     expect(fitScale({ width: 2000, height: 1000 }, { width: 440, height: 150 }, pad)).toBe(1);
@@ -41,6 +66,22 @@ describe('figure view', () => {
     expect(isFitted(once, desktop, wide, pad)).toBe(false);
     const back = zoomStep(once, -1, desktop, wide, pad);
     expect(isFitted(back, desktop, wide, pad)).toBe(true);
+  });
+
+  it('shrinks a chat drawing below fit, then restores its fitted size in the next step', () => {
+    for (const width of [320, 390, 1280]) {
+      const box = { width, height: 420, minimumFitRatio: 0.5 };
+      const drawing = { width: 500, height: 250 };
+      const fit = fittedView(box, drawing, pad);
+      expect(canZoom(fit, -1, box, drawing, pad)).toBe(true);
+      const smaller = zoomStep(fit, -1, box, drawing, pad);
+      expect(smaller.scale).toBeCloseTo(fit.scale * 0.8);
+      expect(isFitted(zoomStep(smaller, 1, box, drawing, pad), box, drawing, pad)).toBe(true);
+      const minimum = zoomAt(fit, 0, { x: 0, y: 0 }, box, drawing, pad);
+      expect(minimum.scale).toBeCloseTo(fit.scale / 2);
+      expect(canZoom(minimum, -1, box, drawing, pad)).toBe(false);
+      expect(panView(minimum, 50, 150, box, drawing, pad)).toEqual(minimum);
+    }
   });
 
   it('pans only within the figure and reports the hidden edges', () => {

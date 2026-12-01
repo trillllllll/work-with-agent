@@ -1,12 +1,14 @@
 import { PreviewAcknowledgement } from '@/lib/preview-acknowledgement.js';
 import { api } from '@/lib/api.js';
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from 'next-themes';
 import { useProgressiveSvg } from '@/lib/use-progressive-svg.js';
 import { svgImageUrl } from '@/lib/safe-svg.js';
-import { Code, Copy, Download, Maximize2, Minus, Plus } from 'lucide-react';
+import { Code, Copy, Download, Maximize2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { ChatFigureViewer, type ChatFigureViewerProps } from './ChatFigureViewer.js';
+import { NavIconButton } from '@/components/ui/nav-buttons.js';
 import { Button } from '@/components/ui/button.js';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.js';
 import type { ContentBlock } from '@/lib/message-blocks.js';
@@ -66,12 +68,16 @@ function ImageGallery({ items, layout = 'grid' }: { items: ImageResult[]; layout
     <Dialog open={Boolean(preview)} onOpenChange={(open) => { if (!open) setPreview(null); }}><DialogContent data-assistant-floating className="max-w-[min(900px,calc(100vw-2rem))]"><DialogHeader><DialogTitle>{preview?.title}</DialogTitle></DialogHeader>{preview && <><img src={preview.url} alt={preview.title} referrerPolicy="no-referrer" className="max-h-[65dvh] w-full object-contain" onError={() => toast.error(t('visualization.fullImageFailed'))} /><a className="text-sm underline" href={preview.sourceUrl} target="_blank" rel="noopener noreferrer">{t('visualization.viewImageSource')}</a></>}</DialogContent></Dialog>
   </>;
 }
-export function VisualFrame({ title, children, actions, source, caption }: { title: string; children: ReactNode; actions?: ReactNode; source: string; caption?: string }) {
+export function VisualFrame({ title, children, navigation, actions, source, caption }: { navigation?: ReactNode; title: string; children: ReactNode; actions?: ReactNode; source: string; caption?: string }) {
   const { t } = useTranslation('chat');
   const [showSource, setShowSource] = useState(false);
-  return <section className="overflow-hidden rounded-xl border bg-muted/10"><header className="flex min-w-0 flex-wrap items-center gap-1 border-b px-3 py-2"><h3 className="min-w-20 flex-1 text-xs font-medium">{title}</h3><Button size="icon-xs" variant="ghost" title={t('clipboard.viewSource')} aria-label={t('clipboard.viewSource')} aria-pressed={showSource} onClick={() => setShowSource((value) => !value)}><Code /></Button><Button size="icon-xs" variant="ghost" title={t('clipboard.copySource')} aria-label={t('clipboard.copySource')} onClick={() => void navigator.clipboard.writeText(source).then(() => toast.success(t('clipboard.sourceCopied')), () => toast.error(t('clipboard.copyFailed')))}><Copy /></Button>{actions}</header>{showSource && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words p-4 text-xs">{source}</pre>}<div hidden={showSource}>{children}</div>{caption && <p className="border-t px-3 py-2 text-[10px] text-muted-foreground">{caption}</p>}</section>;
+  return <section data-figure-card={navigation ? '' : undefined} className="overflow-hidden rounded-xl border bg-muted/10"><header className="flex min-w-0 flex-wrap items-center gap-1 border-b px-3 py-2">{navigation}<h3 className="min-w-20 flex-1 text-xs font-medium">{title}</h3><Button size="icon-xs" variant="ghost" title={t('clipboard.viewSource')} aria-label={t('clipboard.viewSource')} aria-pressed={showSource} onClick={() => setShowSource((value) => !value)}><Code /></Button><Button size="icon-xs" variant="ghost" title={t('clipboard.copySource')} aria-label={t('clipboard.copySource')} onClick={() => void navigator.clipboard.writeText(source).then(() => toast.success(t('clipboard.sourceCopied')), () => toast.error(t('clipboard.copyFailed')))}><Copy /></Button>{actions}</header>{showSource && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words p-4 text-xs">{source}</pre>}<div hidden={showSource}>{children}</div>{caption && <p className="border-t px-3 py-2 text-[10px] text-muted-foreground">{caption}</p>}</section>;
 }
-export default memo(function VisualizationBlock({ block }: { block: ContentBlock }) {
+export default memo(function VisualizationBlock({ block, markdownViewer }: {
+  block: ContentBlock;
+  /** Non-chat Markdown supplies its existing reading dialog. Chat uses the interactive viewport. */
+  markdownViewer?: ComponentType<ChatFigureViewerProps>;
+}) {
   const { t } = useTranslation('chat');
   const { resolvedTheme } = useTheme(); const dark = resolvedTheme === 'dark';
   const graphic = block.type === 'mermaid' || block.type === 'svg';
@@ -88,7 +94,8 @@ export default memo(function VisualizationBlock({ block }: { block: ContentBlock
   useEffect(() => {
     if (block.type === 'mermaid' && svg && identity && block.status !== 'ready') acknowledgement.current?.update(identity);
   }, [block.id, block.type, block.status, svg, identity]);
-  const [large, setLarge] = useState(false); const [zoom, setZoom] = useState(1);
+  const [large, setLarge] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const chartRef = useRef<EChartsType | null>(null); const largeChartRef = useRef<EChartsType | null>(null);
   const typeKey = block.type === 'mermaid' ? 'mermaid' : block.type === 'svg' ? 'svg' : block.type === 'chart' ? 'chart' : block.type === 'image_search' ? 'imageSearch' : '';
   const title = block.title || spec?.title || (typeKey ? t(`visualization.type.${typeKey}`) : t('visualization.type.fallback'));
@@ -104,20 +111,39 @@ export default memo(function VisualizationBlock({ block }: { block: ContentBlock
       toast.success(t('visualization.exported'));
     } catch (reason) { toast.error(reason instanceof Error ? reason.message : t('visualization.exportFailed')); }
   };
-  const preview = (enlarged: boolean) => graphic ? <>
+  const status = <>
     {error && <p role="alert" className="p-4 text-xs text-destructive">{t('visualization.graphicFailed', { error })}</p>}
     {!error && block.status === 'ready' && !complete && <p role="status" className="p-4 text-xs text-muted-foreground">{t('visualization.rendering')}</p>}
-    {url && <div className="overflow-auto p-4"><img src={url} alt={block.alt || title} className="mx-auto h-auto max-h-[50dvh] w-full" style={enlarged ? { minWidth: `${zoom * 100}%`, maxHeight: 'none' } : undefined} /></div>}
-  </> : null;
+  </>;
   // Stable callbacks keep chart instances alive while surrounding text streams.
   const mainReady = useRef((chart: EChartsType | null) => { chartRef.current = chart; }).current;
   const expandedReady = useRef((chart: EChartsType | null) => { largeChartRef.current = chart; }).current;
-  const renderPreview = (expanded: boolean) => block.type === 'chart' && spec ? <Chart spec={spec} dark={dark} large={expanded} onReady={expanded ? expandedReady : mainReady} /> : preview(expanded);
+  const renderChart = (expanded: boolean) => block.type === 'chart' && spec ? <Chart spec={spec} dark={dark} large={expanded} onReady={expanded ? expandedReady : mainReady} /> : null;
   const provenance = spec?.provenance;
   const caption = provenance ? t(provenance.kind === 'simulated' ? 'visualization.captionSimulated' : provenance.kind === 'tool' ? 'visualization.captionVerified' : 'visualization.captionUnverified', { label: provenance.label }) : block.type === 'image_search' ? t('visualization.captionSearch') : block.alt;
-  return <VisualFrame title={title} source={source} caption={caption} actions={block.type !== 'image_search' && <><Button size="icon-xs" variant="ghost" title={t('visualization.enlarge')} aria-label={t('visualization.enlarge')} onClick={() => { setZoom(1); setLarge(true); }}><Maximize2 /></Button><Button size="icon-xs" variant="ghost" title={t('visualization.exportPng')} aria-label={t('visualization.exportPng')} onClick={() => void exported(true)}><Download /></Button>{graphic && <Button size="xs" variant="ghost" onClick={() => void exported(false)}>SVG</Button>}</>}>
-    {block.status === 'pending' && <p role="status" className="px-3 py-2 text-xs text-muted-foreground">{t('messageBlocks.generating')}</p>}
-    {block.type === 'image_search' ? <ImageGallery items={block.items ?? []} layout={block.layout} /> : renderPreview(false)}
-    <Dialog open={large} onOpenChange={setLarge}><DialogContent data-assistant-floating className="max-w-[min(1000px,calc(100vw-2rem))]"><DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>{graphic && <div className="flex items-center gap-2"><Button variant="ghost" size="icon-sm" aria-label={t('visualization.zoomOut')} disabled={zoom <= 0.5} onClick={() => setZoom((value) => value - .25)}><Minus /></Button><span className="text-xs">{Math.round(zoom * 100)}%</span><Button variant="ghost" size="icon-sm" aria-label={t('visualization.zoomIn')} disabled={zoom >= 3} onClick={() => setZoom((value) => value + .25)}><Plus /></Button></div>}<div className="max-h-[65dvh] overflow-auto">{renderPreview(true)}</div><Button variant="outline" size="sm" onClick={() => void exported(true)}>{t('visualization.exportPng')}</Button></DialogContent></Dialog>
+  const enlargeLabel = t('visualization.enlarge');
+  const pngLabel = t('visualization.exportPng');
+  const downloadPng = <Button size="icon-xs" variant="ghost" title={pngLabel} aria-label={pngLabel} onClick={() => void exported(true)}><Download /></Button>;
+  const downloadSvg = <Button size="xs" variant="ghost" onClick={() => void exported(false)}>SVG</Button>;
+  const pending = block.status === 'pending' && <p role="status" className="px-3 py-2 text-xs text-muted-foreground">{t('messageBlocks.generating')}</p>;
+
+  if (graphic) {
+    const Viewer = markdownViewer ?? ChatFigureViewer;
+    const enlarge = <NavIconButton ref={opener} size="icon-xs" label={enlargeLabel} icon={<Maximize2 />} onClick={() => setLarge(true)} />;
+    return <VisualFrame title={title} source={source} caption={caption} navigation={markdownViewer ? undefined : enlarge}
+      actions={<>{markdownViewer && <Button size="icon-xs" variant="ghost" title={enlargeLabel} aria-label={enlargeLabel} onClick={() => setLarge(true)}><Maximize2 /></Button>}{downloadPng}{downloadSvg}</>}>
+      {pending}
+      <Viewer svg={svg} url={url} title={title} alt={block.alt || title} status={status}
+        open={large} onOpenChange={setLarge} opener={opener} actions={markdownViewer
+          ? <Button variant="outline" size="sm" onClick={() => void exported(true)}>{pngLabel}</Button>
+          : <>{downloadPng}{downloadSvg}</>} />
+    </VisualFrame>;
+  }
+
+  return <VisualFrame title={title} source={source} caption={caption} actions={block.type !== 'image_search' && <>
+    <Button size="icon-xs" variant="ghost" title={enlargeLabel} aria-label={enlargeLabel} onClick={() => setLarge(true)}><Maximize2 /></Button>{downloadPng}</>}>
+    {pending}
+    {block.type === 'image_search' ? <ImageGallery items={block.items ?? []} layout={block.layout} /> : renderChart(false)}
+    <Dialog open={large} onOpenChange={setLarge}><DialogContent data-assistant-floating className="max-w-[min(1000px,calc(100vw-2rem))]"><DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader><div className="max-h-[65dvh] overflow-auto">{renderChart(true)}</div><Button variant="outline" size="sm" onClick={() => void exported(true)}>{pngLabel}</Button></DialogContent></Dialog>
   </VisualFrame>;
 });

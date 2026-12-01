@@ -102,7 +102,8 @@ export function StudyTopicBar({ topicId, focusNodeId, disabled, onSelectTopic, o
         : !figure ? <div className="space-y-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground"><p>{t('studyTopic.noFigure')}</p><Button size="sm" variant="outline" onClick={() => askFigure('figure.askDraw')}>{t('studyTopic.drawFigure')}</Button></div>
           : <>
             {figure.stale && <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-warning-bg/70 px-3 py-2 text-xs" role="status" data-testid="figure-stale"><span className="flex-1">{t('studyTopic.stale', { count: missing })}</span><Button size="xs" variant="outline" onClick={() => askFigure('figure.askUpdate')}>{t('studyTopic.updateFigure')}</Button></div>}
-            <LearningFigureViewer svg={figure.svg} nodes={nodes} currentId={focusNodeId} selectedId={picked} onPick={setPicked} label={t('studyTopic.figureOf', { title: current?.title ?? '' })}
+            <LearningFigureViewer scope={scope} mapId={topicId} revision={figure.revision}
+              svg={figure.svg} nodes={nodes} currentId={focusNodeId} selectedId={picked} onPick={setPicked} label={t('studyTopic.figureOf', { title: current?.title ?? '' })}
               onFullscreenChange={setFullscreen} fullscreenDetail={node && detail(node, true)} />
             {node ? detail(node, false) : <p className="mt-2 text-[11px] text-muted-foreground">{t('studyTopic.shortcutHint')}</p>}
           </>}
