@@ -21,9 +21,10 @@ const cacheLimit = 24 * 1024 * 1024;
 const previewAcknowledgement = /^\/api\/messages\/[^/%]+\/block-preview$/;
 const ownerFamilies = /^\/api\/(?:chat(?:\/|$)|conversations(?:\/|$)|agent(?:\/|$)|orchestrations(?:\/|$)|nodes(?:\/|$)|worktrees(?:\/|$)|worktree-cleanups(?:\/|$)|project-bindings(?:\/|$)|projects(?:\/|$)|skills(?:\/|$)|focus-sessions(?:\/|$)|stats(?:\/|$)|changes(?:\/|$)|plan(?:\/|$)|settings(?:$|\/(?:html-blocks|image-search|web-search|api-key)(?:\/|$))|v1\/(?:sync\/archive|assistant\/sources|commands|proposals|knowledge|library|learning|handoffs|runs|runners|artifacts|connections|reviews|plan)(?:\/|$))/;
 const personalFamily = /^\/api\/personal(?:\/|$)/i;
-// Match Express casing for the personal and reply-style routes at both ends of the relay.
+const pluginFamily = /^\/api\/plugins(?:\/|$)/i;
+// Match Express casing for personal, plugin and reply-style routes at both ends of the relay.
 function isOwnerRoute(path: string) {
-  return ownerFamilies.test(path) || personalFamily.test(path) || /^\/api\/settings\/reply-style(?:\/|$)/i.test(path);
+  return ownerFamilies.test(path) || personalFamily.test(path) || pluginFamily.test(path) || /^\/api\/settings\/reply-style(?:\/|$)/i.test(path);
 }
 const taskExtras = /^\/api\/tasks\/[^/]+\/(?:images(?:\/[^/]+)?|ai-history|activity|topic-history)$/;
 const scopedFamilies = /^\/api\/v1\/(?:tasks|topics|tags|changes|commands|proposals|knowledge|library|learning|handoffs|runs|runners|artifacts|plan|identity|tools)(?:\/|$)|^\/api\/v1\/trash\/tasks(?:\/|$)/;
@@ -129,7 +130,7 @@ export async function relayBoundWorkspace(req: Request, res: Response, next: Nex
     const sendsBody = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     const writing = sendsBody && !isReadOnlyRelayPost(req.method, path);
     const requiresTaskSync = writing && !bearer && modelSettings !== 'hub'
-      && !personalFamily.test(path) && !isIndependentLearningWrite(req.method, path) && !isCloudRunStop(req.method, path);
+      && !personalFamily.test(path) && !pluginFamily.test(path) && !isIndependentLearningWrite(req.method, path) && !isCloudRunStop(req.method, path);
     if (requiresTaskSync) {
       await syncBoundReplicaNow();
       if (await prisma.syncOutbox.count({ where: { state: 'pending' } })) throw new DomainError('SYNC_PENDING', '请等待本机修改同步完成后重试', 409);

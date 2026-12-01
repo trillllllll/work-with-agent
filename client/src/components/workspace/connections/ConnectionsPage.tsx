@@ -13,6 +13,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { ConfirmDialog } from '@/components/dialogs/ConfirmDialog.js';
 import { hostLabel } from '@/lib/connection-status.js';
+import { PluginWorkbench } from '../plugins/PluginWorkbench.js';
 import { ConnectionCard } from './ConnectionCard.js';
 import { ConnectionEmpty } from './ConnectionEmpty.js';
 import { ConnectionFormDialog, type ConnectionDraft, type CreatedConnection } from './ConnectionFormDialog.js';
@@ -119,6 +120,7 @@ export function ConnectionsPage({ topics, archivedTopics = [] }: { topics: Topic
           )}
         </Surface>
       ) : null}
+      <PluginWorkbench />
       {mode.kind !== 'closed' && (
         <ConnectionFormDialog key={dialogKey} mode={mode} topics={topics} archivedTopics={archivedTopics} onClose={() => setMode({ kind: 'closed' })} onCreate={create} onSave={(draft) => mode.kind === 'edit' ? save(mode.connection, draft) : Promise.resolve()} />
       )}

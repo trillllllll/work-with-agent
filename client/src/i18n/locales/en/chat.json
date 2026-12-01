@@ -441,6 +441,7 @@
       "conversation": "Conversation",
       "help": "App guide",
       "learning_node": "Learning node",
+      "plugin": "External project tools",
       "learning_map": "Learning map",
       "learning_item": "Practice question"
     }

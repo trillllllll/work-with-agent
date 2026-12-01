@@ -888,5 +888,58 @@
       "validation": "输入内容有误，请检查字段和日期",
       "transition": "当前状态不支持这项操作"
     }
+  },
+  "plugins": {
+    "originMessage": "来源消息 {{id}}",
+    "choices": "可选的备选参数（JSON 数组，所选模型可以看到）",
+    "history": "查看调用历史",
+    "more": "更多调用",
+    "preview": "按原授权重新读取当前正文",
+    "title": "外部项目工具",
+    "account": "服务和账号",
+    "connect": "启用连接",
+    "discover": "发现工具",
+    "disable": "停用连接",
+    "run": "执行已授权动作",
+    "revoke": "撤销授权",
+    "tool": "选择工具",
+    "select": "请选择已审查工具",
+    "titleField": "动作名称",
+    "args": "要发送的参数（JSON）",
+    "subject": "允许使用",
+    "share": "允许将选定字段发给此助手的模型",
+    "fields": "返回字段",
+    "approve": "审查并授权",
+    "compute": "确认生成一次并使用项目计算资源",
+    "confirm": "工具 {{tool}}，使用者 {{subject}}。发送 {{args}}。向模型提供结果：{{share}}。",
+    "confirmAction": "确认本次授权",
+    "yes": "允许",
+    "no": "关闭",
+    "invalid": "请输入有效的 JSON 对象",
+    "error": "外部工具暂不可用",
+    "retry": "重新读取",
+    "open": "回原项目（{{host}}）",
+    "cancel": "请求取消",
+    "cancelHint": "远端确认终态后才会显示已取消。",
+    "subjects": {
+      "workbench": "仅工作台",
+      "work": "工作助手",
+      "study": "学习助手"
+    },
+    "kinds": {
+      "metadata": "元数据",
+      "content": "正文",
+      "generate": "计算任务",
+      "unreviewed": "未经审查"
+    },
+    "states": {
+      "working": "进行中",
+      "completed": "已完成",
+      "failed": "失败",
+      "denied": "未获授权",
+      "unknown": "结果未知",
+      "cancelled": "已取消",
+      "cancel_requested": "已请求取消"
+    }
   }
 }

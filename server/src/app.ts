@@ -18,6 +18,8 @@ import { AgentService } from './agent.js';
 import { previewChatContext } from './agent/runs.js';
 import { decodeHistoryCursor, parseHistoryLimit } from './agent/conversation-history.js';
 import { securityRouter, connectionRouter, identityMiddleware, ownerMiddleware, getActor, corsOptions } from './application/security.js';
+import { assistantIdentityIds } from './agent/identities.js';
+import { pluginRouter } from './plugins/routes.js';
 import { mountMcp } from './mcp/http.js';
 import { commandsRouter } from './application/commands.js';
 import { legacyMutationMiddleware, workspaceQueryRouter } from './application/workspace-api.js';
@@ -80,6 +82,7 @@ export const reviewService = new ReviewService(new OrganizationService(), genera
 app.use('/api/v1/reviews', createReviewsRouter(reviewService));
 // Existing browser endpoints remain available only to authenticated owner sessions.
 app.use('/api', identityMiddleware, ownerMiddleware, legacyMutationMiddleware);
+app.use('/api/plugins', pluginRouter);
 app.use('/api/v1/learning', createLearningPracticeRouter());
 app.use('/api/personal', personalRouter());
 app.use('/api', createOrchestrationRouter());
@@ -351,7 +354,7 @@ app.post('/api/push/test', async (_req, res, next) => {
 
 const chatBody = z.object({
   conversationId: z.string().min(1).optional(),
-  identityId: z.enum(['work', 'study']).optional(),
+  identityId: z.enum(assistantIdentityIds).optional(),
   message: z.string().trim().min(1),
   requestKey: z.string().min(1).max(200).optional(),
   learningMapId: z.string().min(1).max(200).nullable().optional(),
@@ -368,14 +371,14 @@ const sse = (res: Response, event: string, data: unknown) => {
 const contextPreviewBody = z.object({
   learningMapId: z.string().min(1).max(200).nullable().optional(),
   conversationId: z.string().min(1).optional(),
-  identityId: z.enum(['work', 'study']).optional(),
+  identityId: z.enum(assistantIdentityIds).optional(),
   message: z.string().max(200_000).optional(),
   webSearchEnabled: z.boolean().optional(),
   context: z.unknown().optional(),
 });
 // Read-only pre-send estimate for the composer; never creates a conversation or run.
 app.post('/api/chat/context-preview', schema(contextPreviewBody), async (req, res, next) => {
-  try { send(res, await previewChatContext(req.body)); } catch (error) { next(error); }
+  try { send(res, await previewChatContext(req.body, getActor(req))); } catch (error) { next(error); }
 });
 app.post('/api/chat', schema(chatBody), async (req, res) => {
   res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -383,7 +386,7 @@ app.post('/api/chat', schema(chatBody), async (req, res) => {
   let closed = false;
   res.on('close', () => { if (!res.writableEnded) closed = true; });
   try {
-    for await (const event of agent.chatStream(req.body)) {
+    for await (const event of agent.chatStream(req.body, getActor(req))) {
       if (closed) return;
       sse(res, event.type, event);
     }
@@ -404,7 +407,7 @@ app.get('/api/v1/assistant/sources/:kind/:id', async (req, res, next) => { try {
 app.get('/api/v1/learning/maps', async (_req, res, next) => { try { send(res, await learningRead({ action: 'list' })); } catch (error) { next(error); } });
 app.get('/api/v1/learning/maps/:id/briefing', async (req, res, next) => { try { const { learningBriefing } = await import('./application/learning-briefing.js'); send(res, await learningBriefing(String(req.params.id))); } catch (error) { next(error); } });
 app.get('/api/v1/learning/maps/:id', async (req, res, next) => { try { send(res, await learningMapAggregate(String(req.params.id))); } catch (error) { next(error); } });
-app.get('/api/conversations', async (req, res, next) => { try { const identity = z.enum(['work', 'study']).safeParse(req.query.identityId); send(res, await agent.conversationList(typeof req.query.cursor === 'string' ? req.query.cursor : undefined, identity.success ? identity.data : undefined, typeof req.query.learningMapId === 'string' && req.query.learningMapId ? req.query.learningMapId : undefined)); } catch (error) { next(error); } });
+app.get('/api/conversations', async (req, res, next) => { try { const identity = z.enum(assistantIdentityIds).safeParse(req.query.identityId); send(res, await agent.conversationList(typeof req.query.cursor === 'string' ? req.query.cursor : undefined, identity.success ? identity.data : undefined, typeof req.query.learningMapId === 'string' && req.query.learningMapId ? req.query.learningMapId : undefined)); } catch (error) { next(error); } });
 app.post('/api/messages/:id/block-preview', schema(z.object({ blockId: z.string().min(1).max(200), source: z.string().min(1).max(16384) }).strict()), async (req, res, next) => { try { send(res, await agent.acknowledgeBlockPreview(String(req.params.id), req.body.blockId, req.body.source)); } catch (error) { next(error); } });
 app.get('/api/conversations/:id/messages', async (req, res, next) => { try { send(res, await agent.messages(String(req.params.id))); } catch (error) { next(error); } });
 // No query: the full snapshot older callers expect. `limit` / `from`: only the latest turns plus `history`.

@@ -1852,3 +1852,45 @@ model PersonalTopicState {
   @@id([timelineId,topic])
   @@index([timelineId, sourceSeq])
 }
+
+model PluginConnection {
+  id          String @id
+  workspaceId String
+  provider    String
+  account     String
+  active      Boolean @default(true)
+  binding     String
+  grants      PluginGrant[]
+  @@unique([workspaceId, provider, account])
+}
+
+model PluginGrant {
+  id           String @id
+  connectionId String
+  connection   PluginConnection @relation(fields: [connectionId], references: [id])
+  title        String
+  tool         String
+  subject      String
+  argsJson     String
+  choicesJson  String @default("[]")
+  share        Boolean
+  fingerprint  String
+  active       Boolean @default(true)
+  calls        PluginInvocation[]
+  @@index([connectionId, active, subject])
+}
+
+model PluginInvocation {
+  id           String @id
+  grantId      String
+  grant        PluginGrant @relation(fields: [grantId], references: [id])
+  requestKey   String
+  choice       Int @default(0)
+  status       String
+  jobId        String?
+  messageId    String?
+  receipt      String @default("{}")
+  revision     Int @default(1)
+  createdAt    String
+  @@unique([grantId, requestKey])
+}

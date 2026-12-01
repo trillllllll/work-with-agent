@@ -900,5 +900,58 @@
       "validation": "Invalid input. Check the fields and dates.",
       "transition": "This operation is not allowed in the current task state."
     }
+  },
+  "plugins": {
+    "originMessage": "Source message {{id}}",
+    "choices": "Optional alternative argument sets (JSON array, visible to the selected model)",
+    "history": "View call history",
+    "more": "More calls",
+    "preview": "Read current content with the original permission",
+    "title": "External project tools",
+    "account": "Service and account",
+    "connect": "Enable connection",
+    "discover": "Discover tools",
+    "disable": "Disable connection",
+    "run": "Run approved action",
+    "revoke": "Revoke permission",
+    "tool": "Tool",
+    "select": "Select a reviewed tool",
+    "titleField": "Action name",
+    "args": "Arguments to send (JSON)",
+    "subject": "Allow access for",
+    "share": "Allow the selected result fields to be sent to this assistant model",
+    "fields": "Result fields",
+    "approve": "Review permission",
+    "compute": "Authorize one generation and its compute cost",
+    "confirm": "Tool {{tool}} for {{subject}}. Send {{args}}. Share results with the model: {{share}}.",
+    "confirmAction": "Confirm permission",
+    "yes": "allowed",
+    "no": "off",
+    "invalid": "Enter a valid JSON object",
+    "error": "External tool unavailable",
+    "retry": "Reload",
+    "open": "Open original project ({{host}})",
+    "cancel": "Request cancellation",
+    "cancelHint": "Cancellation is complete only when confirmed by the remote project.",
+    "subjects": {
+      "workbench": "Workbench only",
+      "work": "Work assistant",
+      "study": "Study assistant"
+    },
+    "kinds": {
+      "metadata": "Metadata",
+      "content": "Content",
+      "generate": "Compute",
+      "unreviewed": "Not reviewed"
+    },
+    "states": {
+      "working": "In progress",
+      "completed": "Completed",
+      "failed": "Failed",
+      "denied": "Permission denied",
+      "unknown": "Outcome unknown",
+      "cancelled": "Cancelled",
+      "cancel_requested": "Cancellation requested"
+    }
   }
 }

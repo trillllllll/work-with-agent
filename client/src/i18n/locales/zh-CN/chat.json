@@ -429,6 +429,7 @@
       "conversation": "历史对话",
       "help": "功能说明",
       "learning_node": "学习节点",
+      "plugin": "外部项目工具",
       "learning_map": "学习地图",
       "learning_item": "练习题目"
     }

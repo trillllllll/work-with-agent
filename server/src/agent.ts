@@ -13,7 +13,7 @@ import { ChangeService, TaskService } from './application/workspace.js';
 import { SettingsService, type ModelConfig } from './application/settings.js';
 import { ContextService, ConversationService } from './application/conversation.js';
 import { CommandService, canonical } from './application/commands.js';
-import { ownerActor } from './application/security.js';
+import { ownerActor, type Actor } from './application/security.js';
 import { checkKnowledgeScope } from './application/knowledge.js';
 import { appendAutoMemoryAssistant, beginAutoMemoryTurn, completeAutoMemoryTurn, failAutoMemoryTurn } from './application/auto-memory-chat.js';
 import { prisma } from './infrastructure/prisma.js';
@@ -321,8 +321,8 @@ export class AgentService {
 
   stopScheduler() { this.stopRuns?.(); this.stopRuns = null; }
 
-  async *chatStream(input: { conversationId?: string; message: string; learningMapId?: string | null; pageContext?: PageContext; context?: unknown; requestKey?: string; identityId?: string; signal?: AbortSignal }): AsyncGenerator<ChatEvent> {
-    const run = await startChat(input);
+  async *chatStream(input: { conversationId?: string; message: string; learningMapId?: string | null; pageContext?: PageContext; context?: unknown; requestKey?: string; identityId?: string; signal?: AbortSignal }, actor?: Actor): AsyncGenerator<ChatEvent> {
+    const run = await startChat(input, actor);
     if (run.state === 'queued') scheduleRun(run.id, this.runStream, this.context);
     yield* followRun(run.id);
     return;

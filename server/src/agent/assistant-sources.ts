@@ -1,3 +1,4 @@
+import { readReceipt } from '../plugins/service.js';
 import { withChatAttachments } from '../application/chat-attachments.js';
 import { prisma } from '../infrastructure/prisma.js';
 import { DomainError } from '../domain/task.js';
@@ -11,6 +12,10 @@ export type { AssistantSource } from '../domain/assistant-source.js';
 import type { AssistantSource } from '../domain/assistant-source.js';
 export async function resolveAssistantSource(kind: string, id: string, revision?: number) {
   if (revision !== undefined && (!Number.isInteger(revision) || revision < 1)) throw new DomainError('INVALID_SOURCE', '来源版本无效', 400);
+  if (kind === 'plugin') {
+    const receipt = await readReceipt(id);
+    return {kind,id,title:receipt.title as string,content:String(receipt.status)};
+  }
   if (kind === 'help') {
     const item = appKnowledge.find((item) => item.id === id);
     if (item) return { kind, id, title: item.title, content: `应用版本 ${applicationVersion}\n\n${item.content}` };

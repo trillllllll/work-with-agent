@@ -1,3 +1,4 @@
+import { PluginReceipt } from '../workspace/plugins/PluginReceipt.js';
 import { CitationContext } from './citation-context.js';
 import { Button } from '@/components/ui/button.js';
 import { Disclosure, DisclosureTrigger } from '@/components/ui/disclosure.js';
@@ -31,12 +32,13 @@ export function SourcePreview({ source, onClose }: { source: AssistantSource; on
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true; setResult(null); setError('');
+    if(source.kind==='plugin')return;
     void api<{ title: string; content: string }>(`/api/v1/assistant/sources/${source.kind}/${encodeURIComponent(source.id)}${source.revision ? `?revision=${source.revision}` : ''}`).then(value => { if (current) setResult(value); }, error => { if (current) setError(error instanceof Error ? error.message : t('sourceLinks.unavailable')); });
     return () => { current = false; };
   }, [source.kind, source.id, source.revision, attempt, t]);
   return <Modal title={t('sourceLinks.preview')} onClose={onClose} data-assistant-floating className="assistant-source-preview">
     <PanelHeader className="mb-4 gap-2" mainClassName="flex items-center gap-2" nav={{ close: { onClick: onClose, label: t('sourceLinks.close') } }}><BookOpen className="size-4 shrink-0 text-muted-foreground" /><h2 className="min-w-0 flex-1 text-sm font-semibold">{result?.title || sourceTitle(source, t('sourceLinks.conversation'))}</h2></PanelHeader>
     <p className="mb-3 text-[11px] text-muted-foreground">{t(`sourceLinks.kinds.${source.kind}`)}{source.revision ? ` · v${source.revision}` : ''}</p>
-    {error ? <div role="alert"><p className="text-sm text-destructive">{error}</p><Button variant="outline" size="sm" className="mt-3" onClick={() => setAttempt(value => value + 1)}>{t('actions.retry')}</Button></div> : result ? <CitationContext.Provider value={null}><MarkdownView content={result.content || t('sourceLinks.empty')} /></CitationContext.Provider> : <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" />{t('sourceLinks.loading')}</p>}
+    {source.kind==='plugin' ? <PluginReceipt id={source.id}/> : error ? <div role="alert"><p className="text-sm text-destructive">{error}</p><Button variant="outline" size="sm" className="mt-3" onClick={() => setAttempt(value => value + 1)}>{t('actions.retry')}</Button></div> : result ? <CitationContext.Provider value={null}><MarkdownView content={result.content || t('sourceLinks.empty')} /></CitationContext.Provider> : <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" />{t('sourceLinks.loading')}</p>}
   </Modal>;
 }
