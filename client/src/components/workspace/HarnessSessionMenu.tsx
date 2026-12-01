@@ -74,7 +74,7 @@ function SessionIcon({ session }: { session: HarnessMenuSession }) {
  * 最近 Harness 会话的快速切换菜单。侧栏入口和对话标题共用同一份，
  * 选中一行只打开那条 sessionId；「全部会话」「新建」交给调用方处理。
  */
-export function HarnessSessionMenu({ sessions, currentId, onOpen, onOpenList, onCreate, children, align = 'start', side = 'bottom', limit = 6 }: {
+export function HarnessSessionMenu({ sessions, currentId, onOpen, onOpenList, onCreate, children, align = 'start', side = 'bottom', collisionPadding, limit = 6 }: {
   sessions: HarnessMenuSession[];
   currentId?: string | null;
   onOpen: (id: string) => void;
@@ -83,6 +83,7 @@ export function HarnessSessionMenu({ sessions, currentId, onOpen, onOpenList, on
   children: ReactNode;
   align?: 'start' | 'center' | 'end';
   side?: 'top' | 'right' | 'bottom' | 'left';
+  collisionPadding?: number;
   limit?: number;
 }) {
   const { t } = useTranslation('workspace');
@@ -90,7 +91,7 @@ export function HarnessSessionMenu({ sessions, currentId, onOpen, onOpenList, on
   const recent = sessions.slice(0, limit);
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-    <DropdownMenuContent align={align} side={side} className="harness-session-menu w-[min(340px,calc(100vw-24px))]">
+    <DropdownMenuContent align={align} side={side} collisionPadding={collisionPadding} className="harness-session-menu w-[min(340px,calc(100vw-24px))]">
       <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{harnessItem.label}</DropdownMenuLabel>
       {recent.map((session) => {
         const status = harnessSessionStatus(session, t);

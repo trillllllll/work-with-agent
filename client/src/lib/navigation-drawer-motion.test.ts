@@ -61,7 +61,7 @@ describe('left and right drawer motion', () => {
   for (const side of ['left', 'right'] as const) {
     it(`paints the ${side} sheet under the finger and restores its starting state on cancel`, () => {
       const node = () => Object.assign(new EventTarget(), {
-        offsetWidth: 280, dataset: {}, children: [], style: { setProperty: vi.fn() },
+        offsetWidth: 280, dataset: {}, children: [], style: { setProperty: vi.fn() }, ownerDocument: new EventTarget(),
       });
       const sheet = node(), veil = node();
       vi.stubGlobal('window', globalThis);
@@ -89,4 +89,58 @@ describe('left and right drawer motion', () => {
       motion.setVeil(null);
     });
   }
+
+  it('only dismisses a click whose pointer started and ended on this backdrop', () => {
+    const doc = Object.assign(new EventTarget(), { elementFromPoint: vi.fn() });
+    class TestElement extends EventTarget {
+      ownerDocument = doc;
+      offsetWidth = 320;
+      dataset = {};
+      children = [];
+      style = { setProperty: vi.fn() };
+      getBoundingClientRect() { return { width: this.offsetWidth }; }
+      contains(node: unknown) { return node === this; }
+    }
+    const sheet = new TestElement(), backdrop = new TestElement();
+    vi.stubGlobal('Node', TestElement);
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => { cb(); return 1; });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const motion = new NavigationDrawerMotion();
+    const close = vi.spyOn(motion, 'close').mockImplementation(() => {});
+    motion.prepareOpen();
+    motion.setSheet(sheet as unknown as HTMLElement);
+    motion.setVeil(backdrop as unknown as HTMLElement);
+    const pointer = (type: string, target: TestElement, id = 1) => {
+      const event = Object.assign(new Event(type), { pointerId: id, isPrimary: true, button: 0, clientX: 20, clientY: 30 });
+      Object.defineProperty(event, 'target', { value: target });
+      doc.dispatchEvent(event);
+    };
+    const click = () => backdrop.dispatchEvent(new Event('click'));
+    doc.elementFromPoint.mockReturnValue(backdrop);
+    pointer('pointerdown', sheet);
+    pointer('pointerup', backdrop);
+    click();
+    pointer('pointerdown', backdrop);
+    pointer('pointercancel', backdrop);
+    pointer('pointerup', backdrop);
+    click();
+    pointer('pointerdown', backdrop);
+    pointer('pointerup', backdrop, 2);
+    click();
+    pointer('pointerdown', backdrop);
+    // Touch capture can report the backdrop even when the finger lifts over the sheet.
+    doc.elementFromPoint.mockReturnValue(sheet);
+    pointer('pointerup', backdrop);
+    click();
+    expect(close).not.toHaveBeenCalled();
+    doc.elementFromPoint.mockReturnValue(backdrop);
+    pointer('pointerdown', backdrop);
+    pointer('pointerup', backdrop);
+    click();
+    click();
+    expect(close).toHaveBeenCalledOnce();
+    motion.setSheet(null);
+  });
 });

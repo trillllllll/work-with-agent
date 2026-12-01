@@ -48,7 +48,7 @@ export function Sidebar({ mobile, compact, route, page, topics, topicsLoading, s
       {attention > 0 && <span className={compact ? 'dovun-rail-badge' : 'sidebar-harness-dot'} role="status" aria-label={t('workspace:harness.waitingApproval') + ' ' + attention} />}
     </Button>
     {!compact && <HarnessSessionMenu sessions={recent.sessions} onOpen={id => onOpenHarness(recent.sessions.find(session => session.id === id)?.target ?? { id })}
-      onOpenList={() => onOpenHarness()} side="right" align="end">
+      onOpenList={() => onOpenHarness()} side={mobile ? 'top' : 'right'} align="end" collisionPadding={mobile ? 12 : undefined}>
       <Button variant="ghost" size="icon-sm" className="sidebar-harness-more" aria-label={t('workspace:harness.recent.menu')} data-testid="sidebar-harness-recent"><ChevronsUpDown /></Button>
     </HarnessSessionMenu>}
   </div>;

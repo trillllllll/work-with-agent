@@ -93,6 +93,10 @@ test('desktop sidebar footer resumes the last Harness session and reuses the rea
   // 固定在侧栏底部，与 AI 助手并排；不需要先展开「AI 协作」。
   const entry = page.locator('.sidebar-footer').getByTestId('sidebar-harness-sessions');
   await expect(entry).toBeVisible();
+  await page.getByTestId('sidebar-harness-recent').click();
+  await expect(page.getByRole('menu')).toHaveAttribute('data-side', 'right');
+  await expect(page.getByRole('menuitem', { name: /最近的 Claude 会话/ })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('sidebar-harness-sessions')).toHaveCount(1);
   // 没有打开记录时，一次点击直接进入最近更新且未归档的会话。
   await entry.click();
@@ -398,6 +402,62 @@ async function touchDrag(cdp: CDPSession, from: Point, to: Point, mid?: () => Pr
 
 test.describe('Android Harness navigation', () => {
   test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 1, userAgent: devices['Pixel 7'].userAgent });
+  for (const width of [320, 390]) {
+    test(`${width}px sidebar recent menu stays open and selects a session`, async ({ page }, testInfo) => {
+      await mockHarness(page);
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+      await page.goto('/#/today');
+      const nav = page.getByRole('button', { name: '主导航', exact: true });
+      const drawer = page.locator('.assistant-navigation-sheet[data-side=left]');
+      const arrow = drawer.getByTestId('sidebar-harness-recent');
+      const menu = page.getByRole('menu');
+      await nav.tap();
+      const tapTargets = await page.evaluateHandle(() => {
+        const targets: string[] = [];
+        for (const type of ['pointerdown', 'pointerup', 'click']) {
+          document.addEventListener(type, event => {
+            const el = event.target instanceof Element ? event.target.closest('[data-testid],[data-slot]') : null;
+            targets.push(type + ' ' + (el?.getAttribute('data-testid') ?? el?.getAttribute('data-slot') ?? 'other'));
+          }, { capture: true, once: true });
+        }
+        return targets;
+      });
+      await arrow.tap();
+      await expect(menu).toBeVisible();
+      // The old backdrop click unmounted both layers after the 340 ms close animation.
+      await page.waitForTimeout(550);
+      const sequence = (await tapTargets.jsonValue()).join(' → ');
+      console.info(`[${width}px sidebar recent] ${sequence}`);
+      await testInfo.attach('arrow-tap-targets', { body: sequence, contentType: 'text/plain' });
+      await expect(drawer).toBeInViewport({ ratio: 0.99 });
+      await expect(arrow).toHaveAttribute('aria-expanded', 'true');
+      const bounds = await menu.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+      expect(bounds!.y).toBeGreaterThanOrEqual(0);
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(844);
+      await expect(page).toHaveURL(/#\/today$/);
+      await page.screenshot({ path: testInfo.outputPath('sidebar-recent.png') });
+      await menu.getByRole('menuitem', { name: /最近的 Claude 会话/ }).tap();
+      await expect(page).toHaveURL(/sessionId=session-claude&harness=claude&project=location-dovun$/);
+      await expect(page.getByRole('region', { name: '会话详情' }).getByText('历史锚点：最近的 Claude 会话', { exact: true })).toBeVisible();
+      await expect(drawer).toHaveCount(0);
+
+      await page.goto('/#/today');
+      await nav.tap();
+      await arrow.tap();
+      await expect(menu).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(arrow).toBeFocused();
+      await page.touchscreen.tap(width - 28, 400);
+      await expect(drawer).toHaveCount(0);
+      await expect(page).toHaveURL(/#\/today$/);
+    });
+  }
+
   for (const width of [320, 390]) for (const theme of ['light', 'dark'] as const) {
     test(`${width}px ${theme} — scoped drawers, native scrolling and history`, async ({ page }, testInfo) => {
       test.setTimeout(65_000);

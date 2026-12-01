@@ -208,10 +208,25 @@ export class NavigationDrawerMotion {
       window.setTimeout(() => { this.suppressClick = false; }, 350);
       this.release(tracker.velocity(event.timeStamp), cancelled);
     };
+    // Opening a portaled menu on pointerdown can retarget the ensuing click to the backdrop.
+    const doc = backdrop.ownerDocument;
+    const onBackdrop = (target: EventTarget | null) => target instanceof Node && backdrop.contains(target);
+    let backdropPointer: number | null = null;
+    let backdropTap = false;
+    const pointerDown = (event: PointerEvent) => {
+      backdropTap = false;
+      backdropPointer = event.isPrimary && event.button === 0 && onBackdrop(event.target) ? event.pointerId : null;
+    };
+    const pointerUp = (event: PointerEvent) => {
+      // Touch can keep its original target through implicit pointer capture.
+      backdropTap = backdropPointer === event.pointerId && onBackdrop(doc.elementFromPoint(event.clientX, event.clientY));
+      backdropPointer = null;
+    };
+    const pointerCancel = () => { backdropPointer = null; backdropTap = false; };
     const tap = (event: MouseEvent) => {
-      if (event.target !== backdrop && !(event.target instanceof Node && this.veil?.contains(event.target))) return;
-      if (this.suppressClick) return;
-      this.close();
+      const dismiss = backdropTap && !this.suppressClick && onBackdrop(event.target);
+      backdropTap = false;
+      if (dismiss) this.close();
     };
     const blockClickAfterDrag = (event: MouseEvent) => { if (this.suppressClick) { event.preventDefault(); event.stopPropagation(); } };
     const options = { passive: true } as const;
@@ -221,6 +236,10 @@ export class NavigationDrawerMotion {
       node.addEventListener('touchend', end, options);
       node.addEventListener('touchcancel', end, options);
     }
+    const pointerOptions = { capture: true, passive: true };
+    doc.addEventListener('pointerdown', pointerDown, pointerOptions);
+    doc.addEventListener('pointerup', pointerUp, pointerOptions);
+    doc.addEventListener('pointercancel', pointerCancel, pointerOptions);
     backdrop.addEventListener('click', tap);
     sheet.addEventListener('click', blockClickAfterDrag, true);
     return () => {
@@ -230,6 +249,9 @@ export class NavigationDrawerMotion {
         node.removeEventListener('touchend', end);
         node.removeEventListener('touchcancel', end);
       }
+      doc.removeEventListener('pointerdown', pointerDown, true);
+      doc.removeEventListener('pointerup', pointerUp, true);
+      doc.removeEventListener('pointercancel', pointerCancel, true);
       backdrop.removeEventListener('click', tap);
       sheet.removeEventListener('click', blockClickAfterDrag, true);
     };
