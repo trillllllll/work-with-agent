@@ -40,7 +40,7 @@ test('手机不保留横栏，轻量入口在原页面打开全屏助手', async
   await expect(trigger).toBeVisible();
   const main = await page.locator('.dovun-main').boundingBox();
   expect(main!.y).toBe(0);
-  const headerAction = await page.locator('.plan-header').boundingBox();
+  const headerAction = await page.locator('.plan-focus').boundingBox();
   const assistantAction = await trigger.boundingBox();
   expect(assistantAction!.y).toBeGreaterThan(headerAction!.y + headerAction!.height);
   await page.screenshot({ path: testInfo.outputPath('mobile-compact.png') });

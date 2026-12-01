@@ -45,6 +45,11 @@
     "goalDue": "Goal due {{date}}",
     "goalOverdue": "overdue",
     "inboxHint": "Capture it now. Make room to think.",
+    "inboxKicker_one": "{{title}} · {{count}} item to sort",
+    "inboxKicker_other": "{{title}} · {{count}} items to sort",
+    "inboxFocusTitle": "First: {{title}}",
+    "inboxFocusSub_one": "It is {{days}} day overdue. Then look at today's {{today}}; the other {{later}} can be sorted into lists later.",
+    "inboxFocusSub_other": "It is {{days}} days overdue. Then look at today's {{today}}; the other {{later}} can be sorted into lists later.",
     "viewLayout": "Task view",
     "todayDue": "{{date}} · Due tasks still open",
     "archivedReadonly": "This list is archived. Content is read-only.",
@@ -57,6 +62,13 @@
     "newTaskSuffix": " task",
     "newTaskHint": "Adds to the To do column of “{{name}}”.",
     "editListItem": "Edit list…"
+  },
+  "inboxSections": {
+    "need": "Needs attention first",
+    "today": "Today",
+    "later": "Sort later",
+    "overdueDays_one": "{{count}} day overdue",
+    "overdueDays_other": "{{count}} days overdue"
   },
   "quickCapture": {
     "subtaskName": "Subtask name",

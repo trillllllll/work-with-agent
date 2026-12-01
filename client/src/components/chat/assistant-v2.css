@@ -1,0 +1,47 @@
+/* Page hierarchy v2 (page-visual-hierarchy-v2, variant "new"), work assistant only.
+   Opt-in: ChatPanel sets [data-assistant-v2] for the work identity. The study assistant, Harness and
+   the shared ConversationShell styles are untouched. Values: .pvh-chat-title, .pvh-chat-meta,
+   .pvh-pending, .pvh-decision (+ h3). The html:root prefix beats the porcelain skins (0,3,1 / 0,4,1). */
+html:root .dovun-assistant[data-assistant-v2] .assistant-identity h2.assistant-v2-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:root .dovun-assistant[data-assistant-v2] .assistant-v2-meta {
+  margin: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html:root .dovun-assistant[data-assistant-v2] .assistant-v2-pending {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 8px 20px 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+/* Decision cards still waiting for the user: v2 card padding, radius and title size.
+   Layout (decision-layout.ts): badge, title, then primary · reject · "more" in one row (.pvh-decision-actions). */
+html:root .dovun-assistant[data-assistant-v2] .review-decision-heading { display: flex; flex-direction: column; align-items: flex-start; }
+html:root .dovun-assistant[data-assistant-v2] :is(.review-decision-actions, .assistant-decision-actions) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; }
+html:root .dovun-assistant[data-assistant-v2] .assistant-decision { padding: 16px 18px 14px; border-radius: 14px; }
+html:root .dovun-assistant[data-assistant-v2] .assistant-decision-title { margin: 8px 0; font-size: 17px; font-weight: 650; line-height: 1.35; }
+html:root .dovun-assistant[data-assistant-v2] :is([data-testid='approval-card'], [data-testid='task-batch-card'])[data-state='pending'] {
+  padding: 16px 18px 14px;
+  border-radius: 14px;
+}
+html:root .dovun-assistant[data-assistant-v2] :is([data-testid='approval-card'], [data-testid='task-batch-card'])[data-state='pending'] .task-batch-title {
+  margin: 8px 0;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.35;
+}

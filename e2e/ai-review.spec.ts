@@ -86,9 +86,10 @@ test('确认安排修改后留在原页面，刷新仍是已完成卡片', async
   await expect(card.getByTestId('approval-impact')).toContainText('2026-10-16');
   await expect(card.getByTestId('approval-related')).toContainText('关联对象 0 项');
   await expect(card.getByRole('button', { name: '确认修改', exact: true })).toBeEnabled();
+  // v2 page hierarchy: a pending decision card in the work assistant uses the .pvh-decision geometry.
   expect(await cardStyle(card)).toEqual({
-    radius: '11px',
-    padding: '16px',
+    radius: '14px',
+    padding: '16px 18px 14px',
     border: '1px',
     background: expect.stringContaining('linear-gradient'),
     shadow: 'none',

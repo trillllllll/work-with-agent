@@ -11,13 +11,18 @@ import type { LibraryRow, Page } from '@/components/library/types.js';
 
 type ConversationPage = { items: Array<{ id: string; identityId?: string; title: string; createdAt: string }>; nextCursor: string | null };
 /** Conversation history, opened from the assistant header's "…" menu. Mount it only while visible. */
-export function ChatHistoryList({ busy, currentId, identityId = 'work', onSelect }: { busy: boolean; currentId: string; identityId?: string; onSelect: (id: string) => void }) {
-  const { t } = useTranslation('chat');
-  const history = useInfiniteQuery({
-    queryKey: ['assistant-history', identityId], initialPageParam: '',
+/** The conversation list query, shared (same cache entry) by the history sheet and the work assistant header title. */
+export function useConversationHistory(identityId: string, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: ['assistant-history', identityId], initialPageParam: '', enabled,
     queryFn: ({ pageParam }) => api<ConversationPage>(`/api/conversations?identityId=${encodeURIComponent(identityId)}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`),
     getNextPageParam: (page) => page.nextCursor ?? undefined, staleTime: 0,
   });
+}
+
+export function ChatHistoryList({ busy, currentId, identityId = 'work', onSelect }: { busy: boolean; currentId: string; identityId?: string; onSelect: (id: string) => void }) {
+  const { t } = useTranslation('chat');
+  const history = useConversationHistory(identityId);
   return <>
     {busy && <p className="mb-2 text-xs text-muted-foreground">{t('chatPickers.switchLater')}</p>}
     <div className="max-h-80 space-y-1 overflow-auto">

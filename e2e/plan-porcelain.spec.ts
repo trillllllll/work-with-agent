@@ -12,38 +12,47 @@ test.beforeEach(async ({ page }) => {
 test.afterAll(async () => { await e2eDatabase.$disconnect(); });
 
 test('production planning and task pages share the porcelain preview skin', async ({ page }) => {
+  // v2 title sizes: 26px, and 22px under the phone breakpoint (< 640px).
+  const titleSize = (page.viewportSize()?.width ?? 1280) < 640 ? '22px' : '26px';
   await page.goto('/#/plan');
   await expect(page.getByRole('button', { name: /^选择日期/ })).toBeVisible();
   await expect(page.locator('main.dovun-main[data-page="plan"]')).toHaveCSS('background-image', /linear-gradient/);
-  await expect(page.locator('.plan-date-title')).toHaveCSS('font-family', /Bodoni 72/);
+  // v2 hierarchy: the focus line replaces the serif date title; the period label is plain 13px text.
+  await expect(page.locator('.plan-focus-title')).toHaveCSS('font-size', titleSize);
+  await expect(page.locator('.plan-nav-label')).toHaveCSS('font-size', '13px');
   expect(await page.locator('html').evaluate(element => getComputedStyle(element).getPropertyValue('--preview-face').trim())).toBe('#fffdf8');
 
+  await e2eDatabase.task.create({ data: { id: 'porcelain-later', title: '瓷面稍后' } });
   await page.goto('/#/inbox');
-  await expect(page.locator('.dovun-page-header h1')).toHaveCSS('font-family', /Songti SC/);
+  // v2 hierarchy: the inbox focus title is the plain 26px/650 sans title, not the serif page title.
+  await expect(page.locator('.dovun-page-header h1')).toHaveCSS('font-size', titleSize);
+  await expect(page.locator('.dovun-page-header h1')).not.toHaveCSS('font-family', /Songti SC/);
   await expect(page.locator('main.dovun-main[data-page="inbox"]')).toHaveCSS('background-image', /linear-gradient/);
-  await expect(page.locator('.dovun-task-content .list-surface')).toHaveCSS('background-image', /linear-gradient/);
+  // v2 groups: the porcelain sheet sits on each group sheet instead of one list surface.
+  await expect(page.locator('.dovun-task-content .inbox-groups .inbox-group-rows').first()).toHaveCSS('background-image', /linear-gradient/);
 
   await page.evaluate(() => document.documentElement.classList.add('dark'));
   expect(await page.locator('html').evaluate(element => getComputedStyle(element).getPropertyValue('--preview-face').trim())).toBe('');
 });
 
-test('the narrow dark planning view keeps the porcelain date typography', async ({ page }) => {
+test('the narrow dark planning view uses the v2 phone focus typography', async ({ page }) => {
   await page.setViewportSize({ width: 497, height: 868 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/#/plan');
   await expect(page.locator('html')).toHaveClass(/\bdark\b/);
   await page.getByRole('button', { name: '日', exact: true }).click();
   const date = page.getByRole('button', { name: /^选择日期/ });
-  await expect(date).toHaveCSS('font-family', /Bodoni 72/);
-  await expect(date).toHaveCSS('font-style', 'italic');
+  await expect(date).toHaveCSS('font-size', '13px');
   await expect(date).toHaveCSS('font-weight', '500');
-  await expect(page.locator('.plan-date-cluster')).toHaveCSS('justify-content', 'space-between');
+  await expect(page.locator('.plan-focus-title')).toHaveCSS('font-size', '22px');
+  await expect(page.locator('.plan-focus')).toHaveCSS('flex-direction', 'column');
   expect(await page.locator('html').evaluate(element => getComputedStyle(element).getPropertyValue('--preview-face').trim())).toBe('');
 });
 
 test('dark workspace pages share the demo heading typography', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
-  for (const route of ['today', 'inbox', 'library', 'stats', 'focus']) {
+  // The inbox left this list for the v2 focus title (covered in plan-visual-hierarchy.spec).
+  for (const route of ['today', 'library', 'stats', 'focus']) {
     await page.goto('/#/' + route);
     const heading = page.locator('main[data-page="' + route + '"]').getByRole('heading', { level: 1 });
     await expect(heading).toBeVisible();
@@ -86,10 +95,10 @@ test('planning date title and controls do not overlap when opening the AI assist
     const rail = page.locator('.dovun-work-rail[data-chat]');
     await expect(rail).toHaveCount(0);
     await page.getByRole('button', { name: '日', exact: true }).click();
-    const title = page.locator('.plan-date-title');
+    const title = page.locator('.plan-nav-label');
     const visibleDate = async () => {
       const titleBox = (await title.boundingBox())!;
-      const toolbar = (await page.locator('.plan-toolbar-row').boundingBox())!;
+      const toolbar = (await page.locator('.plan-view-switch').boundingBox())!;
       // Either one horizontal row with enough room, or two separate rows.
       expect(titleBox.x + titleBox.width <= toolbar.x + 1 ||
         titleBox.y + titleBox.height <= toolbar.y + 1).toBe(true);

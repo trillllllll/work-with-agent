@@ -1,6 +1,8 @@
 import { Surface } from '@/components/ui/surface.js';
 import { Disclosure, DisclosureTrigger } from '@/components/ui/disclosure.js';
 import { Button } from '@/components/ui/button.js';
+import { Badge } from '@/components/ui/badge.js';
+import { useDecisionLayout } from './decision-layout.js';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Approval } from '@/chat.js';
@@ -102,6 +104,7 @@ function StatusIcon() {
 export function TaskBatchCard({ approval, executing = false, unknown = false, onApprove, onReject }: { approval: Approval; executing?: boolean; unknown?: boolean; onApprove: (id: string) => void; onReject: (id: string) => void }) {
   const { t: label } = useTranslation('chat');
   const [pressed, setPressed] = useState(false);
+  const decisionLayout = useDecisionLayout();
   const sawExecuting = useRef(false);
   useEffect(() => {
     if (executing) sawExecuting.current = true;
@@ -132,8 +135,12 @@ export function TaskBatchCard({ approval, executing = false, unknown = false, on
       after: fieldText(field.field, field.after, tasks),
     });
   };
+  // v2 decision layout (work assistant only): the badge and the primary button first.
+  const decision = decisionLayout && showActions;
+  const primary = <Button variant="default" size="bare" type="button" className="task-batch-primary" disabled={busy} onClick={() => { setPressed(true); onApprove(approval.approvalId); }}>{busy ? label('taskBatch.executing') : label('taskBatch.confirm')}</Button>;
   return (
-    <Surface as="section" tone="card" className="task-batch-card" aria-label={label('taskBatch.ariaLabel')} data-testid="task-batch-card" data-approval-id={approval.approvalId} data-state={state}>
+    <Surface as="section" tone="card" className="task-batch-card" data-decision={decision || undefined} aria-label={label('taskBatch.ariaLabel')} data-testid="task-batch-card" data-approval-id={approval.approvalId} data-state={state}>
+      {decision && <Badge variant="outline" className="text-warning">{label('approval.needsDecision')}</Badge>}
       <h2 className="task-batch-title">{label('taskBatch.title')}</h2>
       <p className="task-batch-status" data-testid="batch-status" data-tone={state} {...(state === 'executing' ? { role: 'status', 'aria-live': 'polite' as const } : {})}>
         <StatusIcon />
@@ -163,9 +170,10 @@ export function TaskBatchCard({ approval, executing = false, unknown = false, on
         </ul>
       </Disclosure>
       {showActions && (
-        <div className="task-batch-actions">
+        <div className={decision ? 'task-batch-actions review-decision-actions' : 'task-batch-actions'}>
+          {decision && primary}
           <Button variant="outline" size="bare" type="button" className="task-batch-secondary" disabled={busy} onClick={() => { setPressed(true); onReject(approval.approvalId); }}>{label('actions.reject')}</Button>
-          <Button variant="default" size="bare" type="button" className="task-batch-primary" disabled={busy} onClick={() => { setPressed(true); onApprove(approval.approvalId); }}>{busy ? label('taskBatch.executing') : label('taskBatch.confirm')}</Button>
+          {!decision && primary}
         </div>
       )}
     </Surface>

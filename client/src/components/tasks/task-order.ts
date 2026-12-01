@@ -39,6 +39,35 @@ export function completeReorder<T extends { id: string; parentId?: string | null
 }
 
 /**
+ * Puts a reordered subset (one display group) back into the full sibling order. The subset reuses the
+ * positions its members already held, so siblings outside the subset keep their places; ids not yet in
+ * the full order (a task just moved to this level) follow their predecessor in the subset.
+ */
+export function mergeSubsetOrder(fullIds: string[], subsetIds: string[]): string[] {
+  const full = new Set(fullIds);
+  const subset = new Set(subsetIds);
+  const fill = subsetIds.filter((id) => full.has(id));
+  let next = 0;
+  const out = fullIds.map((id) => subset.has(id) ? fill[next++] : id);
+  subsetIds.forEach((id, index) => {
+    if (full.has(id)) return;
+    const before = subsetIds.slice(0, index).reverse().find((candidate) => out.includes(candidate));
+    const after = subsetIds.slice(index + 1).find((candidate) => out.includes(candidate));
+    if (before) out.splice(out.indexOf(before) + 1, 0, id);
+    else if (after) out.splice(out.indexOf(after), 0, id);
+    else out.push(id);
+  });
+  return out;
+}
+
+/** completeReorder for a display group: the full sibling order with only the group's own slots rearranged. */
+export function completeSubsetReorder<T extends { id: string; parentId?: string | null }>(ordered: T[], moved: T[], parentId: string | null): T[] {
+  const siblingIds = ordered.filter((task) => (task.parentId ?? null) === parentId).map((task) => task.id);
+  const byId = new Map([...ordered, ...moved].map((task) => [task.id, task] as const));
+  return mergeSubsetOrder(siblingIds, moved.map((task) => task.id)).flatMap((id) => byId.get(id) ?? []);
+}
+
+/**
  * 某个任务在手动排序列表里的同级分组与位置，和任务行“上移/下移”用的一致：
  * 根任务（含父任务不在列表里的）一组，折叠已完成时已完成的另算；子任务按父任务分组。任务不在列表里时返回 null。
  */

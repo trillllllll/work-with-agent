@@ -183,18 +183,18 @@ test('每次进入规划都定位到今天，只保留日周月偏好', async ({
 
   // 月视图同样回到今天所在月份。
   await page.getByRole('button', { name: '月', exact: true }).click();
-  await expect(page.locator('.plan-date-title')).toHaveText('2026年10月');
+  await expect(page.locator('.plan-nav-label')).toHaveText('2026年10月');
   await page.getByRole('button', { name: '上一段', exact: true }).click();
-  await expect(page.locator('.plan-date-title')).toHaveText('2026年9月');
+  await expect(page.locator('.plan-nav-label')).toHaveText('2026年9月');
   await go('#/inbox');
   await go('#/plan');
   await expect(page.locator('[data-plan-mode="month"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.plan-date-title')).toHaveText('2026年10月');
+  await expect(page.locator('.plan-nav-label')).toHaveText('2026年10月');
 
   // 刷新后仍保留月视图偏好，日期仍是今天所在月份。
   await page.reload();
   await expect(page.locator('[data-plan-mode="month"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.plan-date-title')).toHaveText('2026年10月');
+  await expect(page.locator('.plan-nav-label')).toHaveText('2026年10月');
 
   // 旧版本留下的日期和非法视图不再影响进入位置。
   await page.evaluate(() => { localStorage.setItem('dovun.plan.mode', 'year'); localStorage.setItem('dovun.plan.anchor', '2026-02-31'); });

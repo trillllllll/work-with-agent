@@ -1,7 +1,10 @@
 import { Surface } from '@/components/ui/surface.js';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, TriangleAlert } from 'lucide-react';
+import { ChevronDown, Ellipsis, TriangleAlert } from 'lucide-react';
+import { Badge } from '@/components/ui/badge.js';
+import { ActionMenu, ActionMenuItem } from '@/components/ui/action-menu.js';
+import { useDecisionLayout } from './decision-layout.js';
 import type { Approval } from '@/chat.js';
 import { api, toolLabels } from '@/lib/api.js';
 import { usePlatformAction } from '@/lib/platform.js';
@@ -24,6 +27,9 @@ export function ApprovalCard({ approval, pending, onApprove, onReject }: { appro
   const { t } = useTranslation('chat');
   const { run, busy } = usePlatformAction();
   const [open, setOpen] = useState(false);
+  const decision = useDecisionLayout();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [paramsOpen, setParamsOpen] = useState(false);
   const entries = Object.entries(approval.arguments ?? {});
   const totalLength = JSON.stringify(approval.arguments ?? {}).length;
   const collapsible = entries.length > 3 || totalLength > 200;
@@ -38,6 +44,27 @@ export function ApprovalCard({ approval, pending, onApprove, onReject }: { appro
       ))}
       {!entries.length && <p className="text-[11px] text-muted-foreground">{t('approval.noParams')}</p>}
     </dl>
+  );
+
+  const preview = () => void run(async () => { const result = await api<{ proposalId?: string }>(`/api/agent/approvals/${approval.approvalId}/preview`, { method: 'POST', body: '{}' }); window.location.hash = result?.proposalId ? proposalHash(result.proposalId) : '/proposals?scope=all'; return result; }, t('approval.checkImpact'));
+  const canPreview = !approval.toolName.startsWith('execute_');
+
+  if (decision) return (
+    <Surface as="section" tone="card" className="assistant-decision" aria-label={t('approval.needsDecision')} data-testid="assistant-decision" data-approval-id={approval.approvalId}>
+      <Badge variant="outline" className="text-warning">{t('approval.needsDecision')}</Badge>
+      <h3 className="assistant-decision-title">{toolLabels[approval.toolName] ?? approval.toolName}</h3>
+      {approval.resultState === 'unreadable' && <p className="text-[12px] text-destructive">{t('approval.unreadableResult')}</p>}
+      {/* Raw parameters stay one step away ("查看原始参数" in the reference). */}
+      {paramsOpen && params}
+      <div className="assistant-decision-actions">
+        <Button disabled={pending} onClick={() => onApprove(approval.approvalId)}>{t('approval.approve')}</Button>
+        <Button variant="outline" disabled={pending} onClick={() => onReject(approval.approvalId)}>{t('actions.reject')}</Button>
+        <ActionMenu open={menuOpen} onOpenChange={setMenuOpen} trigger={<Button variant="ghost" size="icon" aria-label={t('approval.moreActions')}><Ellipsis /></Button>}>
+          {canPreview && <ActionMenuItem disabled={busy || pending} onSelect={preview}>{t('approval.repreviewImpact')}</ActionMenuItem>}
+          <ActionMenuItem onSelect={() => setParamsOpen((value) => !value)}>{paramsOpen ? t('approval.collapseParams') : t('approval.viewParams', { count: entries.length })}</ActionMenuItem>
+        </ActionMenu>
+      </div>
+    </Surface>
   );
 
   return (
@@ -59,7 +86,7 @@ export function ApprovalCard({ approval, pending, onApprove, onReject }: { appro
       ) : (
         params
       )}
-      {!approval.toolName.startsWith('execute_') && <Button className="mt-3" size="sm" variant="outline" disabled={busy || pending} onClick={() => void run(async () => { const result = await api<{ proposalId?: string }>(`/api/agent/approvals/${approval.approvalId}/preview`, { method: 'POST', body: '{}' }); window.location.hash = result?.proposalId ? proposalHash(result.proposalId) : '/proposals?scope=all'; return result; }, t('approval.checkImpact'))}>{t('approval.repreview')}</Button>}
+      {canPreview && <Button className="mt-3" size="sm" variant="outline" disabled={busy || pending} onClick={preview}>{t('approval.repreview')}</Button>}
       <div className="mt-3 flex justify-end gap-2 max-md:grid max-md:w-full max-md:grid-cols-2">
         <Button variant="outline" size="sm" disabled={pending} onClick={() => onReject(approval.approvalId)}>{t('actions.reject')}</Button>
         <Button size="sm" disabled={pending} onClick={() => onApprove(approval.approvalId)}>{t('approval.approve')}</Button>

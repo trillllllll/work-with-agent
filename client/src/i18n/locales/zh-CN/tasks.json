@@ -44,6 +44,9 @@
     "goalDue": "目标截止 {{date}}",
     "goalOverdue": "已逾期",
     "inboxHint": "先记下来，慢慢理清。",
+    "inboxKicker_other": "{{title}} · {{count}} 项未整理",
+    "inboxFocusTitle": "先{{title}}",
+    "inboxFocusSub_other": "它已逾期 {{days}} 天。之后看今天的 {{today}} 项；其余 {{later}} 项可以稍后整理到清单。",
     "viewLayout": "任务视图",
     "todayDue": "{{date}} · 未完成的到期任务",
     "archivedReadonly": "此清单已归档，内容只读。",
@@ -56,6 +59,12 @@
     "newTaskSuffix": "任务",
     "newTaskHint": "添加到「{{name}}」的待办列。",
     "editListItem": "编辑清单…"
+  },
+  "inboxSections": {
+    "need": "需要先处理",
+    "today": "今天",
+    "later": "稍后整理",
+    "overdueDays_other": "逾期 {{count}} 天"
   },
   "quickCapture": {
     "subtaskName": "子任务名称",

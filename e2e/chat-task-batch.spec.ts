@@ -114,7 +114,8 @@ test('聊天里一次确认整组任务修改，刷新后仍是同一张已完�
     border: getComputedStyle(el).borderTopWidth,
     background: getComputedStyle(el).backgroundImage,
   }));
-  expect(pendingStyle).toEqual({ radius: '11px', padding: '16px', border: '1px', background: expect.stringContaining('linear-gradient') });
+  // v2 page hierarchy: a pending decision card in the work assistant uses the .pvh-decision geometry.
+  expect(pendingStyle).toEqual({ radius: '14px', padding: '16px 18px 14px', border: '1px', background: expect.stringContaining('linear-gradient') });
 
   await card.getByRole('button', { name: '确认修改', exact: true }).click();
   await expect(card).toHaveAttribute('data-state', 'executed');

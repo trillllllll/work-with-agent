@@ -687,7 +687,9 @@ test.describe('无需模型的基础 Todo（桌面与移动）', () => {
     });
     try {
       await page.goto('/#/inbox');
-      await page.getByRole('button', { name: '看板', exact: true }).click();
+      // v2 inbox: the List/Board switch lives in the "···" menu.
+      await page.getByRole('button', { name: '更多', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: '看板', exact: true }).click();
       await page.getByRole('combobox', { name: '修改状态：顺序任务', exact: true }).click();
       await page.getByRole('option', { name: '进行中', exact: true }).click();
       await started.promise;
@@ -736,7 +738,8 @@ test.describe('无需模型的基础 Todo（桌面与移动）', () => {
       await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ data: null, error: '第一个任务保存失败' }) });
     });
     try {
-      await page.getByRole('button', { name: '列表', exact: true }).click();
+      await page.getByRole('button', { name: '更多', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: '列表', exact: true }).click();
       await page.getByText('已完成 · 1', { exact: true }).click();
       await page.getByTestId(`task-row-${first.id}`).getByRole('checkbox', { name: '重开任务：顺序任务', exact: true }).click();
       await failedStarted.promise;

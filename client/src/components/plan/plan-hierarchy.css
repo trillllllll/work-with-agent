@@ -1,0 +1,95 @@
+/* Planning page hierarchy, ported from the locked reference page-visual-hierarchy-v2 (variant "new").
+   Values are copied from page-visual-hierarchy-v2.css (.pvh-focus, .pvh-navrow, .pvh-notice, .pvh-grid-new …).
+   Rule from the reference: no left borders, left color bars, vertical rules or left inset shadows;
+   separation only by horizontal hairlines, spacing and full outlines.
+   `html:root .plan-page.plan-v2` outranks the porcelain skin's `:root:not(.dark) .plan-page …` rules. */
+
+html:root .plan-page.plan-v2 { padding: 0 0 28px; }
+
+/* ---------- Focus line (.pvh-focus) ---------- */
+html:root .plan-v2 .plan-focus { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 28px 28px 0; }
+html:root .plan-v2 .plan-focus-kicker { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted-foreground); }
+html:root .plan-v2 .plan-focus-title { margin: 2px 0 4px; font-family: inherit; font-size: 26px; font-style: normal; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; color: var(--foreground); }
+html:root .plan-v2 .plan-focus-sub { margin: 0; font-size: 14px; color: var(--muted-foreground); }
+html:root .plan-v2 .plan-focus-sub strong { color: var(--foreground); font-weight: 600; }
+html:root .plan-v2 .plan-focus-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* ---------- Navigation row (.pvh-navrow) ---------- */
+html:root .plan-v2 .plan-navrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 24px 28px 10px; font-size: 13px; color: var(--muted-foreground); }
+html:root .plan-v2 .plan-nav-label { margin: 0 6px; font-size: 13px; font-weight: 500; color: var(--foreground); border-radius: var(--radius-sm); }
+html:root .plan-v2 .plan-nav-label:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+html:root .plan-v2 .plan-spacer { flex: 1; }
+
+/* ---------- Notice (.pvh-notice) ---------- */
+html:root .plan-v2 .plan-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 28px 16px; padding: 8px 10px 8px 14px; border-radius: 12px; font-size: 13px; }
+html:root .plan-v2 .plan-notice-title { font-weight: 600; color: var(--foreground); }
+
+/* ---------- Body (.pvh-plan-body) ---------- */
+html:root .plan-v2 > .plan-layout,
+html:root .plan-v2 > [role='alert'],
+html:root .plan-v2 > p { margin-inline: 28px; }
+
+/* ---------- Day headings: today by weight and size, no filled circle ---------- */
+html:root .plan-v2 .plan-day-heading { background: transparent; border-bottom: 0; color: var(--muted-foreground); }
+html:root .plan-v2 .plan-day-heading .plan-day-number { font-size: 13px; font-weight: inherit; }
+html:root .plan-v2 .plan-day-column-head[data-today] .plan-day-heading,
+html:root .plan-v2 .plan-day-column-head[data-today] .plan-day-weekday { color: var(--foreground); font-weight: 650; }
+html:root .plan-v2 .plan-day-column-head[data-today] .plan-day-number { font-size: 16px; font-weight: 650; }
+
+/* All-day items (.pvh-allday-item, new variant). */
+html:root .plan-v2 .plan-allday-item { border: 1px solid var(--workspace-divider); background: transparent; color: var(--muted-foreground); }
+html:root .plan-v2 .plan-day-column-head[data-today] .plan-allday-item { border-color: var(--border); color: var(--foreground); font-weight: 500; }
+
+/* Focus flags inside cards (.pvh-ev-flag). */
+html:root .plan-v2 .plan-task-flag { font-size: 10.5px; font-weight: 650; color: var(--foreground); white-space: nowrap; }
+
+/* ---------- Week grid (.pvh-grid-new) ---------- */
+html:root .plan-v2 .plan-calendar-week { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+html:root .plan-v2 .plan-calendar-week :is(.plan-grid-head, .plan-grid-body) { column-gap: 4px; }
+html:root .plan-v2 .plan-calendar-week [data-testid='timeline-scroll'] { margin-top: 4px; border-top: 0; }
+html:root .plan-v2 .plan-calendar-week [data-testid='time-band-day'] { border-radius: 8px; background-color: color-mix(in srgb, var(--foreground) 3%, transparent); }
+html:root .plan-v2 .plan-calendar-week [data-testid='time-band-day'][data-today] { background-color: var(--card); box-shadow: 0 0 0 1px var(--workspace-divider); }
+
+/* Cards: other days step back, today's cards come forward. */
+html:root .plan-v2 .plan-calendar-week .plan-timed-task { border: 1px solid var(--workspace-divider); background: transparent; box-shadow: none; color: var(--muted-foreground); }
+html:root .plan-v2 .plan-calendar-week .plan-timed-task .plan-task-title { font-weight: 500; color: inherit; }
+html:root .plan-v2 .plan-calendar-week [data-today] .plan-timed-task { border-color: var(--border); background: var(--card); color: var(--foreground); }
+html:root .plan-v2 .plan-calendar-week [data-today] .plan-timed-task .plan-task-title { font-weight: 600; }
+html:root .plan-v2 .plan-calendar-week [data-today] .plan-timed-task[data-focus='current'] { background: var(--selected); }
+html:root .plan-v2 .plan-calendar-week [data-today] .plan-timed-task[data-focus='next'] { border: 1.5px solid var(--foreground); }
+html:root .plan-v2 .plan-calendar-week .plan-timed-task[data-done] { border-style: dashed; color: var(--muted-foreground); text-decoration: line-through; }
+html:root .plan-v2 .plan-calendar-week [data-today] .plan-timed-task[data-done] { color: var(--muted-foreground); }
+html:root .plan-v2 .plan-calendar-week [data-today] .plan-timed-task[data-done] .plan-task-title { font-weight: 450; }
+
+/* Now line: primary, time only, label on the card paper (.pvh-grid-new .pvh-now). */
+html:root .plan-v2 .plan-calendar-week .plan-now-line { border-top: 2px solid var(--primary); }
+html:root .plan-v2 .plan-calendar-week .plan-now-line::before { display: none; }
+html:root .plan-v2 .plan-calendar-week .plan-now-label { display: inline; right: 4px; top: -16px; padding: 0 3px; border-radius: 0; background: var(--card); color: var(--primary); font-size: 10px; font-weight: 650; }
+
+/* ---------- Phone day agenda (.pvh-agenda) ---------- */
+html:root .plan-v2 .plan-agenda { display: flex; flex-direction: column; padding: 4px 14px; }
+html:root .plan-v2 .plan-agenda-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 0; padding: 11px 0; text-align: left; white-space: normal; }
+html:root .plan-v2 .plan-agenda-time { flex: none; width: 44px; padding-top: 1px; font-size: 13px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+html:root .plan-v2 .plan-agenda-body { flex: 1; min-width: 0; }
+html:root .plan-v2 .plan-agenda-title { display: block; font-size: 15px; font-weight: 500; color: var(--foreground); overflow-wrap: anywhere; }
+html:root .plan-v2 .plan-agenda-meta { display: block; font-size: 12px; color: var(--muted-foreground); }
+html:root .plan-v2 .plan-agenda-row[data-next] .plan-agenda-title { font-size: 16px; font-weight: 650; }
+html:root .plan-v2 .plan-agenda-row[data-next] .plan-agenda-meta { color: var(--foreground); }
+html:root .plan-v2 .plan-agenda-row[data-done] .plan-agenda-title { font-weight: 450; color: var(--muted-foreground); text-decoration: line-through; }
+html:root .plan-v2 .plan-agenda-now { display: flex; align-items: center; gap: 8px; padding: 6px 0 2px; font-size: 11px; font-weight: 650; color: var(--primary); }
+html:root .plan-v2 .plan-agenda-now::after { content: ''; flex: 1; border-top: 2px solid var(--primary); }
+html:root .plan-v2 .plan-agenda-empty { margin: 0; padding: 18px 0; font-size: 13px; color: var(--muted-foreground); }
+html:root .plan-v2 .plan-agenda-grid { margin-top: 8px; }
+
+/* ---------- Phone ([data-device='phone'] in the reference) ---------- */
+@media (max-width: 639px) {
+  html:root .plan-v2 .plan-focus { flex-direction: column; gap: 14px; padding: 20px 16px 0; }
+  html:root .plan-v2 .plan-focus-title { font-size: 22px; }
+  html:root .plan-v2 .plan-focus-sub { font-size: 13.5px; }
+  html:root .plan-v2 .plan-navrow { padding: 18px 12px 8px; }
+  html:root .plan-v2 .plan-notice { margin: 4px 16px 16px; }
+  html:root .plan-v2 > .plan-layout,
+  html:root .plan-v2 > [role='alert'],
+  html:root .plan-v2 > p { margin-inline: 16px; }
+  html:root .plan-page.plan-v2 { padding-bottom: 24px; }
+}
