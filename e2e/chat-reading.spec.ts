@@ -6,11 +6,11 @@ import { e2eDatabase as db, resetE2eDatabase } from './database.js';
 
 const api = process.env.E2E_API_URL!;
 const question = '还能搞些啥呢？我在想。要是让 AI 把我的所有工作都接管了，我是想要最好是这样子，然后我只用去理解跟决策吧。';
-const answer = '看过你 11-02 贴着周报计划列的那份清单（9 项工程 + 2 项文档维护），再对照你实际在跑的任务，我的判断是：[1](#source-1)\n\n**能交出去的，是“有边界、可验收、可回滚”的活；最该先交出去的不是写代码，是“复现 → 定位 → 验证”这条流水线。**\n\n### 把你的活分成四层\n\n| 工作类型 | 例子 | 现在的接管度 | 你还需要做什么 |\n| --- | --- | --- | --- |\n| 流程固定、产出物明确 | [Bug 复现](https://example.com/ticket)、定位报告、TR/PRD 文档、周报、每日排期 | 高，可以做成固定的 `skill` | 验收、决定要不要发 |\n| 有明确验收标准，但有不确定性 | 提交功能开发、发票页面集成、企喵转发 | 中，能力够，但需要有人盯着 | 定做什么、验收、上线与否 |\n| 需要业务判断 | 需求取舍、方案评审、跨团队沟通 | 可以整理依据和备选方案 | 理解取舍，做最后决定 |\n| 高影响、难撤回的操作 | 生产发布、数据处理、账号权限调整 | 可以准备和核对执行步骤 | 明确授权，确认结果 |';
+const answer = '看过你 11-02 贴着周报计划列的那份清单（9 项工程 + 2 项文档维护），再对照你实际在跑的任务，我的判断是：\n\n**能交出去的，是“有边界、可验收、可回滚”的活；最该先交出去的不是写代码，是“复现 → 定位 → 验证”这条流水线。**\n\n### 把你的活分成四层\n\n| 工作类型 | 例子 | 现在的接管度 | 你还需要做什么 |\n| --- | --- | --- | --- |\n| 流程固定、产出物明确 | [Bug 复现](https://example.com/ticket)、定位报告、TR/PRD 文档、周报、每日排期 | 高，可以做成固定的 `skill` | 验收、决定要不要发 [1](#source-1) |\n| 有明确验收标准，但有不确定性 | 提交功能开发、发票页面集成、企喵转发 | 中，能力够，但需要有人盯着 | 定做什么、验收、上线与否 |\n| 需要业务判断 | 需求取舍、方案评审、跨团队沟通 | 可以整理依据和备选方案 | 理解取舍，做最后决定 |\n| 高影响、难撤回的操作 | 生产发布、数据处理、账号权限调整 | 可以准备和核对执行步骤 | 明确授权，确认结果 |';
 
 test.beforeEach(async ({ page, request }) => {
   await resetE2eDatabase();
-  await request.patch(`${api}/api/settings`, { data: { baseUrl: 'http://127.0.0.1:4010/v1', model: 'mock-model', apiKey: 'e2e-key' } });
+  await request.patch(`${api}/api/settings`, { data: { baseUrl: `http://127.0.0.1:${process.env.E2E_MOCK_PORT ?? '4010'}/v1`, model: 'mock-model', apiKey: 'e2e-key' } });
   const id = randomUUID(), refId = randomUUID(), stamp = '2026-11-02T01:00:00.000Z';
   await db.conversation.createMany({ data: [{ id, createdAt: stamp, updatedAt: stamp }, { id: refId, createdAt: stamp, updatedAt: stamp }] });
   const source = await db.message.create({ data: { conversationId: refId, role: 'assistant', content: '9 项工程 + 2 项文档维护。', createdAt: stamp } });
@@ -34,17 +34,14 @@ test('same-content conversation stays readable across container widths and theme
   for (const width of [320, 390, 520, 1280]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width, height: 960 });
     await page.evaluate(theme => { document.documentElement.classList.toggle('dark', theme === 'dark'); }, theme);
-    const table = panel.locator('.markdown-responsive-table');
-    const contentWidth = await panel.locator('.markdown-body').last().evaluate(element => element.getBoundingClientRect().width);
-    if (contentWidth < 640) {
-      await expect(table.locator('.markdown-table-rows')).toBeVisible();
-      await expect(table.locator('.markdown-table-scroll')).toBeHidden();
-      await expect(table.locator('.markdown-table-rows a')).toHaveAttribute('href', 'https://example.com/ticket');
-      await expect(table.locator('.markdown-table-rows code')).toHaveText('skill');
-    } else {
-      await expect(table.locator('.markdown-table-scroll')).toBeVisible();
-      await expect(table.locator('.markdown-table-rows')).toBeHidden();
-    }
+    const table = panel.getByRole('table');
+    await expect(table).toBeVisible();
+    await expect(table.getByRole('columnheader')).toHaveText(['工作类型', '例子', '现在的接管度', '你还需要做什么']);
+    await expect(table.getByRole('row')).toHaveCount(5);
+    await expect(table.getByRole('cell')).toHaveCount(16);
+    await expect(table.getByRole('link', { name: 'Bug 复现' })).toHaveAttribute('href', 'https://example.com/ticket');
+    await expect(table.locator('td code')).toHaveText('skill');
+    await expect(panel.locator('.markdown-table-rows')).toHaveCount(0);
     expect(await panel.locator('.assistant-user-bubble').evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThan(150);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(panel.locator('[data-chat-tools-region]')).toHaveCount(2);
@@ -72,10 +69,80 @@ test('same-content conversation stays readable across container widths and theme
   await expect(page.getByTestId('context-usage-popover')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('context-usage-trigger')).toBeFocused();
-  await panel.getByRole('button', { name: /查看来源 1/ }).click();
+  await panel.getByRole('cell').getByRole('button', { name: /查看来源 1/ }).click();
   await expect(page.getByRole('dialog')).toContainText('9 项工程 + 2 项文档维护。');
   await page.keyboard.press('Escape');
   expect(errors).toEqual([]);
+});
+
+test.describe('wide assistant table', () => {
+  test.use({ hasTouch: true });
+
+  for (const presentation of ['direct', 'side'] as const) {
+    test(`keeps scrolling inside the table in the ${presentation} view`, async ({ page }, info) => {
+      await page.setViewportSize({ width: 320, height: 900 });
+      await page.goto(presentation === 'direct' ? '/#/chat' : '/#/inbox');
+      if (presentation === 'side') await page.getByRole('button', { name: '打开 AI 助手', exact: true }).click();
+      const panel = page.getByTestId('ai-assistant');
+      const scroller = panel.locator('.markdown-table-scroll');
+      const table = scroller.getByRole('table');
+      const offset = () => scroller.evaluate(node => node.scrollLeft);
+      const session = await page.context().newCDPSession(page);
+      try {
+        for (const width of [320, 390, 1280]) {
+          await page.setViewportSize({ width, height: 900 });
+          await expect(panel).toHaveAttribute('data-presentation', presentation);
+          await expect(table).toBeVisible();
+          await expect(table).toHaveCSS('display', 'table');
+          await expect(table.getByRole('row')).toHaveCount(5);
+          await expect(table.getByRole('columnheader')).toHaveCount(4);
+          await expect(table.getByRole('cell').getByRole('link', { name: 'Bug 复现' })).toHaveAttribute('href', 'https://example.com/ticket');
+          const sizes = await scroller.evaluate(node => ({ visible: node.clientWidth, content: node.scrollWidth }));
+          const swipes = [];
+          if (width < 480) {
+            expect(sizes.content).toBeGreaterThan(sizes.visible);
+            await table.locator('thead').evaluate(head => head.scrollIntoView({ block: 'center', inline: 'nearest' }));
+            const header = (await table.locator('thead').boundingBox())!;
+            const bounds = (await scroller.boundingBox())!;
+            const y = header.y + header.height / 2;
+            const left = bounds.x + bounds.width * 0.12;
+            const right = bounds.x + bounds.width * 0.88;
+            await scroller.evaluate(node => { node.scrollLeft = 0; });
+            // Also drag outwards at each boundary, where only the drawer could move.
+            for (const [start, end, atEdge] of [[left, right, true], [right, left, false], [right, left, true], [left, right, false]] as const) {
+              if (atEdge && start === right) await scroller.evaluate(node => { node.scrollLeft = node.scrollWidth; });
+              const before = await offset();
+              expect(await scroller.evaluate((node, point) => node.contains(document.elementFromPoint(point.x, point.y)), { x: start, y })).toBe(true);
+              await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start, y }] });
+              for (let step = 1; step <= 10; step++) {
+                const x = start + (end - start) * step / 10;
+                await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+              }
+              // Check while the finger is down as well as after release (a drawer may snap closed).
+              await expect(page.getByRole('dialog')).toHaveCount(0);
+              if (atEdge) expect(await offset()).toBe(before);
+              else if (end < start) await expect.poll(offset).toBeGreaterThan(before);
+              else await expect.poll(offset).toBeLessThan(before);
+              swipes.push({ direction: end < start ? 'left' : 'right', atEdge, before, after: await offset() });
+              await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+              await expect(page.getByRole('dialog')).toHaveCount(0);
+            }
+          } else if (presentation === 'direct') {
+            expect(sizes.content).toBe(sizes.visible);
+          }
+          const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+          expect(documentWidth).toBe(width);
+          await info.attach(`table-${presentation}-${width}.json`, {
+            body: JSON.stringify({ width, documentWidth, ...sizes, swipes }), contentType: 'application/json',
+          });
+        }
+        await table.getByRole('button', { name: /查看来源 1/ }).click();
+        await expect(page.getByRole('dialog')).toContainText('9 项工程 + 2 项文档维护。');
+      } finally {
+        await session.detach();
+      }
+    });
+  }
 });
 
 test('mobile navigation returns to chat without losing its draft', async ({ page }) => {
@@ -108,11 +175,13 @@ test('user tables and rich text blocks keep their content and copy the original 
   await page.reload();
   const panel = page.getByTestId('ai-assistant');
   const user = panel.locator('.assistant-user-message').last();
-  await expect(user.locator('.markdown-table-rows')).toBeVisible();
+  await expect(user.getByRole('table')).toBeVisible();
+  await expect(user.getByRole('cell')).toHaveCount(3);
   expect((await user.boundingBox())!.width).toBeGreaterThan(150);
   const block = panel.locator('[data-block-id="reading-rich"]');
-  await expect(block.locator('.markdown-table-rows')).toBeVisible();
-  await expect(block.locator('.markdown-table-rows a')).toHaveAttribute('href', 'https://example.com/ticket');
+  await expect(block.getByRole('table')).toBeVisible();
+  await expect(block.getByRole('cell')).toHaveCount(3);
+  await expect(block.getByRole('cell').getByRole('link', { name: '工单' })).toHaveAttribute('href', 'https://example.com/ticket');
   await panel.getByRole('button', { name: '复制回复', exact: true }).last().click();
   expect(await page.evaluate(() => (window as any).__copiedReading)).toBe(markdown);
 });

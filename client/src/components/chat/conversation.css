@@ -113,6 +113,7 @@
 .assistant-navigation-sheet .sidebar-header { padding-right: 32px; }
 .markdown-responsive-table { margin: 18px 0; }
 .markdown-table-scroll { overflow-x: auto; max-width: 100%; }
+.markdown-responsive-table.markdown-table-scroll { overscroll-behavior-x: contain; }
 .markdown-table-scroll table { min-width: 480px; font-size: 13px; line-height: 1.85; }
 .markdown-table-scroll th, .markdown-table-scroll td { padding: 12px 12px 12px 0; overflow-wrap: normal; }
 .markdown-table-scroll th { font-weight: 500; color: var(--muted-foreground); }
