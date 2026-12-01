@@ -68,6 +68,7 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
   const client = useQueryClient();
   const surfaceRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const restored = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const directoryRef = useRef<HTMLInputElement>(null);
@@ -315,7 +316,9 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
   const pageState = pageSelection(snapshot.selectedIds, pageIds);
   const folderItems = folders.data?.items ?? [];
   const tagItems = tags.data?.items ?? [];
-  const scopeLabel = snapshot.folderId ? folderName(folderItems, snapshot.folderId) : t(viewKeys[snapshot.view]);
+  const scopeLabel = snapshot.folderId
+    ? folderItems.find(folder => folder.id === snapshot.folderId)?.name ?? t('libraryPage.currentFolder')
+    : t(viewKeys[snapshot.view]);
   const topicLabel = snapshot.taskTopicId === 'inbox' ? t('shared.inbox') : topics.find((topic) => topic.id === snapshot.taskTopicId)?.name ?? snapshot.taskTopicId;
   // Active filters stay visible as removable chips above the list; on phones the folder scope is one of them.
   const chips: Array<{ key: string; label: string; clear: () => void }> = [
@@ -332,8 +335,13 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
   const filterLabel = filterCount ? t('libraryPage.filterActive', { n: filterCount }) : t('libraryPage.filter');
   // Same contract as Today's "···": a dot plus a summarised name while filtered.
   const moreLabel = filterCount ? t('libraryPage.moreFiltered', { n: filterCount }) : t('shared.more');
-  // The popover's own clear keeps the folder scope; the caption's "Clear all" stays as it was.
-  const clearPopoverFilters = () => patchLibrary({ kind: '', taskTopicId: '', tagIds: [] });
+  const limitedScope = Boolean(snapshot.folderId || snapshot.view !== 'all' || snapshot.taskId);
+  const emptyMessage = () => {
+    if (list.data?.total) return t('libraryPage.emptyPage');
+    if (searching || filterCount) return t('shared.noMatchingMaterials');
+    if (snapshot.taskId) return t('libraryPage.emptyTaskScope');
+    return limitedScope ? t('libraryPage.emptyScope', { scope: scopeLabel }) : t('libraryPage.emptyLibrary');
+  };
   // Creating comes before importing; every entry of the former "Add" menu is still here.
   const addItems = <>
     <ActionMenuItem onSelect={() => { setAddOpen(false); openNewDocument('markdown', { folderId: snapshot.folderId || null }); }}>{t('document.newMarkdown')}</ActionMenuItem>
@@ -384,7 +392,7 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
               <FilterMenu open={moreOpen} onOpenChange={setMoreOpen} label={t('shared.more')} activeLabel={moreLabel}
                 count={filterCount} triggerClassName="library-btn library-more" triggerRef={filterPanel.triggerRef} onCloseAutoFocus={filterPanel.onMenuCloseFocus}>
                 <ActionMenuItem disabled={selecting || documentOpen} onSelect={filterPanel.requestOpen}>{filterLabel}</ActionMenuItem>
-                <ActionMenuItem disabled={!filterCount} onSelect={() => { setMoreOpen(false); clearPopoverFilters(); }}>{t('libraryPage.clearFilters')}</ActionMenuItem>
+                <ActionMenuItem disabled={!filterCount} onSelect={() => { setMoreOpen(false); clearLibraryFilters(); }}>{t('libraryPage.clearFilters')}</ActionMenuItem>
                 <DropdownMenuSeparator />
                 <ActionMenuItem disabled={selecting || documentOpen} onSelect={() => { setMoreOpen(false); startSelecting(); }}>{t('libraryPage.selectMultiple')}</ActionMenuItem>
                 <ActionMenuItem disabled={!documentScope} onSelect={() => { setMoreOpen(false); setDraftsOpen(true); }}>{draftCount ? t('libraryPage.localDraftsCount', { n: draftCount }) : t('document.localDrafts')}</ActionMenuItem>
@@ -417,7 +425,7 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
                 </div>
               </div>}
               <div className="library-filter-foot">
-                <Button variant="ghost" size="bare" type="button" className="library-btn" disabled={!filterCount} onClick={clearPopoverFilters}>{t('libraryPage.clearFilters')}</Button>
+                <Button variant="ghost" size="bare" type="button" className="library-btn" disabled={!filterCount} onClick={clearLibraryFilters}>{t('libraryPage.clearFilters')}</Button>
                 <Button variant="default" size="bare" type="button" className="library-btn library-btn-primary" onClick={() => filterPanel.setOpen(false)}>{t('libraryPage.filterDone')}</Button>
               </div>
             </PopoverContent>
@@ -438,7 +446,7 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
             </ActionMenu>
           </div>
         : <div className="library-toolbar library-findbar" role="search">
-            <Input type="search" className="library-search" aria-label={t('shared.searchMaterials')} placeholder={t('shared.searchPlaceholder')} value={snapshot.query} onChange={(event) => patchLibrary({ query: event.target.value })} onCompositionStart={() => setComposing(true)} onCompositionEnd={(event) => { setComposing(false); patchLibrary({ query: event.currentTarget.value }); }} />
+            <Input ref={searchRef} type="search" className="library-search" aria-label={t('shared.searchMaterials')} placeholder={t('shared.searchPlaceholder')} value={snapshot.query} onChange={(event) => patchLibrary({ query: event.target.value })} onCompositionStart={() => setComposing(true)} onCompositionEnd={(event) => { setComposing(false); patchLibrary({ query: event.currentTarget.value }); }} />
             {narrow && <Button variant="outline" size="bare" type="button" className="library-btn library-more" aria-label={t('libraryPage.folderScope', { scope: scopeLabel })} onClick={() => setFoldersOpen(true)}><FolderTree aria-hidden="true" className="size-4" /></Button>}
           </div>}
       {pageNotice && <p className="library-meta" role="alert">{pageNotice}</p>}
@@ -454,7 +462,24 @@ export function LibraryPage({ topics, selectedTopicId = '', onOpenTask }: { topi
           </div>}
           {showError && <div className="library-error" role="alert"><p>{list.error instanceof Error ? list.error.message : t('shared.materialsLoadFailed')}</p><Button variant="outline" size="bare" type="button" className="library-btn" onClick={() => { void list.refetch(); }}>{t('shared.retry')}</Button></div>}
           {!showError && list.isLoading && !list.data && <p className="library-meta p-3">{t('shared.loadingMaterials')}</p>}
-          {!showError && !rows.length && !list.isLoading && <div className="p-6"><p>{t('shared.noMatchingMaterials')}</p><Button variant="outline" size="bare" type="button" className="library-btn mt-3" onClick={() => { clearLibraryFilters(); setDebounced(''); }}>{t('libraryPage.clearFilters')}</Button></div>}
+          {list.isSuccess && !list.isPlaceholderData && !rows.length && <div className="space-y-3 p-6">
+            <p role="status">{emptyMessage()}</p>
+            {!list.data.total && (filterCount > 0 || searching || limitedScope) && <div className="flex flex-wrap gap-2">
+              {filterCount > 0 && <Button variant="outline" size="bare" className="library-btn" onClick={() => {
+                clearLibraryFilters();
+                filterPanel.triggerRef.current?.focus();
+              }}>{t('libraryPage.clearFilters')}</Button>}
+              {searching && <Button variant="outline" size="bare" className="library-btn" onClick={() => {
+                patchLibrary({ query: '' });
+                setDebounced('');
+                (searchRef.current ?? filterPanel.triggerRef.current)?.focus();
+              }}>{t('libraryPage.clearSearch')}</Button>}
+              {limitedScope && !searching && !filterCount && <Button variant="outline" size="bare" className="library-btn" onClick={() => {
+                patchLibrary({ view: 'all', folderId: '', taskId: '', scrollTop: 0 });
+                filterPanel.triggerRef.current?.focus();
+              }}>{t('libraryPage.showAllMaterials')}</Button>}
+            </div>}
+          </div>}
           {/* Desktop keeps the check column; its boxes appear on hover/focus and checking one starts multi-select. Phones add the column only while selecting. */}
           {!showError && rows.length > 0 && <table className="library-table" data-selecting={selecting ? 'true' : 'false'}>
             <thead><TableRow>

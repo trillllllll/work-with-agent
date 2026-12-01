@@ -47,6 +47,8 @@
     },
     "laneLabel": "{{title}}, {{description}}",
     "dropHere": "Drop a task here",
+    "hiddenCompleted_one": "{{count}} completed task hidden",
+    "hiddenCompleted_other": "{{count}} completed tasks hidden",
     "completed_one": "Completed · {{count}}",
     "completed_other": "Completed · {{count}}",
     "hint": "Drag a task to another area, or open it and use the priority buttons to change its category."

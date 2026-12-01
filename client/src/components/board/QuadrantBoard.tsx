@@ -42,6 +42,7 @@ function QuadrantLane({ definition, tasks, row, showCompleted, skipClick }: { de
         {active.map((task) => <DraggableRow key={task.id} task={task} row={row} skipClick={skipClick} />)}
       </div>
       {!active.length && !completed.length && <p className="quadrant-empty">{t('quadrant.dropHere')}</p>}
+      {!active.length && completed.length > 0 && !showCompleted && <p className="quadrant-empty">{t('quadrant.hiddenCompleted', { count: completed.length })}</p>}
       {showCompleted && completed.length > 0 && <Disclosure className="disclosure quadrant-completed"><DisclosureTrigger className="task-fold">{t('quadrant.completed', { count: completed.length })}</DisclosureTrigger><div className="task-rows">{completed.map((task) => <DraggableRow key={task.id} task={task} row={row} skipClick={skipClick} />)}</div></Disclosure>}
     </div>
   </section>;

@@ -34,6 +34,7 @@
     "none": { "title": "不重要且不紧急", "description": "减少或删除" },
     "laneLabel": "{{title}}，{{description}}",
     "dropHere": "拖动任务到这里",
+    "hiddenCompleted": "已隐藏 {{count}} 项已完成任务",
     "completed_other": "已完成 · {{count}}",
     "hint": "拖动任务到其他区域，或打开任务详情使用优先级按钮调整分类。"
   },

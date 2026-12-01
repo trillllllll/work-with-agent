@@ -4,7 +4,7 @@ import { CalendarDays, CornerDownRight, Flag } from 'lucide-react';
 import { priorities, statuses, type Tag, type Task, type Topic } from '@/lib/api.js';
 import type { TaskDraft } from '@/lib/todo.js';
 import { Button } from '@/components/ui/button.js';
-import { Checkbox } from '@/components/ui/checkbox.js';
+import { clickedTaskBody, TaskCompletion } from '@/components/tasks/TaskCompletion.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { TaskActions, TaskMenuButton } from '@/components/tasks/TaskActionsMenu.js';
@@ -148,7 +148,7 @@ type CardProps = Actions & { task: Task; parent: Task | null; today: string; sel
 export function ListBoardCard({ task, parent, today, selected, ...actions }: CardProps) {
   const { t } = useTranslation('plan');
   const { t: tt } = useTranslation('tasks');
-  const { readonly, onOpen, onToggle, tags } = actions;
+  const { readonly, busy, onOpen, onToggle, tags } = actions;
   const done = task.status === 'done';
   const priority = task.priority ?? 'none';
   const priorityLabel = priorities.find((item) => item.value === priority)?.label ?? '';
@@ -156,14 +156,11 @@ export function ListBoardCard({ task, parent, today, selected, ...actions }: Car
   const dueTone = done || due === null ? undefined : due < 0 ? 'is-late' : due <= 1 ? 'is-soon' : undefined;
   const taskTags = (task.tags?.length ? task.tags : (task.tagIds ?? []).map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => Boolean(tag))).slice(0, 2);
   const parentTitle = parent?.title ?? (task.parentId ? tt('shared.subtask') : '');
-  const toggleLabel = tt(done ? 'shared.reopenTask' : 'shared.completeTask', { title: task.title });
   return <TaskActions task={task} {...actions} statusPlacement="top" menuClassName={LIST_BOARD_MENU_CLASS}>
     <Surface as="article" tone="row" data-testid={`task-card-${task.id}`} data-task-id={task.id} data-status={task.status} data-selected={selected || undefined}
       className="list-board-card"
-      onClick={(event) => { const target = event.target; if (!(target instanceof Element) || target.closest('button, a, input, label, [role="menu"], [role="menuitem"]')) return; onOpen(task.id); }}>
-      <label className="list-board-check" title={toggleLabel}>
-        <Checkbox shape="round" className="task-checkbox" checked={done} disabled={readonly} aria-label={toggleLabel} onChange={() => { void onToggle(task).catch(() => undefined); }} />
-      </label>
+      onClick={event => { if (clickedTaskBody(event)) onOpen(task.id); }}>
+      <TaskCompletion className="list-board-check" task={task} disabled={readonly || busy} onToggle={onToggle} />
       <div className="list-board-card-main">
         <Button variant="row" size="bare" type="button" className="list-board-card-title" onClick={(event) => { event.stopPropagation(); onOpen(task.id); }}>{task.title}</Button>
         {parentTitle && <p className="list-board-parent" title={t('listBoard.parentTitle', { title: parentTitle })}><CornerDownRight aria-hidden /><span className="sr-only">{t('listBoard.parentPrefix')}</span><span className="truncate">{parentTitle}</span></p>}

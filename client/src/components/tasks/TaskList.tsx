@@ -1,7 +1,7 @@
 import { Disclosure, DisclosureTrigger } from '@/components/ui/disclosure.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Button } from '@/components/ui/button.js';
-import { Checkbox } from '@/components/ui/checkbox.js';
+import { clickedTaskBody, TaskCompletion } from './TaskCompletion.js';
 import { forwardRef, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, closestCenter, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent, type DraggableSyntheticListeners } from '@dnd-kit/core';
@@ -219,12 +219,12 @@ const TaskArticle = forwardRef<HTMLElement, { task: Task; group?: Task[]; index?
     ...(!hierarchical && !hideTopic ? [{ key: 'topic', text: task.topic?.name ?? t('shared.inbox'), className: 'task-place-chip' }] : []),
     ...(!hierarchical && task.parentId ? [{ key: 'parent', text: t('shared.subtask'), className: 'task-meta-pill' }] : []),
   ];
-  const article = <Surface as="article" tone="card" ref={ref} {...(preview ? {} : listeners)} data-testid={preview ? undefined : `task-row-${task.id}`} data-selected={selected || undefined} data-drop-parent={!preview && actions.dropParentId === task.id || undefined} onClick={(event) => { if (preview || skipClick.current) return; const target = event.target; if (!(target instanceof Element) || target.closest('button, a, select, label, input, [role="menu"], [role="menuitem"], [role="listbox"], [role="option"]')) return; open(); }} className={cn('task-row group', !preview && (onReorder || draggable) && 'cursor-grab', selected ? 'border-[var(--glass-border-soft)] bg-[var(--glass-hover)]' : 'hover:bg-[var(--glass-subtle)]')}>
+  const article = <Surface as="article" tone="card" ref={ref} {...(preview ? {} : listeners)} data-testid={preview ? undefined : `task-row-${task.id}`} data-selected={selected || undefined} data-drop-parent={!preview && actions.dropParentId === task.id || undefined} onClick={event => { if (!preview && clickedTaskBody(event)) open(); }} className={cn('task-row group', !preview && (onReorder || draggable) && 'cursor-grab', selected ? 'border-[var(--glass-border-soft)] bg-[var(--glass-hover)]' : 'hover:bg-[var(--glass-subtle)]')}>
     {showHandle && <span className="task-drag-handle cursor-grab text-muted-foreground/60" title={t('taskList.drag')}><GripVertical className="size-4" /></span>}
     {hierarchical && actions.reserveDisclosure && !nested && (hasChildren && !preview
       ? <Button variant="plain" size="bare" type="button" className="task-expand" aria-label={t(childrenCollapsed ? 'taskList.expandSubtasks' : 'taskList.collapseSubtasks', { title: task.title })} aria-expanded={!childrenCollapsed} onClick={(event) => { event.stopPropagation(); actions.onToggleChildren?.(task.id); }} onMouseDown={stopDrag} onTouchStart={stopDrag} onPointerDown={stopDrag}><span className="disclosure-chevron" data-open={!childrenCollapsed || undefined} aria-hidden="true" /></Button>
       : <span className="task-expand-placeholder" aria-hidden="true" />)}
-    <label className="task-inline-check" onMouseDown={stopDrag} onTouchStart={stopDrag} onPointerDown={stopDrag}><Checkbox shape="round"  className="task-checkbox size-[18px] shrink-0 accent-primary" checked={task.status === 'done'} disabled={preview || readonly || busy} aria-label={t(task.status === 'done' ? 'shared.reopenTask' : 'shared.completeTask', { title: task.title })} onMouseDown={stopDrag} onTouchStart={stopDrag} onPointerDown={stopDrag} onChange={() => { void onToggle(task).catch(() => undefined); }} /></label>
+    <TaskCompletion className="task-inline-check" task={task} disabled={preview || readonly || busy} onToggle={onToggle} />
     <TaskInlineContent task={task} info={info} preview={preview} onOpen={open} />
     {badge?.(task)}
     {task.recurrenceRule && <span className="task-inline-schedule task-inline-recurrence" aria-label={t('taskList.recurrenceAria', { label: recurrenceLabel(task.recurrenceRule) })} title={recurrenceLabel(task.recurrenceRule)}><Repeat aria-hidden="true" /></span>}

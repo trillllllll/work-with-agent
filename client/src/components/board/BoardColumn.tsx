@@ -1,3 +1,4 @@
+import { clickedTaskBody, TaskCompletion } from '@/components/tasks/TaskCompletion.js';
 import { Surface } from '@/components/ui/surface.js';
 import { useTranslation } from 'react-i18next';
 import { CalendarDays, Flag, Plus } from 'lucide-react';
@@ -29,10 +30,12 @@ export function TaskCard({ task, topics, tags, selected = false, readonly = fals
   const priority = task.priority ?? 'none';
   const priorityLabel = priorities.find((item) => item.value === priority)?.label ?? t('taskCard.noPriority');
   return <TaskActions task={task} topics={topics} tags={tags} readonly={readonly} busy={busy} textDirty={textDirty} onOpen={onOpen} onToggle={onToggle} onMove={onMove} onDelete={onDelete} onSave={onSave} onCreate={onCreate}>
-    <Surface as="article" tone="row" data-testid={`task-card-${task.id}`} data-selected={selected || undefined} className="group rounded-xl p-3 transition-colors hover:border-primary/25 hover:bg-[var(--glass-hover)]" onClick={(event) => { const target = event.target; if (!(target instanceof Element) || target.closest('button, a, select, label, input, [role="menu"], [role="menuitem"], [role="listbox"], [role="option"]')) return; onOpen(task.id); }}>
-      <div className="flex items-start justify-between gap-1.5">
+    <Surface as="article" tone="row" data-testid={`task-card-${task.id}`} data-selected={selected || undefined} className="group rounded-xl p-3 transition-colors hover:border-primary/25 hover:bg-[var(--glass-hover)]"
+      onClick={event => { if (clickedTaskBody(event)) onOpen(task.id); }}>
+      <div className="flex items-center justify-between gap-1.5">
+        <TaskCompletion className="grid size-8 shrink-0 cursor-pointer place-items-center pointer-coarse:size-11" task={task} disabled={readonly || busy} onToggle={onToggle} />
         <Button variant="row" size="bare" type="button" onClick={(event) => { event.stopPropagation(); onOpen(task.id); }} className="min-w-0 flex-1 text-left text-xs leading-relaxed font-bold hover:text-brand-link">{task.title}</Button>
-        <TaskMenuButton />
+        <TaskMenuButton className="pointer-coarse:size-11" />
       </div>
       {task.resultSummary && <div className="mt-2 rounded-lg border border-success bg-success-bg/70 px-2 py-1.5 text-[11px] leading-relaxed text-success">{t('taskCard.result', { summary: task.resultSummary })}</div>}
       {(priority !== 'none' || task.dueDate) && (
@@ -41,7 +44,7 @@ export function TaskCard({ task, topics, tags, selected = false, readonly = fals
           {task.dueDate && <span title={t('taskCard.dueTitle', { date: task.dueDate })}><CalendarDays className="mr-1 inline size-3" />{task.dueDate}</span>}
         </div>
       )}
-      <Select value={task.status} onValueChange={(value) => onUpdateStatus(task.id, value as Status)} disabled={readonly}>
+      <Select value={task.status} onValueChange={(value) => onUpdateStatus(task.id, value as Status)} disabled={readonly || busy}>
         <SelectTrigger size="sm" className="mt-3 h-8 w-full text-[11px] text-muted-foreground" aria-label={t('taskCard.statusLabel', { title: task.title })}>
           <SelectValue />
         </SelectTrigger>

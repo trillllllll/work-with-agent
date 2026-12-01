@@ -67,6 +67,10 @@ describe('list board', () => {
     expect(html).toMatch(/<input[^>]*disabled=""[^>]*aria-label="完成任务：整理首屏文案"|<input[^>]*aria-label="完成任务：整理首屏文案"[^>]*disabled=""/);
   });
 
+  it('disables completion while a task write is pending', () => {
+    expect(render(sample, { busy: true })).toMatch(/<input(?=[^>]*disabled="")(?=[^>]*aria-label="完成任务：整理首屏文案")[^>]*>/);
+  });
+
   it('guides a new list to "New task" from the To do column', () => {
     const html = render([]);
     expect(html).toContain('还没有任务。用右上角的「新建任务」添加第一项');

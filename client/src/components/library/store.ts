@@ -135,5 +135,5 @@ export function librarySearchParams(state: LibrarySnapshot) {
 }
 
 export function clearLibraryFilters() {
-  patchLibrary({ query: '', kind: '', taskTopicId: '', taskId: '', folderId: '', tagIds: [], view: 'all', scrollTop: 0 });
+  patchLibrary({ kind: '', taskTopicId: '', tagIds: [] });
 }
