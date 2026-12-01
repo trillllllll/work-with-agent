@@ -257,6 +257,7 @@ model Conversation {
   messages  Message[]
   approvals Approval[]
   agentRuns AgentRun[]
+  reasoningReplays MessageReasoningReplay[]
 
   @@index([identityId])
   @@index([identityId, learningMapId])
@@ -303,9 +304,31 @@ model Message {
   partsJson      String       @default("[]") @map("parts_json")
   createdAt      String       @default("") @map("created_at")
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  reasoningReplay MessageReasoningReplay?
 
   @@index([conversationId, createdAt])
   @@map("messages")
+}
+
+/// Private full chain-of-thought for the official DeepSeek tool-turn replay
+/// contract. Deliberately separate from Message.partsJson so message snapshots,
+/// APIs and exports never include it. Route/model/identity scope the record so
+/// it is never replayed to another model, identity or gateway. Deleted with the
+/// message and conversation.
+model MessageReasoningReplay {
+  messageId      String       @id @map("message_id")
+  conversationId String       @map("conversation_id")
+  identityId     String       @map("identity_id")
+  route          String
+  model          String
+  content        String
+  createdAt      String       @map("created_at")
+  updatedAt      String       @map("updated_at")
+  message        Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@map("message_reasoning_replay")
 }
 
 model Approval {

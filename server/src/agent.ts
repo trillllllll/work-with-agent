@@ -25,6 +25,7 @@ import { approveAppChanges, readEnvelope, rejectAppChanges, repreviewApproval, u
 import { activeRunView, followRun, resumeRun, runEvents, runView, scheduleRun, startChat, startRunScheduler, stopRun, type ModelStream } from './agent/runs.js';
 import { approvalView } from './agent/views.js';
 import { mergeModelUsage, readOpenAIUsage, type ModelUsage, type ModelUsageFrame } from './agent/model-usage.js';
+import { prepareMessagesForUpstream, officialReasoningRoute } from './agent/reasoning-replay.js';
 import { assistantFailure } from './agent/assistant-failure.js';
 import { approvalsForPage, approvalsForWindow, citationRunIds, encodeHistoryCursor, HISTORY_PAGE_DEFAULT, readHistoryFrom, readHistoryTail, toolRowsPairedOutside, type HistoryCursor } from './agent/conversation-history.js';
 import { errorCodeOf, logModelCall, newModelCallId, readSafeUpstreamError, summarizeRequest, upstreamRequestId, type ModelCallRecord, type ModelCallTrace, type SafeUpstreamError } from './agent/model-diagnostics.js';
@@ -75,7 +76,25 @@ export type ChatEvent = {
   diagnosticId?: string;
 };
 export type ModelContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
-export type ModelMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | ModelContentPart[] | null; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string };
+/**
+ * `reasoning_content` is the provider's full chain-of-thought for this
+ * assistant turn. It lives only in the private run snapshot and the private
+ * replay store, never in the conversation message, API payloads, exports or
+ * diagnostics. The `reasoning_*` provenance fields bind the value to the exact
+ * route, model and identity that produced it; the adapter only forwards it on a
+ * matching official DeepSeek request (see agent/reasoning-replay.ts). A missing
+ * field means it was not captured.
+ */
+export type ModelMessage = {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | ModelContentPart[] | null;
+  tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
+  tool_call_id?: string;
+  reasoning_content?: string;
+  reasoning_route?: string;
+  reasoning_model?: string;
+  reasoning_identity?: string;
+};
 
 function serializeToolCalls(calls: ToolCall[]) {
   return JSON.stringify(calls.map((call) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) } })));
@@ -101,12 +120,15 @@ export class ModelAdapter {
 
   private endpoint(config: ModelConfig) { return `${config.baseUrl.replace(/\/$/, '')}/chat/completions`; }
 
-  private async request(config: ModelConfig, messages: ModelMessage[], includeTools: boolean, stream: boolean, signal: AbortSignal | undefined, tools: ModelToolDefinition[] | undefined, call: CallContext) {
+  private async request(config: ModelConfig, messages: ModelMessage[], includeTools: boolean, stream: boolean, signal: AbortSignal | undefined, tools: ModelToolDefinition[] | undefined, call: CallContext, identityId?: string) {
     const toolList = includeTools ? tools ?? this.toolDefinitions() : [];
-    const body = JSON.stringify({ model: config.model, messages, ...(includeTools ? { tools: toolList, tool_choice: 'auto' } : {}), stream, ...(stream ? { stream_options: { include_usage: true } } : {}) });
+    // The private replay field is kept only where the route, model and identity
+    // require it; every other target receives the same messages without it.
+    const outgoing = prepareMessagesForUpstream(messages, { includeTools, baseUrl: config.baseUrl, model: config.model, identityId });
+    const body = JSON.stringify({ model: config.model, messages: outgoing, ...(includeTools ? { tools: toolList, tool_choice: 'auto' } : {}), stream, ...(stream ? { stream_options: { include_usage: true } } : {}) });
     const failure = (phase: 'http_error' | 'network_error' | 'aborted', extra: Partial<ModelCallRecord>) => logModelCall({
       ...call.base, phase, durationMs: Date.now() - call.started, ...extra,
-      ...(phase === 'aborted' ? {} : { request: summarizeRequest(messages, toolList.length, Buffer.byteLength(body)) }),
+      ...(phase === 'aborted' ? {} : { request: summarizeRequest(outgoing, toolList.length, Buffer.byteLength(body)) }),
     });
     let response: Response;
     try {
@@ -150,8 +172,16 @@ export class ModelAdapter {
   async *stream(messages: ModelMessage[], signal?: AbortSignal, includeTools = true, tools?: ModelToolDefinition[], identityId?: string, trace?: ModelCallTrace): AsyncGenerator<ModelDelta> {
     const config = await this.settings.credentials(identityId);
     if (!config) throw modelError('未配置模型服务，请先在设置页填写接口地址、API Key 和模型名称', 'MODEL_NOT_CONFIGURED');
+    // Capture is gated by the same route/model check as sending, so a snapshot
+    // can only ever replay reasoning produced for the target that requires it.
+    const reasoningRoute = officialReasoningRoute(config.baseUrl);
+    if (trace) {
+      trace.reasoningReplay = includeTools && Boolean(reasoningRoute);
+      trace.reasoningRoute = reasoningRoute;
+      trace.reasoningModel = config.model;
+    }
     const call = this.callContext(config, true, trace);
-    const response = await this.request(config, messages, includeTools, true, signal, tools, call);
+    const response = await this.request(config, messages, includeTools, true, signal, tools, call, identityId);
     const result = { textChars: 0, toolCalls: 0, inputTokens: undefined as number | undefined, outputTokens: undefined as number | undefined };
     let settled = false;
     const finish = (phase: 'completed' | 'stream_error' | 'aborted', error?: unknown) => {

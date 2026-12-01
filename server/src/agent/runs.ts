@@ -41,6 +41,7 @@ import { TextBatcher } from './text-batcher.js';
 import { currentLocale } from '../i18n/index.js';
 import { hasModelUsage, mergeModelUsage } from './model-usage.js';
 import { isModelCallId, type ModelCallTrace } from './model-diagnostics.js';
+import { saveReasoningReplay } from '../application/reasoning-replay-store.js';
 
 const LEASE_MS = 120_000;
 const MODEL_TIMEOUT_MS = 90_000;
@@ -431,6 +432,9 @@ async function modelTurn(runId: string, token: string, stream: ModelStream, cont
   let text = '';
   let rawText = '';
   let reasoning: AssistantReasoning | undefined;
+  // Full, untruncated reasoning for the tool-turn replay contract. The display
+  // part above is capped and must never be used as the replayed value.
+  let replayReasoning = '';
   let reasoningOffset = 0;
   let reasoningBatcher: TextBatcher | undefined;
   const finishReasoning = async (status: 'completed' | 'interrupted') => {
@@ -449,6 +453,7 @@ async function modelTurn(runId: string, token: string, stream: ModelStream, cont
     for await (const chunk of stream(messages, controller.signal, true, tools, identityId, trace)) {
       if (controller.signal.aborted) throw new DomainError('LEASE_LOST', '请求已停止', 409);
       if (chunk.reasoning) {
+        if (trace.reasoningReplay === true) replayReasoning += chunk.reasoning;
         reasoning ??= { text: '', startedAt: nowIso(), status: 'streaming' };
         reasoning.status = 'streaming'; delete reasoning.endedAt;
         const accepted = chunk.reasoning.slice(0, REASONING_LIMIT - reasoning.text.length);
@@ -529,11 +534,24 @@ async function modelTurn(runId: string, token: string, stream: ModelStream, cont
   }
   calls.forEach((call, index) => { call.id ??= `call_${cursor.round}_${index}`; });
   await applyExecutorSideEffect(runId, token, assistant.id, { content: text, status: 'completed', toolCalls: calls.length ? JSON.stringify(calls.map((call) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) } }))) : null });
+  // Cross-user replay needs a record scoped to this exact route/model/identity;
+  // it is private and never part of the message row or public snapshot.
+  if (trace.reasoningReplay === true && replayReasoning && trace.reasoningRoute && trace.reasoningModel) {
+    await saveReasoningReplay({ messageId: assistant.id, conversationId: owned.conversationId, identityId, route: trace.reasoningRoute, model: trace.reasoningModel, content: replayReasoning });
+  }
   await appendAutoMemoryAssistant(owned.sourceUserMessageId, assistant.id);
   await recordEvent(runId, token, { type: 'message_end', conversationId: owned.conversationId, messageId: assistant.id, status: 'completed' });
   const assistantMessage: ModelMessage = {
     role: 'assistant',
     content: text || null,
+    // Only the matching official route/model/identity may persist/send it; the
+    // adapter strips both the value and its provenance on every other target.
+    ...(trace.reasoningReplay === true && replayReasoning && trace.reasoningRoute && trace.reasoningModel ? {
+      reasoning_content: replayReasoning,
+      reasoning_route: trace.reasoningRoute,
+      reasoning_model: trace.reasoningModel,
+      reasoning_identity: identityId,
+    } : {}),
     ...(calls.length ? { tool_calls: calls.map((call) => ({ id: call.id ?? '', type: 'function' as const, function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) } })) } : {}),
   };
   messages.splice(0, messages.length, ...messages.filter(m => !(m.role === 'system' && (String(m.content).startsWith('【本次可引用来源】') || String(m.content).startsWith('【按需富媒体规则】') || String(m.content).startsWith('【本任务联网预算】') || String(m.content).startsWith('【本会话联网搜索已开启】') || String(m.content).startsWith('本次资料检索已进入最后作答轮')))));

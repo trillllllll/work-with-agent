@@ -4,6 +4,7 @@ import { withChatAttachments } from './chat-attachments.js';
 import { prisma } from '../infrastructure/prisma.js';
 import { TASK_BATCH_INSTRUCTIONS } from '../domain/task-batch.js';
 import { readStoredApproval } from '../domain/task-batch-types.js';
+import { loadReasoningReplay, type StoredReasoningReplay } from './reasoning-replay-store.js';
 
 const now = () => new Date().toISOString();
 const notFound = (message: string) => Object.assign(new Error(message), { status: 404 });
@@ -45,7 +46,13 @@ export type ReplayMessage = {
   content: string | null;
   tool_calls?: ToolCallPayload[];
   tool_call_id?: string;
+  /** Private, route/model/identity-scoped replay fields; stripped by the adapter. */
+  reasoning_content?: string;
+  reasoning_route?: string;
+  reasoning_model?: string;
+  reasoning_identity?: string;
 };
+export type ReasoningReplayMap = ReadonlyMap<string, StoredReasoningReplay>;
 
 export class ConversationService {
   async create() { const timestamp = now(); return prisma.conversation.create({ data: { createdAt: timestamp, updatedAt: timestamp } }); }
@@ -175,7 +182,7 @@ function attachToolResults(rows: StoredMessage[]) {
   return ordered;
 }
 
-export function replayMessages(rows: StoredMessage[]): ReplayMessage[] {
+export function replayMessages(rows: StoredMessage[], reasoning?: ReasoningReplayMap): ReplayMessage[] {
   const take = matchToolRows(rows);
   const messages: ReplayMessage[] = [];
   for (const row of rows) {
@@ -194,7 +201,18 @@ export function replayMessages(rows: StoredMessage[]): ReplayMessage[] {
       });
       const content = row.content.trim();
       if (!content && !paired.length) continue;
-      messages.push({ role: 'assistant', content: content ? row.content : null, ...(paired.length ? { tool_calls: paired.map((item) => item.call) } : {}) });
+      const replay = reasoning?.get(row.id);
+      messages.push({
+        role: 'assistant',
+        content: content ? row.content : null,
+        ...(paired.length ? { tool_calls: paired.map((item) => item.call) } : {}),
+        ...(replay ? {
+          reasoning_content: replay.content,
+          reasoning_route: replay.route,
+          reasoning_model: replay.model,
+          reasoning_identity: replay.identityId,
+        } : {}),
+      });
       for (const item of paired) messages.push({ role: 'tool', tool_call_id: item.call.id, content: capToolContent(item.tool.content, item.tool.id) });
       continue;
     }
@@ -205,27 +223,36 @@ export function replayMessages(rows: StoredMessage[]): ReplayMessage[] {
 }
 
 // Select whole user turns by their projected token weight, never a fixed row count.
-function tailStartIndex(rows: StoredMessage[]) {
+// The immediately preceding turn is kept when it carries replay reasoning:
+// dropping it would lose both its answer text and the protocol-required value.
+function tailStartIndex(rows: StoredMessage[], reasoning?: ReasoningReplayMap) {
   const starts = rows.flatMap((row, i) => row.role === 'user' ? [i] : []);
   if (!starts.length) return 0;
-  let start = starts[starts.length - 1];
-  let used = messagesTokens(replayMessages(rows.slice(start)));
-  for (let i = starts.length - 2; i >= 0; i--) {
+  let cursor = starts.length - 1;
+  let start = starts[cursor];
+  let used = messagesTokens(replayMessages(rows.slice(start), reasoning));
+  const turnHasReasoning = (slice: StoredMessage[]) => slice.some((row) => row.role === 'assistant' && reasoning?.has(row.id));
+  if (cursor > 0 && turnHasReasoning(rows.slice(starts[cursor - 1], start))) {
+    cursor -= 1;
+    start = starts[cursor];
+    used = messagesTokens(replayMessages(rows.slice(start), reasoning));
+  }
+  for (let i = cursor - 1; i >= 0; i--) {
     if (rows.slice(starts[i], start).some(m => m.compactedAt)) break;
-    const cost = messagesTokens(replayMessages(rows.slice(starts[i], start)));
+    const cost = messagesTokens(replayMessages(rows.slice(starts[i], start), reasoning));
     if (used + cost > TOKEN_BUDGET - SUMMARY_TOKEN_BUDGET - 100) break;
     used += cost; start = starts[i];
   }
   return start;
 }
 
-export function replayWindow(rows: StoredMessage[], summary: string): ReplayMessage[] {
+export function replayWindow(rows: StoredMessage[], summary: string, reasoning?: ReasoningReplayMap): ReplayMessage[] {
   const ordered = attachToolResults(rows);
-  if (messagesTokens(replayMessages(ordered)) <= TOKEN_BUDGET && !ordered.some(m => m.compactedAt)) return replayMessages(ordered);
-  const start = tailStartIndex(ordered);
-  if (!start) return replayMessages(ordered);
+  if (messagesTokens(replayMessages(ordered, reasoning)) <= TOKEN_BUDGET && !ordered.some(m => m.compactedAt)) return replayMessages(ordered, reasoning);
+  const start = tailStartIndex(ordered, reasoning);
+  if (!start) return replayMessages(ordered, reasoning);
   const background = summary || fallbackSummary('', ordered.slice(0, start));
-  return [backgroundMessage(background) as ReplayMessage, ...replayMessages(ordered.slice(start))];
+  return [backgroundMessage(background) as ReplayMessage, ...replayMessages(ordered.slice(start), reasoning)];
 }
 
 function fallbackSummary(previous: string, rows: StoredMessage[]) {
@@ -345,14 +372,15 @@ export class ContextService {
 
   private async syncSummary(conversationId: string, signal?: AbortSignal, onSummary?: OnSummary) {
     const { conversation, messages: stored } = await this.load(conversationId);
+    const reasoning = await loadReasoningReplay(conversationId, stored.map((message) => message.id));
     const messages = attachToolResults(stored);
-    if (messagesTokens(replayMessages(messages)) <= TOKEN_BUDGET && !messages.some(m => m.compactedAt)) return { messages, summary: '' };
-    const tailStart = tailStartIndex(messages);
-    if (tailStart <= 0) return { messages, summary: '' };
+    if (messagesTokens(replayMessages(messages, reasoning)) <= TOKEN_BUDGET && !messages.some(m => m.compactedAt)) return { messages, summary: '', reasoning };
+    const tailStart = tailStartIndex(messages, reasoning);
+    if (tailStart <= 0) return { messages, summary: '', reasoning };
     const middle = messages.slice(0, tailStart);
-    if (!middle.length) return { messages, summary: '' };
+    if (!middle.length) return { messages, summary: '', reasoning };
     const fresh = middle.filter((message) => !message.compactedAt);
-    if (!fresh.length) return { messages, summary: conversation.summary };
+    if (!fresh.length) return { messages, summary: conversation.summary, reasoning };
     const summary = await this.summarize(conversation.summary, fresh, signal, onSummary);
     const timestamp = now();
     const committed = await prisma.$transaction(async tx => {
@@ -362,14 +390,18 @@ export class ContextService {
       });
       if (!changed.count) return false;
       await tx.message.updateMany({ where: { id: { in: fresh.map(message => message.id) } }, data: { compactedAt: timestamp } });
+      // Once a turn is summarized out of the replay window its private reasoning
+      // is no longer needed; keep the store bounded with the message lifecycle.
+      await tx.messageReasoningReplay.deleteMany({ where: { messageId: { in: fresh.map(message => message.id) } } });
       return true;
     });
     if (!committed) {
       const latest = await this.load(conversationId);
-      return { messages: attachToolResults(latest.messages), summary: latest.conversation.summary };
+      const latestReasoning = await loadReasoningReplay(conversationId, latest.messages.map((message) => message.id));
+      return { messages: attachToolResults(latest.messages), summary: latest.conversation.summary, reasoning: latestReasoning };
     }
     fresh.forEach((message) => { message.compactedAt = timestamp; });
-    return { messages, summary };
+    return { messages, summary, reasoning };
   }
 
   async compact(conversationId: string, signal?: AbortSignal) {
@@ -380,9 +412,9 @@ export class ContextService {
   }
 
   async assemble(conversationId: string, pageContext: PageContextInput = {}, signal?: AbortSignal, onSummary?: OnSummary) {
-    const { messages, summary } = await this.syncSummary(conversationId, signal, onSummary);
+    const { messages, summary, reasoning } = await this.syncSummary(conversationId, signal, onSummary);
     const tasks = await nearbyTasks(pageContext);
     const pending = await pendingBatchLines(conversationId);
-    return { systemPrompt: formatSystemPrompt(pageContext, tasks, pending), messages: replayWindow(messages, summary) };
+    return { systemPrompt: formatSystemPrompt(pageContext, tasks, pending), messages: replayWindow(messages, summary, reasoning) };
   }
 }

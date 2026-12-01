@@ -18,7 +18,10 @@ export function textTokens(text: string) {
 }
 export function messageTokens(message: ModelMessage) {
   return textTokens(typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? ''))
-    + (message.tool_calls ? textTokens(JSON.stringify(message.tool_calls)) : 0) + 4;
+    + (message.tool_calls ? textTokens(JSON.stringify(message.tool_calls)) : 0)
+    // Replayed reasoning is part of the request body, so the packing budget and
+    // the context estimate must count it instead of silently under-reporting.
+    + (typeof message.reasoning_content === 'string' ? textTokens(message.reasoning_content) : 0) + 4;
 }
 export const messagesTokens = (messages: ModelMessage[]) => messages.reduce((sum, m) => sum + messageTokens(m), 0);
 
@@ -93,6 +96,16 @@ export function packModelMessages(input: ModelMessage[], budget = HISTORY_TOKEN_
   if (lastUser < 0) return messages;
   let start = lastUser;
   let used = messagesTokens(history.slice(start));
+  // Replayed reasoning is protocol-required and can be far larger than the text
+  // history budget. Keep the immediately preceding user turn when it carries
+  // such reasoning: dropping it would both lose the answer text the user sees
+  // and make the mandatory replay impossible. Only that one turn is exempt;
+  // older turns are still weighed (including reasoning) and may be summarized.
+  const previousUser = lastUserIndex(history.slice(0, start));
+  if (previousUser >= 0 && history.slice(previousUser, start).some(m => m.role === 'assistant' && typeof m.reasoning_content === 'string' && m.reasoning_content.length > 0)) {
+    start = previousUser;
+    used = messagesTokens(history.slice(start));
+  }
   // Retain complete recent user turns when there is room after reserving summary.
   while (start > 0) {
     const previous = lastUserIndex(history.slice(0, start));

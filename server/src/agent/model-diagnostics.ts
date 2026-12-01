@@ -13,8 +13,18 @@ import { MODEL_CALL_ID_PATTERN } from '../domain/assistant-failure.js';
 
 export const MODEL_LOG_TAG = '[model-http]';
 
-/** Correlation context for one model call. `callId` is filled in by the adapter. */
-export type ModelCallTrace = { runId?: string; round?: number; purpose?: string; callId?: string };
+/** Correlation context for one model call. `callId` is filled in by the adapter.
+ * The `reasoning*` fields tell the run loop which private replay scope the
+ * response belongs to. They are not logged. */
+export type ModelCallTrace = {
+  runId?: string;
+  round?: number;
+  purpose?: string;
+  callId?: string;
+  reasoningReplay?: boolean;
+  reasoningRoute?: string;
+  reasoningModel?: string;
+};
 
 export const isModelCallId = (value: unknown): value is string => typeof value === 'string' && MODEL_CALL_ID_PATTERN.test(value);
 export const newModelCallId = () => `mc_${randomBytes(8).toString('hex')}`;
