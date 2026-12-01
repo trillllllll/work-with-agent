@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelMessage } from '../agent.js';
 import { messageTokens } from './context-budget.js';
-import { foldUnreplayableToolTurns, isReasoningReplayRoute, prepareMessagesForUpstream, type ReasoningReplayScope } from './reasoning-replay.js';
+import { isReasoningReplayRoute, prepareReplayForUpstream, type ReasoningReplayScope } from './reasoning-replay.js';
 
 const route = 'https://api.deepseek.com';
 const scope: ReasoningReplayScope = { route, model: 'deepseek-flash', identityId: 'work' };
-const prepared = (messages: ModelMessage[], overrides: Partial<{ includeTools: boolean; baseUrl: string; model: string; identityId: string }> = {}) =>
-  prepareMessagesForUpstream(messages, { includeTools: true, baseUrl: route, model: scope.model, identityId: scope.identityId, ...overrides });
+const replay = (messages: ModelMessage[], overrides: Partial<{ includeTools: boolean; baseUrl: string; model: string; identityId: string }> = {}) =>
+  prepareReplayForUpstream(messages, { includeTools: true, baseUrl: route, model: scope.model, identityId: scope.identityId, ...overrides });
+const prepared = (...args: Parameters<typeof replay>) => replay(...args).messages;
 const call = (id: string, name = 'query_tasks') => ({ id, type: 'function' as const, function: { name, arguments: '{}' } });
 const toolRow = (id: string, data: string): ModelMessage => ({
   role: 'tool',
@@ -110,24 +111,29 @@ describe('DeepSeek reasoning replay boundary', () => {
     expect(String(outgoing[0].content)).toContain('旧结果');
   });
 
-  it('treats an empty reasoning string as unreplayable, never as the model reasoning', () => {
+  it.each(['', ' \n '])('continues the active chain when reasoning is blank (%j)', (reasoning_content) => {
     const messages: ModelMessage[] = [
-      { role: 'assistant', content: null, reasoning_content: '', ...owned({}), tool_calls: [call('call_empty')] },
+      { role: 'user', content: '问题' },
+      { role: 'assistant', content: null, reasoning_content, ...owned({}), tool_calls: [call('call_empty'), call('unfinished')] },
       toolRow('call_empty', '结果'),
     ];
-    const outgoing = prepared(messages);
-    expect(outgoing).toHaveLength(1);
-    expect(outgoing[0].role).toBe('assistant');
-    expect(outgoing[0].tool_calls).toBeUndefined();
-    expect(outgoing[0].reasoning_content).toBeUndefined();
-    expect(String(outgoing[0].content)).toContain('结果');
+    const incomplete = { role: 'assistant', content: null, tool_calls: [call('call_empty')] };
+    const active = [messages[0], incomplete, messages[2]];
+    expect(replay(messages)).toEqual({ messages: active, thinking: { type: 'disabled' } });
+    const next = { role: 'assistant' as const, content: null, reasoning_content: '  新推理\n', ...owned({}), tool_calls: [call('next')] };
+    const subsequent = [...messages, next, toolRow('next', '新的结果')];
+    expect(replay(subsequent)).toEqual({ thinking: { type: 'disabled' }, messages: [
+      ...active, { role: 'assistant', content: null, tool_calls: next.tool_calls, reasoning_content: next.reasoning_content }, subsequent.at(-1),
+    ] });
+    expect(replay([...subsequent, { role: 'user', content: '新问题' }])).not.toHaveProperty('thinking');
   });
 
-  it('does not fabricate a turn when a legacy call has neither text nor results', () => {
-    expect(foldUnreplayableToolTurns([
+  it('does not present unfinished attempts as executed calls or as an assistant prefix', () => {
+    expect(prepared([
       { role: 'user', content: '问题' },
+      { role: 'assistant', content: '尝试读取。', tool_calls: [call('call_unfinished')] },
       { role: 'assistant', content: null, tool_calls: [call('call_lost')] },
-    ], scope)).toEqual([{ role: 'user', content: '问题' }]);
+    ])).toEqual([{ role: 'user', content: '问题' }]);
   });
 
   it('strips the private field on other routes and keeps native tool calls', () => {
@@ -135,10 +141,23 @@ describe('DeepSeek reasoning replay boundary', () => {
       { role: 'assistant', content: '查询中。', reasoning_content: '别的模型推理', ...owned({}), tool_calls: [call('call_gateway')] },
       toolRow('call_gateway', '网关结果'),
     ];
-    const outgoing = prepared(messages, { baseUrl: 'https://gateway.example.com/v1' });
+    const request = replay(messages, { baseUrl: 'https://gateway.example.com/v1' });
+    expect(request).not.toHaveProperty('thinking');
+    const outgoing = request.messages;
     expect(JSON.stringify(outgoing)).not.toContain('reasoning');
     expect(outgoing[0].tool_calls?.map((item) => item.id)).toEqual(['call_gateway']);
     expect(outgoing[1]).toMatchObject({ role: 'tool', tool_call_id: 'call_gateway' });
+  });
+
+  it('does not expose another scope\'s reasoning even in an active non-thinking continuation', () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: '继续' },
+      { role: 'assistant', content: null, reasoning_content: '旧身份私有值', ...owned({ reasoning_identity: 'study' }), tool_calls: [call('read')] },
+      toolRow('read', '真实结果'),
+    ];
+    expect(replay(messages)).toEqual({ thinking: { type: 'disabled' }, messages: [
+      messages[0], { role: 'assistant', content: null, tool_calls: [call('read')] }, messages[2],
+    ] });
   });
 
   it('also strips the private field when the request does not carry tools', () => {

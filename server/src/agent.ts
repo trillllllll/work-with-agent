@@ -25,7 +25,7 @@ import { approveAppChanges, readEnvelope, rejectAppChanges, repreviewApproval, u
 import { activeRunView, followRun, resumeRun, runEvents, runView, scheduleRun, startChat, startRunScheduler, stopRun, type ModelStream } from './agent/runs.js';
 import { approvalView } from './agent/views.js';
 import { mergeModelUsage, readOpenAIUsage, type ModelUsage, type ModelUsageFrame } from './agent/model-usage.js';
-import { prepareMessagesForUpstream, officialReasoningRoute } from './agent/reasoning-replay.js';
+import { prepareReplayForUpstream, officialReasoningRoute } from './agent/reasoning-replay.js';
 import { assistantFailure } from './agent/assistant-failure.js';
 import { approvalsForPage, approvalsForWindow, citationRunIds, encodeHistoryCursor, HISTORY_PAGE_DEFAULT, readHistoryFrom, readHistoryTail, toolRowsPairedOutside, type HistoryCursor } from './agent/conversation-history.js';
 import { errorCodeOf, logModelCall, newModelCallId, readSafeUpstreamError, summarizeRequest, upstreamRequestId, type ModelCallRecord, type ModelCallTrace, type SafeUpstreamError } from './agent/model-diagnostics.js';
@@ -124,11 +124,11 @@ export class ModelAdapter {
     const toolList = includeTools ? tools ?? this.toolDefinitions() : [];
     // The private replay field is kept only where the route, model and identity
     // require it; every other target receives the same messages without it.
-    const outgoing = prepareMessagesForUpstream(messages, { includeTools, baseUrl: config.baseUrl, model: config.model, identityId });
-    const body = JSON.stringify({ model: config.model, messages: outgoing, ...(includeTools ? { tools: toolList, tool_choice: 'auto' } : {}), stream, ...(stream ? { stream_options: { include_usage: true } } : {}) });
+    const replay = prepareReplayForUpstream(messages, { includeTools, baseUrl: config.baseUrl, model: config.model, identityId });
+    const body = JSON.stringify({ model: config.model, ...replay, ...(includeTools ? { tools: toolList, tool_choice: 'auto' } : {}), stream, ...(stream ? { stream_options: { include_usage: true } } : {}) });
     const failure = (phase: 'http_error' | 'network_error' | 'aborted', extra: Partial<ModelCallRecord>) => logModelCall({
       ...call.base, phase, durationMs: Date.now() - call.started, ...extra,
-      ...(phase === 'aborted' ? {} : { request: summarizeRequest(outgoing, toolList.length, Buffer.byteLength(body)) }),
+      ...(phase === 'aborted' ? {} : { request: summarizeRequest(replay.messages, toolList.length, Buffer.byteLength(body)) }),
     });
     let response: Response;
     try {

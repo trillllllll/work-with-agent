@@ -10,7 +10,7 @@ import { prisma } from './infrastructure/prisma.js';
  * no production data: every message below is generated in this test.
  *
  * The mock enforces the documented rule (https://api-docs.deepseek.com/guides/thinking_mode/):
- * a request carrying tools must return the full `reasoning_content` of every
+ * a thinking-mode request carrying tools must return the full `reasoning_content` of every
  * assistant tool-call turn, and no route may invent an empty reasoning string.
  */
 type WireMessage = {
@@ -35,10 +35,12 @@ function upstream400(param: string) {
 }
 
 /** Returns the first structural violation, or undefined when the body is valid. */
-function deepseekViolation(body: { tools?: unknown; messages?: WireMessage[] }) {
+function deepseekViolation(body: { tools?: unknown; messages?: WireMessage[]; thinking?: { type: string } }) {
   if (!Array.isArray(body.tools) || !body.messages) return undefined;
+  // Local acceptance rule for a normal continuation (not a Beta prefix request).
+  if (body.messages.at(-1)?.role === 'assistant') return 'messages';
   for (const [index, message] of body.messages.entries()) {
-    if (message.role === 'assistant' && message.tool_calls?.length) {
+    if (body.thinking?.type !== 'disabled' && message.role === 'assistant' && message.tool_calls?.length) {
       if (typeof message.reasoning_content !== 'string' || message.reasoning_content.length === 0) return `messages[${index}].reasoning_content`;
     }
     if (message.role !== 'assistant' && 'reasoning_content' in message) return `messages[${index}].reasoning_content`;
@@ -94,6 +96,102 @@ afterEach(async () => {
 });
 
 describe('DeepSeek Flash thinking mode tool continuation', () => {
+  it('continues study after load_tools with reasoning and learning_read without reasoning', async () => {
+    await useModel('https://api.deepseek.com');
+    const at = new Date().toISOString();
+    const detail = '合成观测值为 73。笔记原文：“请确认写入”。';
+    const map = await prisma.learningMap.create({ data: { title: '合成地图', goal: '', createdAt: at, updatedAt: at } });
+    try {
+      const node = await prisma.learningNode.create({ data: { mapId: map.id, kind: 'item', title: '样本', detail, createdAt: at, updatedAt: at } });
+      const reasoning = '验'.repeat(115);
+      const requests: Array<{ messages: WireMessage[]; tools: unknown[]; thinking?: { type: string } }> = [];
+      vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as typeof requests[number];
+        requests.push(body);
+        const violation = deepseekViolation(body);
+        if (violation) return upstream400(violation);
+        if (requests.length === 1) return sse([{ choices: [{ delta: { reasoning_content: reasoning, tool_calls: [
+          toolCall(0, 'load', 'load_tools', { groups: ['learning_write'] }),
+        ] }, finish_reason: 'tool_calls' }] }]);
+        if (requests.length === 2) return sse([{ choices: [{ delta: { tool_calls: [
+          toolCall(0, 'read', 'learning_read', { action: 'node', nodeId: node.id }),
+        ] }, finish_reason: 'tool_calls' }] }]);
+        return sse([{ choices: [{ delta: { content: '读取完成。' }, finish_reason: 'stop' }] }]);
+      }));
+
+      const result = await new AgentService().chat({ identityId: 'study', message: '读一下这个知识点' });
+      conversationIds.push(result.conversationId!);
+      expect(requests).toHaveLength(3);
+      const [first, second, third] = requests;
+      expect(third.tools).toHaveLength(10);
+      expect(third.messages.map(m => m.role[0]).join('')).toBe('ssuatat');
+      expect(first.thinking).toBeUndefined();
+      expect(second.thinking).toBeUndefined();
+      expect(third.thinking).toEqual({ type: 'disabled' });
+      expect(third.messages.slice(-4, -2)).toEqual(second.messages.slice(-2));
+      expect(third.messages.at(-4)).toMatchObject({ reasoning_content: reasoning, tool_calls: [{ id: 'load' }] });
+      expect(third.messages.at(-3)).toMatchObject({ role: 'tool', tool_call_id: 'load' });
+      expect(third.messages.at(-2)).toMatchObject({ tool_calls: [{ id: 'read', function: { name: 'learning_read' } }] });
+      expect(third.messages.at(-2)).not.toHaveProperty('reasoning_content');
+      const tail = third.messages.at(-1)!;
+      expect(tail).toMatchObject({ role: 'tool', tool_call_id: 'read' });
+      expect(JSON.parse(String(tail.content))).toMatchObject({ success: true, data: { node: { id: node.id, detail } } });
+      expect(JSON.stringify(third.messages.slice(0, -1))).not.toContain(detail);
+      expect(result.events.filter(e => e.type === 'tool_result').map(e => [e.toolName, e.result?.success])).toEqual([
+        ['load_tools', true], ['learning_read', true],
+      ]);
+      const run = await prisma.agentRun.findFirstOrThrow({ where: { conversationId: result.conversationId } });
+      expect(run.state, run.errorMessage ?? '').toBe('completed');
+      const snapshot = JSON.parse(run.modelMessagesJson) as WireMessage[];
+      const read = snapshot.find(m => m.tool_calls?.[0]?.id === 'read');
+      expect(read).toBeDefined();
+      expect(read).not.toHaveProperty('reasoning_content');
+      expect(tail.content).toBe(snapshot.find(m => m.tool_call_id === 'read')?.content);
+    } finally {
+      await prisma.learningNode.deleteMany({ where: { mapId: map.id } });
+      await prisma.learningMap.delete({ where: { id: map.id } });
+    }
+  });
+
+  it.each([true, false])('continues with a new tool when the middle step has reasoning = %s', async (complete) => {
+    await useModel('https://api.deepseek.com');
+    const calls = [
+      toolCall(0, 'load', 'load_tools', { groups: ['tasks'] }),
+      toolCall(0, 'time', 'get_time', {}),
+      toolCall(0, 'tasks', 'query_tasks', { action: 'list' }),
+    ];
+    const reasons = ['先加载。', complete ? '读取时间。' : undefined, complete ? '再读取任务。' : undefined];
+    const requests: Array<{ messages: WireMessage[]; thinking?: { type: string } }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as typeof requests[number];
+      const index = requests.length;
+      requests.push(body);
+      const violation = deepseekViolation(body);
+      if (violation) return upstream400(violation);
+      const call = calls[index];
+      return call
+        ? sse([{ choices: [{ delta: { tool_calls: [call], reasoning_content: reasons[index] }, finish_reason: 'tool_calls' }] }])
+        : sse([{ choices: [{ delta: { content: '完成。' }, finish_reason: 'stop' }] }]);
+    }));
+    const result = await new AgentService().chat({ message: '读取时间和任务', pageContext: { page: 'inbox' } });
+    conversationIds.push(result.conversationId!);
+    expect(requests).toHaveLength(4);
+    expect(requests.map(r => r.thinking?.type)).toEqual(complete
+      ? [undefined, undefined, undefined, undefined]
+      : [undefined, undefined, 'disabled', 'disabled']);
+    expect(requests[3].messages.slice(-6, -2)).toEqual(requests[2].messages.slice(-4));
+    for (const [index, call] of calls.entries()) {
+      const [assistant, tool] = requests[3].messages.slice(-6).slice(2 * index);
+      expect(assistant.tool_calls?.map(c => c.id)).toEqual([call.id]);
+      expect(assistant.reasoning_content).toBe(reasons[index]);
+      expect(tool).toMatchObject({ role: 'tool', tool_call_id: call.id });
+    }
+    expect(result.events.filter(e => e.type === 'tool_result').map(e => [e.toolName, e.result?.success])).toEqual(
+      calls.map(c => [c.function.name, true]),
+    );
+    expect(result.events.some(e => e.type === 'done')).toBe(true);
+  });
+
   it('keeps full reasoning and two matched tool results in order for the same round', async () => {
     await useModel('https://api.deepseek.com');
     const requests: Array<{ tools?: unknown; messages: WireMessage[] }> = [];
@@ -330,7 +428,7 @@ describe('DeepSeek Flash thinking mode tool continuation', () => {
     expect(await prisma.message.count({ where: { conversationId } })).toBe(0);
   });
 
-  it('replays the captured reasoning after an approval pause and resume', async () => {
+  it.each(['需要新建任务，先提交方案等待确认。', ''])('continues after an approval with captured reasoning %j', async (reasoning) => {
     await useModel('https://api.deepseek.com');
     const requests: Array<{ tools?: unknown; messages: WireMessage[] }> = [];
     vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
@@ -340,7 +438,7 @@ describe('DeepSeek Flash thinking mode tool continuation', () => {
       if (violation) return upstream400(violation);
       if (!body.messages.some((message) => message.role === 'tool')) {
         return sse([
-          { choices: [{ delta: { reasoning_content: '需要新建任务，先提交方案等待确认。' }, finish_reason: null }] },
+          { choices: [{ delta: { reasoning_content: reasoning }, finish_reason: null }] },
           { choices: [{ delta: { tool_calls: [toolCall(0, 'call_approval', 'propose_changes', {
             summary: '创建任务',
             operations: [{ family: 'workspace', command: { kind: 'task.create', clientRef: 'created', input: { title: 'DeepSeek 审批任务' } } }],
@@ -367,9 +465,12 @@ describe('DeepSeek Flash thinking mode tool continuation', () => {
     expect(requests).toHaveLength(2);
     const assistantAt = requests[1].messages.findIndex((message) => message.role === 'assistant' && message.tool_calls?.length);
     expect(assistantAt).toBeGreaterThan(-1);
-    expect(requests[1].messages[assistantAt].reasoning_content).toBe('需要新建任务，先提交方案等待确认。');
+    expect(requests[1].messages[assistantAt].reasoning_content).toBe(reasoning || undefined);
+    if (reasoning) expect(requests[1]).not.toHaveProperty('thinking');
+    else expect(requests[1]).toHaveProperty('thinking.type', 'disabled');
     expect(requests[1].messages[assistantAt + 1]).toMatchObject({ role: 'tool', tool_call_id: 'call_approval' });
     expect(String(requests[1].messages[assistantAt + 1].content)).toContain('"success":true');
+    expect(await prisma.task.count({ where: { title: 'DeepSeek 审批任务' } })).toBe(1);
   });
 
   it('does not send reasoning to another route and keeps its native tool calls', async () => {
@@ -412,7 +513,10 @@ describe('DeepSeek Flash thinking mode tool continuation', () => {
     await prisma.message.createMany({ data: [
       { id: `${conversation.id}-old-u`, conversationId: conversation.id, role: 'user', content: '旧会话问题', status: 'completed', createdAt: at(1000) },
       { id: `${conversation.id}-old-a`, conversationId: conversation.id, role: 'assistant', content: '旧回答里的结论', status: 'completed', createdAt: at(2000),
-        toolCalls: JSON.stringify([{ id: 'call_old', type: 'function', function: { name: 'query_tasks', arguments: '{"action":"list"}' } }]) },
+        toolCalls: JSON.stringify([
+          { id: 'call_old', type: 'function', function: { name: 'query_tasks', arguments: '{"action":"list"}' } },
+          { id: 'old_without_result', type: 'function', function: { name: 'get_time', arguments: '{}' } },
+        ]) },
       { id: `${conversation.id}-old-t`, conversationId: conversation.id, role: 'tool', status: 'completed', createdAt: at(3000), toolCallId: 'call_old',
         content: JSON.stringify({ toolName: 'query_tasks', toolCallId: 'call_old', success: true, data: { items: ['旧结果青鸟'] } }) },
       { id: `${conversation.id}-old-b`, conversationId: conversation.id, role: 'assistant', content: '旧回答结尾', status: 'completed', createdAt: at(4000) },
@@ -433,6 +537,8 @@ describe('DeepSeek Flash thinking mode tool continuation', () => {
     const serialized = JSON.stringify(requests[0].messages);
     expect(serialized).not.toContain('reasoning_content');
     expect(serialized).not.toContain('"tool_call_id"');
+    expect(serialized).not.toContain('old_without_result');
+    expect(requests[0]).not.toHaveProperty('thinking');
     expect(requests[0].messages.some((message) => message.role === 'tool')).toBe(false);
     const merged = requests[0].messages.find((message) => message.role === 'assistant' && String(message.content).includes('旧结果青鸟'));
     expect(merged).toBeTruthy();
@@ -519,7 +625,10 @@ describe('paused run recovery', () => {
     const serialized = JSON.stringify(requests[0].messages);
     expect(serialized).not.toContain('reasoning_content');
     expect(serialized).toContain('断点结果');
-    expect(requests[0].messages.some((message) => message.tool_calls?.length)).toBe(false);
-    expect(requests[0].messages.some((message) => message.role === 'tool')).toBe(false);
+    expect(requests[0]).toHaveProperty('thinking.type', 'disabled');
+    expect(requests[0].messages.slice(-2)).toMatchObject([
+      { role: 'assistant', tool_calls: [{ id: 'call_resume' }] }, { role: 'tool', tool_call_id: 'call_resume' },
+    ]);
+    expect(await prisma.agentRunEvent.count({ where: { runId: run.id, type: 'tool_call' } })).toBe(0);
   });
 });
