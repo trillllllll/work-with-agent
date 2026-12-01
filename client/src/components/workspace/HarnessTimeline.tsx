@@ -12,9 +12,9 @@ import './harness-timeline.css';
 
 type Row = { kind: 'message'; item: HarnessMessage } | { kind: 'tool'; item: HarnessTool };
 type Part = { kind: 'user'; message: HarnessMessage } | { kind: 'reply'; message: HarnessMessage } | { kind: 'process'; rows: Row[] };
-type Turn = { id: string; rows: Row[]; status?: HarnessTurn; artifacts: HarnessArtifact[] };
+export type Turn = { id: string; rows: Row[]; status?: HarnessTurn; artifacts: HarnessArtifact[] };
 
-function groupTurns(view: HarnessView, includeToolOnlyTurns = false) {
+export function groupTurns(view: HarnessView, includeToolOnlyTurns = false) {
   const turns = new Map<string, Turn>();
   const rows: Row[] = [
     ...view.messages.map((item, index) => ({ kind: 'message' as const, item: item.order === undefined ? { ...item, order: index + 1 } : item })),
@@ -60,7 +60,7 @@ function mergeOrdered<T>(history: T[], live: T[], key: (value: T) => string, mer
   return [...[...ordered].flatMap(([id, value]) => [...(before.get(id) ?? []), value]), ...unanchored];
 }
 
-function mergeTurns(history: Turn[], current: Turn[]) {
+export function mergeTurns(history: Turn[], current: Turn[]) {
   return mergeOrdered(history, current, (turn) => turn.id, (older, newer) => ({
     ...newer, status: newer.status ?? older.status,
     rows: mergeOrdered(older.rows, newer.rows, (row) => row.item.id, (_older, row) => row),

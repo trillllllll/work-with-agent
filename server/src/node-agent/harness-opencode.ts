@@ -423,6 +423,7 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
 }
 
 function textItemId(data: Frame) {
+  // OpenCode numbers text fragments independently of reasoning/tool parts; history must use the same ordinal.
   return `${codexText(data.assistantMessageID)}#${typeof data.ordinal === 'number' ? data.ordinal : 0}`;
 }
 

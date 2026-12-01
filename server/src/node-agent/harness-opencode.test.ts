@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 import { CodexRejected, type HarnessNotification } from './harness-codex.js';
+import { projectCodexHistory } from './harness-history.js';
 import { openCodeRequest, resolveOpenCodeService } from './harness-opencode-client.js';
 import { OpenCodeHarnessRuntime } from './harness-opencode.js';
 import { readOpenCodeTurns } from './harness-opencode-library.js';
@@ -87,6 +88,69 @@ it('starts a session, streams the answer and completes the turn through the shar
   const page = await app.request('thread/turns/list', { threadId, limit: 20 });
   expect(page.data).toMatchObject([{ id: 'cmd-first', status: 'completed' }]);
   await app.close();
+});
+
+it('keeps live and history text item ids aligned when reasoning precedes the answer', async () => {
+  await startService({ HARNESS_TEST_OPENCODE_REASONING: '1' });
+  const app = runtime();
+  const threadId = await started(app);
+  await app.request('turn/start', { threadId, clientUserMessageId: 'cmd-reasoning',
+    input: [{ type: 'text', text: '带推理' }] });
+  await until(() => Boolean(find('turn/completed')?.params.turn));
+  const live = methods('item/completed').map((entry) => itemOf(entry)).filter((item) => item?.type === 'agentMessage');
+  expect(live).toHaveLength(1);
+  const liveId = live[0]!.id;
+  expect(methods('item/agentMessage/delta').map((entry) => entry.params.itemId)).toEqual([liveId]);
+  const page = await app.request('thread/turns/list', { threadId, limit: 20 });
+  const history = (page.data as Array<{ items?: Array<Record<string, unknown>> }>)[0]?.items ?? [];
+  const answers = history.filter((item) => item.type === 'agentMessage');
+  expect(answers).toHaveLength(1);
+  expect(answers[0]).toMatchObject({ id: liveId, text: 'OpenCode stub 记得 带推理' });
+  const restored = await projectCodexHistory(page.data, cwd, [cwd], true, true, undefined, 'opencode');
+  const restoredAnswers = restored.view.messages.filter((item) => item.role === 'assistant');
+  expect(restoredAnswers).toHaveLength(1);
+  expect(restoredAnswers[0]).toMatchObject({ id: liveId, text: 'OpenCode stub 记得 带推理' });
+  await app.close();
+});
+
+it('numbers history text parts independently so repeated legal text stays distinct', async () => {
+  const directory = await startService();
+  const store = join(directory, 'store.json');
+  await writeFile(store, JSON.stringify({
+    counters: { session: 1 },
+    sessions: [{ id: 'ses_test_repeated', title: 'Repeated text', agent: 'build', outcome: 'succeeded', running: false,
+      model: { id: 'stub-model', providerID: 'opencode' }, location: { directory: cwd }, permissions: [],
+      time: { created: 1, updated: 4 }, messages: [
+        { id: 'user-repeat-1', type: 'user', text: '第一轮', time: { created: 1 } },
+        { id: 'assistant-repeat-1', type: 'assistant', content: [
+          { type: 'reasoning', text: '先思考' },
+          { type: 'text', text: '相同正文' },
+          { type: 'tool', id: 'call_repeat', name: 'shell', executed: true,
+            state: { status: 'completed', input: { command: 'ls' }, content: [{ type: 'text', text: 'file' }], metadata: { exit: 0 } } },
+          { type: 'text', text: '相同正文' },
+        ], time: { created: 2 } },
+        { id: 'idle-repeat-1', type: 'idle', outcome: 'succeeded', time: { created: 2 } },
+        { id: 'user-repeat-2', type: 'user', text: '第二轮', time: { created: 3 } },
+        { id: 'assistant-repeat-2', type: 'assistant', content: [
+          { type: 'reasoning', text: '再思考' },
+          { type: 'text', text: '相同正文' },
+        ], time: { created: 4 } },
+        { id: 'idle-repeat-2', type: 'idle', outcome: 'succeeded', time: { created: 4 } },
+      ] }],
+  }));
+  const svc = await resolveOpenCodeService();
+  const page = await readOpenCodeTurns(svc, 'ses_test_repeated', null, 5, false);
+  const answers = page.data.flatMap((turn) => turn.items)
+    .filter((item) => (item as Record<string, unknown>).type === 'agentMessage')
+    .map((item) => ({ id: (item as Record<string, unknown>).id, text: (item as Record<string, unknown>).text }));
+  expect(answers).toEqual([
+    { id: 'assistant-repeat-2#0', text: '相同正文' },
+    { id: 'assistant-repeat-1#0', text: '相同正文' },
+    { id: 'assistant-repeat-1#1', text: '相同正文' },
+  ]);
+  const tools = page.data.flatMap((turn) => turn.items)
+    .filter((item) => (item as Record<string, unknown>).type === 'commandExecution');
+  expect(tools).toHaveLength(1);
 });
 
 it('refuses to resume or continue a missing original session', async () => {

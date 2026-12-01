@@ -88,8 +88,11 @@ type TurnDraft = { id: string; status: string; items: OpenCodeMessage[] };
 function assistantItems(message: OpenCodeMessage): OpenCodeMessage[] {
   const items: OpenCodeMessage[] = [];
   const tools: OpenCodeMessage[] = [];
-  for (const [ordinal, part] of codexItems(message.content).entries()) {
-    if (part.type === 'text') items.push({ id: `${codexText(message.id)}#${ordinal}`, type: 'agentMessage',
+  // OpenCode 的 text 事件 ordinal 只数 text part，而 content 数组把 reasoning/tool 也计入下标。
+  // 历史项必须沿用 text ordinal，才能和实时事件生成同一个 item id，否则恢复时会重复显示正文。
+  let textOrdinal = 0;
+  for (const part of codexItems(message.content)) {
+    if (part.type === 'text') items.push({ id: `${codexText(message.id)}#${textOrdinal++}`, type: 'agentMessage',
       text: codexText(part.text).slice(0, 24_000), phase: 'final_answer' });
     if (part.type === 'tool') {
       const item = toolItem(part, true);

@@ -63,10 +63,23 @@ async function run(sessionId, text) {
   }
   emit({ type: 'session.step.started', data: { sessionID: sessionId, assistantMessageID: assistant, agent: native.agent ?? 'build',
     model: actualModel } });
+  const withReasoning = process.env.HARNESS_TEST_OPENCODE_REASONING === '1';
+  const reasoningText = 'OpenCode stub 思考 ' + text;
+  if (withReasoning) {
+    emit({ type: 'session.reasoning.started', data: { sessionID: sessionId, assistantMessageID: assistant, ordinal: 0 } });
+    emit({ type: 'session.reasoning.delta', data: { sessionID: sessionId, assistantMessageID: assistant, ordinal: 0,
+      delta: reasoningText } });
+    emit({ type: 'session.reasoning.ended', data: { sessionID: sessionId, assistantMessageID: assistant, ordinal: 0,
+      text: reasoningText } });
+  }
+  // 真实 OpenCode 的 text ordinal 从 0 开始，只数 text part；reasoning 另有一套 ordinal。
   emit({ type: 'session.text.started', data: { sessionID: sessionId, assistantMessageID: assistant, ordinal: 0 } });
   emit({ type: 'session.text.delta', data: { sessionID: sessionId, assistantMessageID: assistant, ordinal: 0,
     delta: 'OpenCode stub 记得 ' + text } });
-  const content = [{ type: 'text', text: 'OpenCode stub 记得 ' + text }];
+  const content = [
+    ...(withReasoning ? [{ type: 'reasoning', text: reasoningText }] : []),
+    { type: 'text', text: 'OpenCode stub 记得 ' + text },
+  ];
   const project = read().sessions.find((row) => row.id === sessionId)?.location.directory;
   if (process.env.HARNESS_TEST_OPENCODE_ASK && !approvedProjects.has(project)) {
     const permission = 'per_' + randomUUID().slice(0, 8);

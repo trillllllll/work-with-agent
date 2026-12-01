@@ -241,11 +241,15 @@ test('opens a project OpenCode history on a phone and continues its original ses
       location: { directory: project }, permissions: [],
       time: { created: 1, updated: 2 }, messages: [
         { id: 'user-original', type: 'user', text: '原 OpenCode 历史消息', time: { created: 1 } },
-        { id: 'assistant-original', type: 'assistant', content: [{ type: 'text', text: '原 OpenCode 历史回复' }], time: { created: 2 } },
+        { id: 'assistant-original', type: 'assistant', content: [
+          { type: 'reasoning', text: '先思考历史问题' },
+          { type: 'text', text: '原 OpenCode 历史回复' },
+        ], time: { created: 2 } },
         { id: 'idle-original', type: 'idle', outcome: 'succeeded', time: { created: 2 } },
       ] }] }));
     service = spawn(process.execPath, [resolve('server/test/stub-opencode-service.mjs'), '--port=0'], {
-      env: { ...process.env, HARNESS_TEST_OPENCODE_STORE: store, HARNESS_TEST_OPENCODE_ASK: '1', HARNESS_TEST_OPENCODE_NO_MODEL: '1', HARNESS_TEST_OPENCODE_CATALOG: catalog }, stdio: ['ignore', 'pipe', 'inherit'] });
+      env: { ...process.env, HARNESS_TEST_OPENCODE_STORE: store, HARNESS_TEST_OPENCODE_ASK: '1', HARNESS_TEST_OPENCODE_NO_MODEL: '1',
+        HARNESS_TEST_OPENCODE_CATALOG: catalog, HARNESS_TEST_OPENCODE_REASONING: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
     const port = await new Promise<number>((resolve) => {
       service!.stdout!.on('data', (chunk) => {
         const match = /"port":(\d+)/.exec(String(chunk));
@@ -355,6 +359,7 @@ test('opens a project OpenCode history on a phone and continues its original ses
     await expect(chat.getByText('从手机接着聊', { exact: true }).first()).toBeVisible();
     await projectAllow.tap();
     await expect(chat.getByText('OpenCode stub 记得 从手机接着聊', { exact: true })).toBeVisible({ timeout: 12_000 });
+    await expect(chat.getByText('OpenCode stub 记得 从手机接着聊', { exact: true })).toHaveCount(1);
     await expect(chat.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
     expect(JSON.parse(await readFile(store, 'utf8')).sessions.find((row: { id: string }) => row.id === threadId).model)
       .toEqual({ providerID: 'opencode', id: 'stub-plain' });
