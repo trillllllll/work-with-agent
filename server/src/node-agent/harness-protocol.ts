@@ -6,6 +6,8 @@ export const HARNESS_LIBRARY_FEATURE = 'harness_library_v1';
 export const HARNESS_SETTINGS_FEATURE = 'harness_settings_v1';
 /** Negotiated separately: v1 peers require a non-empty model id in settings and queue snapshots. */
 export const HARNESS_MODEL_SELECTION_FEATURE = 'harness_model_selection_v1';
+/** Native-confirmed OpenCode settings, rather than the old next-turn overrides. */
+export const HARNESS_OPENCODE_SETTINGS_FEATURE = 'harness_opencode_settings_v1';
 export const HARNESS_PERMISSIONS_FEATURE = 'harness_permissions_v1';
 export const HARNESS_ADVANCED_PERMISSIONS_FEATURE = 'harness_advanced_permissions_v1';
 export const HARNESS_WORKSPACE_FEATURE = 'harness_workspace_v1';
@@ -129,7 +131,7 @@ export const HARNESS_WORKSPACE_OPERATIONS = ['enqueue', 'editQueued', 'moveQueue
   'answerQuestion', 'compact', 'approvePlan', 'fork', 'rerun'] as const;
 export const harnessCommandSchema = z.discriminatedUnion('operation', [
   z.object({ ...commandId, operation: z.literal('send'), text: input, attachments, expectedSettingsRevision: sequence.optional() }).strict(),
-  z.object({ ...commandId, operation: z.literal('configure'), expectedSettingsRevision: sequence, changes: settingsChange }).strict(),
+  z.object({ ...commandId, operation: z.literal('configure'), expectedSettingsRevision: sequence, changes: settingsChange, nativeConfirmed: z.literal(true).optional() }).strict(),
   z.object({ ...commandId, ...turnId, operation: z.literal('steer'), text: input, attachments }).strict(),
   z.object({ ...commandId, ...turnId, operation: z.literal('interrupt') }).strict(),
   z.object({ ...commandId, operation: z.literal('resolveApproval'), requestId: id, decision: approvalDecision }).strict(),

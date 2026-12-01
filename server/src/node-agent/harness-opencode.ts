@@ -7,7 +7,7 @@ import {
 import {
   openCodeSessionBusy, openCodeToolKind, openCodeToolResult, openCodeUserItem, readOpenCodeThread, readOpenCodeTurns,
 } from './harness-opencode-library.js';
-import { HARNESS_EVENTS } from './harness-protocol.js';
+import { HARNESS_EVENTS, type HarnessSettingsSelection } from './harness-protocol.js';
 
 type Frame = Record<string, unknown>;
 
@@ -20,9 +20,10 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
   private turn: string | null = null;
   private pendingEvents: Frame[] | null = null;
   private model = '';
-  // OpenCode picks a reasoning level through a "provider/model#variant" reference; the variant is the effort id.
+  // OpenCode 2 Model.Ref carries variant separately from the bare model id.
   private variant: string | null = null;
   private agent = 'build';
+  private legacyVariant = false;
   private models: Frame[] | null = null;
 
   constructor(private readonly cwd: string, private readonly notify: HarnessNotification,
@@ -62,11 +63,17 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
   private threadResult(session: Frame) {
     const model = asObject(session.model);
     const provider = codexText(model.providerID), id = codexText(model.id);
-    // The service reports the chosen variant inside the model id as a "#variant" suffix.
-    const [base, variant = null] = id.split('#', 2) as [string, string | undefined];
+    // Older Dovun wrote an invalid suffixed id. Keep the original session and repair
+    // it on explicit save or before sending, never choose a different model.
+    const [base, suffix] = id.split('#', 2);
+    const variant = codexText(model.variant) || suffix || null;
+    if ((id && !provider) || (provider && !base) || provider.length + base.length + 1 > 200 || (variant?.length ?? 0) > 200) {
+      throw new CodexRejected('Mac 上的 OpenCode 模型配置不完整或不可用，请检查原会话');
+    }
+    this.legacyVariant = Boolean(suffix);
     const agent = codexText(session.agent) || 'build';
-    this.model = provider && base ? `${provider}/${base}` : this.model;
-    this.variant = provider && base ? variant || null : this.variant;
+    this.model = provider && base ? `${provider}/${base}` : '';
+    this.variant = this.model ? variant : null;
     this.agent = agent;
     return {
       thread: { id: codexText(session.id), cwd: this.cwd, status: { type: 'idle' } },
@@ -102,30 +109,98 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
     } finally { this.replay(events); }
   }
 
-  private async switchModel(model: string, variant: string | null) {
-    const split = /^([^/]+)\/(.+)$/.exec(model);
-    if (!split || !split[2]) throw new CodexRejected('这个模型在本机不可用');
-    const options = this.models ?? [];
-    if (options.length && !options.some((option) => codexText(option.model) === model)) throw new CodexRejected('这个模型在本机不可用');
-    if (variant && !options.some((option) => codexText(option.model) === model && variantEfforts(option).includes(variant))) {
-      throw new CodexRejected('这个模型不支持所选思考档位');
-    }
-    const service = await this.connect();
-    await openCodeRequest(service, 'POST', `/api/session/${encodeURIComponent(this.threadId)}/model`,
-      { model: { id: variant ? `${split[2]}#${variant}` : split[2], providerID: split[1] } }).catch((error: unknown) => {
-        if (error instanceof OpenCodeError) throw new CodexRejected('这个模型在本机不可用');
-        throw error;
-      });
-    this.model = model;
-    this.variant = variant;
+  async isBusy() {
+    try { return await openCodeSessionBusy(await this.connect(), this.threadId); }
+    catch { throw new CodexRejected('无法确认 OpenCode 当前轮次状态，请刷新后重试'); }
   }
 
-  private async switchAgent(mode: string) {
-    const agent = mode === 'plan' ? 'plan' : 'build';
-    if (agent === this.agent) return;
+  async readSelection(): Promise<HarnessSettingsSelection> {
+    try {
+      this.threadResult(await this.session(this.threadId));
+      return { model: this.model || null, effort: this.variant, mode: this.agent === 'plan' ? 'plan' : 'default',
+        permission: 'workspace', revision: 0 };
+    } catch (error) {
+      if (error instanceof CodexRejected && error.message === '找不到 OpenCode 原会话，无法恢复') throw error;
+      throw new CodexRejected('无法读取 Mac 上的 OpenCode 会话设置，请刷新后重试');
+    }
+  }
+
+  private async switchModel(model: string, variant: string | null) {
+    const split = /^([^/]+)\/(.+)$/.exec(model);
+    if (!split || !split[2] || split[2].includes('#')) throw new CodexRejected('这个模型在本机不可用');
+    const options = this.models ?? [];
+    const option = options.find((option) => codexText(option.model) === model);
+    if (!option) throw new CodexRejected('这个模型在本机不可用，请刷新模型列表后重新选择');
+    if (variant && !variantEfforts(option).includes(variant)) throw new CodexRejected('这个模型不支持所选思考档位');
     const service = await this.connect();
-    await openCodeRequest(service, 'POST', `/api/session/${encodeURIComponent(this.threadId)}/agent`, { agent });
-    this.agent = agent;
+    try {
+      await openCodeRequest(service, 'POST', `/api/session/${encodeURIComponent(this.threadId)}/model`,
+        { model: { id: split[2], providerID: split[1], ...(variant ? { variant } : {}) } });
+    } catch (error) {
+      if (!(error instanceof CodexRejected) && !(error instanceof OpenCodeError)) throw error;
+      throw new CodexRejected('OpenCode 未确认模型设置，请刷新并检查模型及思考档位');
+    }
+  }
+
+  private async switchAgent(agent: string) {
+    const service = await this.connect();
+    try {
+      await openCodeRequest(service, 'POST', `/api/session/${encodeURIComponent(this.threadId)}/agent`, { agent });
+    } catch (error) {
+      if (!(error instanceof CodexRejected) && !(error instanceof OpenCodeError)) throw error;
+      throw new CodexRejected('OpenCode 未确认工作模式，请刷新后重试');
+    }
+  }
+
+  /** Both native writes must be confirmed by a fresh session read, not just HTTP success.
+   * Validate before mutating; on a partial failure restore the previous known values
+   * when possible, and let the controller reconcile the actual session on failure. */
+  async applySelection(selection: Pick<HarnessSettingsSelection, 'model' | 'effort' | 'mode'>, expected?: Pick<HarnessSettingsSelection, 'model' | 'effort' | 'mode'>) {
+    const before = await this.readSelection();
+    if (expected && (before.model !== expected.model || before.effort !== expected.effort || before.mode !== expected.mode)) {
+      throw new CodexRejected('Mac 上的会话设置已变更，请刷新后重试');
+    }
+    const beforeAgent = this.agent;
+    const agent = selection.mode === before.mode ? beforeAgent : selection.mode === 'plan' ? 'plan' : 'build';
+    if (agent !== beforeAgent) {
+      const modes = await this.request('collaborationMode/list', {}).catch(() => null);
+      if (!codexItems(modes?.data).some((mode) => mode.mode === selection.mode)) {
+        throw new CodexRejected('本机暂不支持所选工作模式，请刷新后重试');
+      }
+    }
+    let modelChanged = selection.model !== before.model || selection.effort !== before.effort || this.legacyVariant;
+    if (modelChanged) {
+      const option = (this.models ?? []).find((option) => option.model === selection.model);
+      if (!selection.model || !option) throw new CodexRejected('这个模型在本机不可用，请刷新模型列表后重新选择');
+      if (selection.effort && !variantEfforts(option).includes(selection.effort)) throw new CodexRejected('这个模型不支持所选思考档位');
+    }
+    try {
+      if (agent !== beforeAgent) {
+        await this.switchAgent(agent);
+        const afterAgent = await this.readSelection();
+        modelChanged ||= afterAgent.model !== selection.model || afterAgent.effort !== selection.effort || this.legacyVariant;
+      }
+      if (modelChanged && selection.model) await this.switchModel(selection.model, selection.effort);
+      const confirmed = await this.readSelection();
+      if (confirmed.model !== selection.model || confirmed.effort !== selection.effort || this.agent !== agent || this.legacyVariant) {
+        throw new CodexRejected('Mac 未保存所选会话设置，请刷新后重试');
+      }
+      return confirmed;
+    } catch (error) {
+      // A native endpoint may fail after persisting. Inspect before compensating;
+      // never overwrite an unrelated native model selected concurrently.
+      try {
+        const actual = await this.readSelection();
+        if (this.agent === agent && agent !== beforeAgent) await this.switchAgent(beforeAgent);
+        const restored = await this.readSelection();
+        if (modelChanged && before.model && actual.model === selection.model && actual.effort === selection.effort
+          && (restored.model !== before.model || restored.effort !== before.effort)) {
+          await this.switchModel(before.model, before.effort);
+        }
+        await this.readSelection();
+      } catch { /* Controller will re-read actual state or report it unavailable. */ }
+      throw error;
+    }
   }
 
   async request(method: string, params: Frame): Promise<Frame> {
@@ -172,7 +247,15 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
         });
       return { data: this.models };
     }
-    if (method === 'collaborationMode/list') return { data: [{ mode: 'default' }, { mode: 'plan' }] };
+    if (method === 'collaborationMode/list') {
+      const service = await this.connect();
+      const page = await openCodeRequest<{ data?: Frame[] }>(service, 'GET',
+        `/api/agent?location%5Bdirectory%5D=${encodeURIComponent(this.cwd)}`);
+      if (!Array.isArray(page.data)) throw new Error('Invalid OpenCode agent list');
+      const agents = codexItems(page.data).filter((agent) => agent.mode !== 'subagent');
+      return { data: !['build', 'plan'].includes(this.agent) ? [] : agents.flatMap((agent) => (agent.id || agent.name) === 'build' ? [{ mode: 'default' }]
+        : (agent.id || agent.name) === 'plan' ? [{ mode: 'plan' }] : []) };
+    }
     if (method === 'turn/start') return this.send(params);
     if (method === 'turn/interrupt') {
       if (!this.turn || params.turnId !== this.turn) throw new CodexRejected('该轮已结束，请刷新会话');
@@ -188,8 +271,26 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
     const model = codexText(params.model);
     const effort = codexText(params.effort) || null;
     const mode = asObject(params.collaborationMode).mode;
-    if (model && (model !== this.model || effort !== this.variant)) await this.switchModel(model, effort);
-    if (mode === 'plan' || mode === 'default') await this.switchAgent(mode);
+    // Never use a cached local model as proof that the native session still has it.
+    const current = await this.readSelection();
+    if (params.expectedNativeSelection) {
+      const expected = asObject(params.expectedNativeSelection);
+      if (current.model !== expected.model || current.effort !== expected.effort || current.mode !== expected.mode) {
+        throw new CodexRejected('Mac 上的会话设置已变更，请刷新后重试');
+      }
+    }
+    if (model || this.legacyVariant || mode === 'plan' || mode === 'default') {
+      const desiredModel = model || current.model;
+      const desiredEffort = model ? effort : current.effort;
+      if (desiredModel) {
+        await this.request('model/list', {}).catch(() => { throw new CodexRejected('暂时读不到 Mac 上的模型列表，请刷新后重试'); });
+        const option = this.models?.find((item) => item.model === desiredModel);
+        if (!option) throw new CodexRejected('这个模型在本机不可用，请刷新模型列表后重新选择');
+        if (desiredEffort && !variantEfforts(option).includes(desiredEffort)) throw new CodexRejected('这个模型不支持所选思考档位');
+      }
+      await this.applySelection({ model: desiredModel, effort: desiredEffort,
+        mode: mode === 'plan' || mode === 'default' ? mode : current.mode }, current);
+    }
     const inputs = codexItems(params.input);
     const text = inputs.filter((part) => part.type === 'text').map((part) => codexText(part.text)).join('\n');
     const files = inputs.flatMap<Frame>((part) => {
@@ -214,7 +315,8 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
       return { turn };
     } catch (error) {
       if (error instanceof OpenCodeError && error.status === 404) throw new CodexRejected('找不到 OpenCode 原会话，无法恢复');
-      if (!(error instanceof CodexRejected)) this.disconnect();
+      if (error instanceof CodexRejected) throw new CodexRejected('OpenCode 拒绝发送，请检查本机模型和会话设置');
+      this.disconnect();
       throw error;
     } finally { this.replay(events); }
   }
@@ -238,10 +340,12 @@ export class OpenCodeHarnessRuntime implements HarnessRuntime {
       if (!turn) return;
       const status = type === 'session.execution.succeeded' ? 'completed'
         : type === 'session.execution.interrupted' ? 'interrupted' : 'failed';
-      const error = status === 'failed' ? codexText(asObject(data.error).message).slice(0, 500)
-        || 'OpenCode 当前轮执行失败' : undefined;
+      const detail = asObject(data.error);
+      const modelIssue = /model|variant/i.test([codexText(detail.message), codexText(detail._tag), codexText(detail.code)].join(' '));
       this.toolStarted.clear();
-      this.emit('turn/completed', { turn: { id: turn, status, ...(error ? { error } : {}) } });
+      this.emit('turn/completed', { turn: { id: turn, status, ...(status === 'failed' ? {
+        error: modelIssue ? 'OpenCode 模型或思考档位不可用，请刷新会话设置并检查本机模型' : 'OpenCode 当前轮执行失败',
+      } : {}) } });
       return;
     }
     const turn = this.turn;

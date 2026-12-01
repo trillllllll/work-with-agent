@@ -3,9 +3,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 
-// A minimal OpenCode shared service for executor tests: the same HTTP and SSE surface probed on 2.3.2.
+// A minimal OpenCode shared service for executor tests: the OpenCode 2.4.1 HTTP and SSE surface.
 if (process.argv.includes('--version')) {
-  console.log('opencode v2.3.2');
+  console.log('opencode v2.4.1');
   process.exit(0);
 }
 const storePath = process.env.HARNESS_TEST_OPENCODE_STORE;
@@ -51,16 +51,18 @@ async function run(sessionId, text) {
     emit({ type: 'session.execution.failed', data: { sessionID: sessionId } });
     return;
   }
+  const native = read().sessions.find((row) => row.id === sessionId);
+  const actualModel = native.model ?? { id: 'stub-model', providerID: 'opencode' };
   const assistant = 'msg_run_' + randomUUID().slice(0, 8);
   {
     const data = read();
     data.sessions.find((row) => row.id === sessionId).messages.push(message(assistant, 'assistant', {
-      agent: 'build', model: { id: 'stub-model', providerID: 'opencode' }, content: [],
+      agent: native.agent ?? 'build', model: actualModel, content: [],
     }));
     save(data);
   }
-  emit({ type: 'session.step.started', data: { sessionID: sessionId, assistantMessageID: assistant, agent: 'build',
-    model: { id: 'stub-model', providerID: 'opencode' } } });
+  emit({ type: 'session.step.started', data: { sessionID: sessionId, assistantMessageID: assistant, agent: native.agent ?? 'build',
+    model: actualModel } });
   emit({ type: 'session.text.started', data: { sessionID: sessionId, assistantMessageID: assistant, ordinal: 0 } });
   emit({ type: 'session.text.delta', data: { sessionID: sessionId, assistantMessageID: assistant, ordinal: 0,
     delta: 'OpenCode stub 记得 ' + text } });
@@ -122,7 +124,7 @@ const server = createServer(async (request, response) => {
   const find = () => read().sessions.find((row) => row.id === segments()[3]);
 
   if (request.method === 'GET' && url.pathname === '/api/info') {
-    return send(200, { version: '2.3.2', pid: process.pid, urls: [`http://127.0.0.1:${server.address().port}`] });
+    return send(200, { version: '2.4.1', pid: process.pid, urls: [`http://127.0.0.1:${server.address().port}`] });
   }
   if (request.method === 'GET' && url.pathname === '/api/event') {
     response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -142,7 +144,7 @@ const server = createServer(async (request, response) => {
       location: { directory: body?.location?.directory ?? '' }, permissions: [],
       time: { created: Date.now(), updated: Date.now() } });
     save(data);
-    emit({ type: 'session.created', data: { sessionID: id, version: '2.3.2' } });
+    emit({ type: 'session.created', data: { sessionID: id, version: '2.4.1' } });
     return send(200, { data: data.sessions.find((row) => row.id === id) });
   }
   if (request.method === 'GET' && url.pathname === '/api/session') {
@@ -174,6 +176,7 @@ const server = createServer(async (request, response) => {
   if (request.method === 'POST' && url.pathname.startsWith('/api/session/') && url.pathname.endsWith('/prompt')) {
     const row = find();
     if (!row) return send(404, { _tag: 'SessionNotFoundError', sessionID: segments()[3], message: 'Session not found' });
+    if (row.model?.id.includes('#')) return send(400, { message: 'fixture exact model id not found' });
     const existing = row.messages.find((message) => message.id === body.id);
     if (existing) return send(200, { data: { id: existing.id, sessionID: row.id, time: existing.time,
       type: 'user', payload: { text: existing.text }, delivery: 'steer' } });
@@ -231,8 +234,21 @@ const server = createServer(async (request, response) => {
     const data = read();
     const row = data.sessions.find((row2) => row2.id === segments()[3]);
     if (!row) return send(404, { _tag: 'SessionNotFoundError', sessionID: segments()[3], message: 'Session not found' });
-    if (url.pathname.endsWith('/model')) row.model = body.model;
-    else row.agent = body.agent;
+    if (url.pathname.endsWith('/model')) {
+      const ref = body?.model;
+      if (ref?.providerID !== 'opencode' || !['stub-model', 'stub-plain'].includes(ref.id)
+          || ref.variant !== undefined && (ref.id !== 'stub-model' || !['low', 'high'].includes(ref.variant))) {
+        return send(400, { message: 'fixture model not available' });
+      }
+      const gate = process.env.HARNESS_TEST_OPENCODE_CATALOG;
+      const state = gate && existsSync(gate) ? readFileSync(gate, 'utf8') : 'ready';
+      if (state === 'reject-save') return send(400, { message: 'fixture internal secret should not be exposed' });
+      if (state === 'ignore-save') return send(204);
+      row.model = ref;
+    } else {
+      if (!['build', 'plan'].includes(body?.agent)) return send(400);
+      row.agent = body.agent;
+    }
     save(data);
     return send(204);
   }

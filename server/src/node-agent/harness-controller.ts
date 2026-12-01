@@ -13,7 +13,7 @@ import { readHarnessArtifacts } from './harness-artifacts.js';
 import { codexInput } from './harness-files.js';
 import { codexText as text, codexItems as items, codexMessage as message, codexTurn as turn, projectCodexHistory } from './harness-history.js';
 import { assertNativeThreadIdle, readProjectThread } from './harness-library.js';
-import { changeClaudeSelection, changeCodexSelection, changeGrokSelection, changeKimiSelection, codexModelId, codexTurnSettings, openCodeSelection, readClaudePermissionModes, readClaudeSettings, readCodexSelection, readCodexSettings, readDshSettings, readGrokSettings, readKimiSettings, readOpenCodeSettings } from './harness-settings.js';
+import { changeClaudeSelection, changeCodexSelection, changeGrokSelection, changeKimiSelection, changeOpenCodeSelection, sameOpenCodeSelection, codexModelId, codexTurnSettings, openCodeSelection, readClaudePermissionModes, readClaudeSettings, readCodexSelection, readCodexSettings, readDshSettings, readGrokSettings, readKimiSettings, readOpenCodeSettings } from './harness-settings.js';
 import { codexHarnessTool, harnessFilePaths, harnessFileDiffs, harnessOutput } from './harness-tools.js';
 import { assertAllowed } from './git.js';
 import {
@@ -32,6 +32,9 @@ type Binding = {
   zcodeDraftCommandId?: string;
   modelProvider?: string; settings?: HarnessSettingsSelection; settingsCommand?: string;
   queue?: SavedQueue; queueCommand?: string;
+  // A queued turn temporarily uses its captured selection in the native session.
+  // Persist the marker before switching so restart can restore the committed selection.
+  openCodeQueueOverride?: HarnessSettingsSelection;
 };
 type Assignment = HarnessLease & { nativeCwd?: string };
 type SavedCommand = { hash: string; receipt: HarnessReceipt | null };
@@ -147,6 +150,12 @@ export class HarnessController {
         this.retryAt = Date.now() + 15_000;
         await this.sync(lease.sessionId, { type: 'unavailable', epoch: lease.epoch, error: failure(error) });
       }
+    }
+    if (this.app instanceof OpenCodeHarnessRuntime && this.binding?.openCodeQueueOverride && this.view.turn?.status !== 'inProgress'
+        && this.view.turn?.status !== 'unknown') {
+      await this.refreshOpenCode(this.app, this.binding).then((settings) => {
+        if (this.settingsEnabled) this.emit({ kind: 'settings', settings });
+      }).catch(() => undefined);
     }
     if (this.settingsEnabled && this.harness !== 'zcode' && this.app && this.binding?.settings && (!this.view.settings || permissionsChanged)) {
       this.emit({ kind: 'settings', settings: await this.settings(this.app, this.binding.settings, this.binding) });
@@ -290,7 +299,13 @@ export class HarnessController {
           if (item.status !== 'starting') return [item];
           return clients.has(item.id) ? [] : [{ ...item, status: 'blocked', error: '消息可能已交给本机会话，请核对历史' }];
         }) } : pending;
-      const selection = prior.settings ?? readCodexSelection(reopened);
+      const nativeSelection = openCodeSelection(readCodexSelection(reopened));
+      const previousSelection = prior.settings && openCodeSelection(prior.settings);
+      const selection = openCode
+        ? prior.openCodeQueueOverride && previousSelection ? previousSelection : {
+          ...nativeSelection, revision: previousSelection ? previousSelection.revision + Number(!sameOpenCodeSelection(previousSelection, nativeSelection)) : 0,
+        }
+        : prior.settings ?? readCodexSelection(reopened);
       await this.setBinding({
         ...prior, instanceId, parked: undefined, epoch: Math.max(prior.epoch, lease.epoch) + 1, pid: app.pid,
         modelProvider: codexModelId(reopened.modelProvider) ?? modelProvider,
@@ -362,6 +377,55 @@ export class HarnessController {
       this.permissionsEnabled, this.advancedPermissions);
   }
 
+  private async refreshOpenCode(app: OpenCodeHarnessRuntime, binding: Binding) {
+    let native = await app.readSelection();
+    const override = binding.openCodeQueueOverride;
+    if (override && (this.view.turn?.status === 'inProgress' || await app.isBusy())) {
+      // The native selection belongs to the queued turn, not the saved next-turn settings.
+      return readOpenCodeSettings(app, binding.settings!);
+    }
+    if (override && binding.settings && sameOpenCodeSelection(native, override)) {
+      await app.request('model/list', {}).catch(() => { throw new CodexRejected('暂时读不到 Mac 上的模型列表，请刷新后重试'); });
+      native = await app.applySelection(binding.settings, native);
+    }
+    const previous = binding.settings;
+    const selection = { ...native, revision: previous ? previous.revision + Number(!sameOpenCodeSelection(previous, native)) : 0 };
+    if (override || !sameOpenCodeSelection(previous, selection)) {
+      await writeJson(this.bindingPath, { ...binding, settings: selection, openCodeQueueOverride: undefined });
+      binding.settings = selection;
+      delete binding.openCodeQueueOverride;
+    }
+    return readOpenCodeSettings(app, selection);
+  }
+
+  private async configureOpenCode(app: OpenCodeHarnessRuntime, binding: Binding, command: Extract<HarnessCommand, { operation: 'configure' }>) {
+    const before = await this.refreshOpenCode(app, binding);
+    this.emit({ kind: 'settings', settings: before });
+    if (!Object.keys(command.changes).length) {
+      if (command.nativeConfirmed && !before.catalogAvailable) throw new CodexRejected('暂时读不到 Mac 上的模型列表。');
+      return;
+    }
+    if (before.revision !== command.expectedSettingsRevision) throw new CodexRejected('会话设置已变更，请刷新后重试');
+    if (binding.openCodeQueueOverride) throw new CodexRejected('请等正在使用排队设置的轮次结束后再保存');
+    const selection = changeOpenCodeSelection(before, command.changes);
+    if (selection.model && binding.queue?.items.some((item) => item.settings?.model === null)) {
+      throw new CodexRejected('请等跟随本机默认模型的排队消息执行结束后再切换模型');
+    }
+    try {
+      await app.applySelection(selection, before);
+      await writeJson(this.bindingPath, { ...binding, settings: selection, settingsCommand: command.commandId });
+      binding.settings = selection;
+      binding.settingsCommand = command.commandId;
+      this.emit({ kind: 'settings', settings: { ...before, ...selection } });
+    } catch (error) {
+      // Never acknowledge a partial native update. Show the actual setting if readable.
+      const actual = await this.refreshOpenCode(app, binding).catch(() => null);
+      if (actual) this.emit({ kind: 'settings', settings: actual });
+      if (error instanceof CodexRejected) throw error;
+      throw new Error('OpenCode 会话设置的保存结果待核实，请刷新后重试');
+    }
+  }
+
   private async execute(delivery: HarnessDelivery, epoch: number, threadId: string | null, parkedEpoch?: number) {
     const { command, sessionId } = delivery;
     const file = resolve(this.directory, 'commands', digest(sessionId + '\0' + command.commandId) + '.json');
@@ -414,7 +478,13 @@ export class HarnessController {
         || command.operation === 'fork' && this.harness !== 'kimi' || command.operation === 'compact' || command.operation === 'approvePlan')) {
       throw new CodexRejected('本机不支持这个会话操作');
     }
-    if ('expectedSettingsRevision' in command && binding.settings?.revision !== command.expectedSettingsRevision) {
+    if (app instanceof OpenCodeHarnessRuntime && (command.operation === 'send' || command.operation === 'enqueue')) {
+      const refreshed = await this.refreshOpenCode(app, binding);
+      if (this.settingsEnabled) this.emit({ kind: 'settings', settings: refreshed });
+      if (command.operation === 'send' && binding.openCodeQueueOverride) throw new CodexRejected('请等待原会话的排队设置恢复后发送');
+    }
+    if ('expectedSettingsRevision' in command && binding.settings?.revision !== command.expectedSettingsRevision
+        && !(app instanceof OpenCodeHarnessRuntime && command.operation === 'configure' && !Object.keys(command.changes).length)) {
       throw new CodexRejected('会话设置已变更，请刷新后重试');
     }
     if (requiresAdvancedPermissions(binding.settings) && (command.operation === 'send' || command.operation === 'enqueue' || command.operation === 'rerun')
@@ -427,6 +497,11 @@ export class HarnessController {
       if (!this.permissionsEnabled && requiresNativePermissionSettings(command.changes)) throw new CodexRejected('本机不支持这个会话操作');
       if (!this.advancedPermissions && requiresAdvancedPermissions(command.changes)) {
         throw new CodexRejected('此权限模式需要新版页面和电脑执行器，请刷新后重试');
+      }
+      if (command.nativeConfirmed && !(app instanceof OpenCodeHarnessRuntime)) throw new CodexRejected('本机不支持这个会话操作');
+      if (app instanceof OpenCodeHarnessRuntime) {
+        await this.configureOpenCode(app, binding, command);
+        return;
       }
       if (app instanceof ZCodeHarnessRuntime) {
         const keys = Object.keys(command.changes);
@@ -611,7 +686,7 @@ export class HarnessController {
     // defaults just because settings are now visible. After an explicit change, use the saved settings.
     const overrides = this.harness !== 'zcode' && settings && (this.settingsEnabled || settings.revision > 0)
       && (this.harness !== 'codex' || settings.model !== null || settings.revision > 0)
-      ? this.harness === 'opencode' ? { ...(settings.model ? { model: settings.model, effort: settings.effort } : {}), collaborationMode: { mode: settings.mode } }
+      ? this.harness === 'opencode' ? { ...(settings.model ? { model: settings.model, effort: settings.effort } : {}), collaborationMode: { mode: settings.mode }, expectedNativeSelection: binding.settings }
         : codexTurnSettings(settings, binding.cwd, this.workspaceSandbox, this.view.settings?.planAvailable === true, this.harness === 'codex')
       : {};
     const input = await codexInput(binding.cwd, value, attachments);
@@ -695,10 +770,24 @@ export class HarnessController {
   }
 
   private drainQueue() {
-    const queue = this.binding?.queue;
+    const binding = this.binding, app = this.app;
+    const queue = binding?.queue;
     const item = queue?.items[0];
-    if (this.stopped || this.work || !this.workspace || !this.app || !queue || item?.status !== 'queued'
+    if (this.stopped || this.work || !this.workspace || !app
         || this.view.turn?.status === 'inProgress' || this.view.turn?.status === 'unknown') return;
+    if (app instanceof OpenCodeHarnessRuntime && binding?.openCodeQueueOverride) {
+      let restored = false;
+      this.work = this.refreshOpenCode(app, binding).then((settings) => {
+        this.emit({ kind: 'settings', settings });
+        restored = !binding.openCodeQueueOverride;
+      }).catch(() => undefined).finally(() => {
+        this.work = null;
+        this.lastWork = Date.now();
+        if (restored) this.drainQueue();
+      });
+      return;
+    }
+    if (!queue || item?.status !== 'queued') return;
     this.work = this.promoteQueue(queue, item).catch(async (error: unknown) => {
       const current = this.binding?.queue;
       if (current?.items[0]?.id !== item.id) return;
@@ -708,7 +797,7 @@ export class HarnessController {
     }).catch(() => undefined).finally(() => {
       this.work = null;
       this.lastWork = Date.now();
-      if (this.binding?.queue?.items[0]?.id !== item.id) this.drainQueue();
+      if (this.binding?.queue?.items[0]?.id !== item.id || this.binding?.openCodeQueueOverride) this.drainQueue();
     });
   }
 
@@ -719,6 +808,19 @@ export class HarnessController {
     if (this.view.turn?.status === 'inProgress') {
       await this.saveQueue({ revision: queue.revision + 2, items: queue.items });
       return;
+    }
+    const binding = this.binding!;
+    if (this.app instanceof OpenCodeHarnessRuntime && item.settings) {
+      const refreshed = await this.refreshOpenCode(this.app, binding);
+      if (this.settingsEnabled) this.emit({ kind: 'settings', settings: refreshed });
+      if (binding.openCodeQueueOverride) throw new CodexRejected('请等待原会话的排队设置恢复后发送');
+      if (!sameOpenCodeSelection(item.settings, binding.settings)) {
+        if ((!item.settings.model && binding.settings?.model) || (item.settings.model && !binding.settings?.model)) {
+          throw new CodexRejected('排队时的本机默认模型无法恢复，请核对设置后重新发送');
+        }
+        await writeJson(this.bindingPath, { ...binding, openCodeQueueOverride: item.settings });
+        binding.openCodeQueueOverride = item.settings;
+      }
     }
     await this.startTurn(item.text, item.id, item.settings, item.attachments);
     await this.saveQueue({ revision: queue.revision + 2, items: rest });

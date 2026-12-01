@@ -22,6 +22,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@/components/ui/input.js';
 import { HarnessStartDialog } from './HarnessStartDialog.js';
 import { HarnessSettings } from './HarnessSettings.js';
+import { needsOpenCodeRefresh } from './openCodeSettingsState.js';
+import { OpenCodeSessionSettings } from './OpenCodeSessionSettings.js';
 import { HarnessApprovalRequest, HarnessContextDetails, HarnessPlan, HarnessQueueControls, HarnessTurnControls, type HarnessAction } from './HarnessRunControls.js';
 import { HarnessWorkspaceTools, type HarnessAttachmentNotice, type HarnessWorkspaceToolsHandle } from './HarnessWorkspaceTools.js';
 import { HarnessTimeline, HarnessUserMessage } from './HarnessTimeline.js';
@@ -46,7 +48,7 @@ type Session = {
   id: string; nodeId: string; nodeName: string | null; online: boolean; projectName: string;
   threadId: string | null; epoch: number; status: string; error: string | null; startCommandId: string;
   harness?: string; locationId: string; title?: string | null; activity?: 'approval' | 'running' | null; updatedAt: string;
-  native?: boolean; historyAvailable?: boolean; settingsAvailable?: boolean; workspaceAvailable?: boolean;
+  native?: boolean; historyAvailable?: boolean; settingsAvailable?: boolean; workspaceAvailable?: boolean; openCodeSettingsConfirmed?: boolean;
   messageOriginAvailable?: boolean; attachmentImageLimit?: number;
   pinned?: boolean; archived?: boolean; unread?: boolean;
   pinOrder?: number; organization?: HarnessOrganization;
@@ -721,6 +723,10 @@ function HarnessDetail({ id, summary, harness, back, showList, layout, expandLis
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [openCodeRefresh, setOpenCodeRefresh] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  const [openCodeRefreshError, setOpenCodeRefreshError] = useState<string | null>(null);
+  const entryRefreshEpoch = useRef<number | null>(null);
+  const settingsPanelRefreshRequested = useRef(false);
   // 消息区用 AI 助手同一个 ConversationScroller：贴底跟随、不抢用户上滑、离开底部后给出「回到最新」。
   const scroller = useRef<ConversationScrollerHandle>(null);
   const historyAnchor = useRef<{ row: HTMLElement; top: number; pages: number } | null>(null);
@@ -746,6 +752,8 @@ function HarnessDetail({ id, summary, harness, back, showList, layout, expandLis
   const snapshot = stream.snapshot ?? detail.data?.snapshot;
   const view = snapshot?.view;
   const settings = detail.data?.settingsAvailable ? view?.settings : undefined;
+  const provider = harnessKind.safeParse(detail.data?.harness ?? summary?.harness).data ?? harnessKind.safeParse(harness.id).data;
+  const openCode = provider === 'opencode';
   const historyEnabled = Boolean(detail.data?.historyAvailable && (detail.data.native || detail.data.title || view?.messages.length));
   const history = useInfiniteQuery({
     queryKey: ['harness-history', id, detail.data?.threadId, snapshot?.epoch], enabled: historyEnabled,
@@ -835,13 +843,17 @@ function HarnessDetail({ id, summary, harness, back, showList, layout, expandLis
     const active = pendingRef.current;
     const expected = active?.command.commandId ?? (waitingForStart ? startCommandId : undefined);
     if (next.commandId !== expected) return;
+    const refreshingSettings = openCode && active?.command.operation === 'configure' && !Object.keys(active.command.changes).length;
     setReceipt((previous) => {
       if (previous?.commandId === next.commandId && delivering(next) && previous.status !== 'queued') return previous;
-      return { ...next, settings: active?.command.operation === 'configure' };
+      return { ...next, settings: active?.command.operation === 'configure' && !refreshingSettings };
     });
     if (next.commandId === startCommandId && !delivering(next)) void detail.refetch();
     if (!active || delivering(next)) return;
-    if (active.command.operation === 'configure') {
+    if (refreshingSettings) {
+      setOpenCodeRefresh(next.status === 'accepted' ? 'ready' : 'failed');
+      setOpenCodeRefreshError(next.status === 'accepted' ? null : next.error ?? t('harness.requestFailed'));
+    } else if (active.command.operation === 'configure') {
       setSettingsError(next.status === 'accepted' ? null : next.error ?? t('harness.requestFailed'));
       if (next.status !== 'accepted') void detail.refetch();
     }
@@ -928,12 +940,15 @@ function HarnessDetail({ id, summary, harness, back, showList, layout, expandLis
     sendGate.current = true;
     setSending(true);
     setError(null);
-    if (command.operation === 'configure') setSettingsError(null);
+    const refreshingSettings = openCode && command.operation === 'configure' && !Object.keys(command.changes).length;
+    if (refreshingSettings) { setOpenCodeRefresh('loading'); setOpenCodeRefreshError(null); }
+    else if (command.operation === 'configure') setSettingsError(null);
     try { observe(await api<Receipt>(`${path}/commands?advancedPermissions=1`, { method: 'POST', body: json(command) })); }
     catch (failure) {
       const reason = message(failure, t('harness.requestFailed'));
       setError(reason);
-      if (command.operation === 'configure') setSettingsError(reason);
+      if (refreshingSettings) { setOpenCodeRefresh('failed'); setOpenCodeRefreshError(reason); }
+      else if (command.operation === 'configure') setSettingsError(reason);
       if (failure instanceof ApiError && failure.status && failure.status < 500) {
         if (pendingRef.current?.localMessage && isMessageCommand(command)) {
           rememberMessage({ command, status: 'rejected', error: reason });
@@ -961,6 +976,18 @@ function HarnessDetail({ id, summary, harness, back, showList, layout, expandLis
     void post(command);
   }
 
+  function refreshOpenCodeSettings() {
+    settingsPanelRefreshRequested.current = true;
+    if (!detail.data?.openCodeSettingsConfirmed || !enabled || !snapshot || !settings || pendingRef.current || sendGate.current) return;
+    settingsPanelRefreshRequested.current = false;
+    entryRefreshEpoch.current = snapshot.epoch;
+    act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes: {}, nativeConfirmed: true });
+  }
+  useEffect(() => {
+    if (openCode && detail.data?.openCodeSettingsConfirmed && enabled && settings && snapshot && needsOpenCodeRefresh(snapshot.epoch, entryRefreshEpoch.current, settingsPanelRefreshRequested.current)
+        && !pending && !sending) refreshOpenCodeSettings();
+  }, [openCode, detail.data?.openCodeSettingsConfirmed, enabled, settings, snapshot, pending, sending]);
+
   function restoreOutgoing(command: MessageCommand) {
     if (draft.trim() || attachments.length) return;
     updateDraft(command.text);
@@ -969,7 +996,6 @@ function HarnessDetail({ id, summary, harness, back, showList, layout, expandLis
   }
 
   const session = detail.data ?? summary;
-  const provider = harnessKind.safeParse(detail.data?.harness ?? summary?.harness).data ?? harnessKind.safeParse(harness.id).data;
   const name = provider ? harnessNames[provider] : harness.name;
   const zcode = provider === 'zcode';
   const queued = provider !== undefined && provider !== 'codex' && !zcode;
@@ -1041,7 +1067,15 @@ function HarnessDetail({ id, summary, harness, back, showList, layout, expandLis
       // 头部最多三项：状态（待确认时可点，跳到会话流里的确认卡片）、权限·模型、更多。低频操作都在「更多」里。
       actions: <div className="harness-thread-pills">
         <HarnessStatusPill tone={statusPill.tone} label={statusPill.label} onClick={statusPill.tone === 'attention' ? jumpToApproval : undefined} />
-        {settings && <HarnessSettings trigger="pill" settings={settings} harness={provider} disabled={actionsDisabled} saving={pending?.command.operation === 'configure'}
+        {openCode && detail.data?.settingsAvailable ? <OpenCodeSessionSettings settings={settings} online={enabled && !!detail.data.openCodeSettingsConfirmed}
+          supported={!!detail.data.openCodeSettingsConfirmed}
+          busy={!!pending || sending} refreshing={openCodeRefresh} refreshError={openCodeRefreshError}
+          saving={pending?.command.operation === 'configure' && Object.keys(pending.command.changes).length > 0}
+          saved={receipt?.settings === true && receipt.status === 'accepted'} error={settingsError}
+          onRefresh={refreshOpenCodeSettings}
+          onRetry={pending?.command.operation === 'configure' && !sending && (tracked.error || error) ? () => void post(pending.command) : undefined}
+          onSave={(changes, revision) => act({ operation: 'configure', expectedSettingsRevision: revision, changes, nativeConfirmed: true })} />
+          : settings && <HarnessSettings trigger="pill" settings={settings} harness={provider} disabled={actionsDisabled} saving={pending?.command.operation === 'configure'}
           error={settingsError} onChange={(changes) => act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes })}
           onForkProvider={codexControls && !inProgress ? (modelProvider) => act({ operation: 'fork', modelProvider }) : undefined} />}
         <DropdownMenu>

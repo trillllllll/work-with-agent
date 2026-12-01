@@ -6,19 +6,20 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HarnessController } from './harness-controller.js';
 import {
-  applyHarnessEvent, HARNESS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_WORKSPACE_FEATURE, harnessCommandSchema, harnessEventForClient, harnessSnapshotForClient, harnessSyncSchema,
+  applyHarnessEvent, HARNESS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_OPENCODE_SETTINGS_FEATURE, HARNESS_WORKSPACE_FEATURE, harnessCommandSchema, harnessEventForClient, harnessSnapshotForClient, harnessSyncSchema,
   type HarnessDelivery, type HarnessSettingsChange, type HarnessSnapshot, type HarnessSync,
 } from './harness-protocol.js';
 import { changeClaudeSelection, changeCodexSelection, codexTurnSettings, readClaudeSettings, readCodexSelection, readCodexSettings } from './harness-settings.js';
 import { CodexAppServer, type HarnessRuntime } from './harness-codex.js';
 import { ClaudeHarnessRuntime } from './harness-claude.js';
 import { prisma } from '../infrastructure/prisma.js';
-import { queueHarnessCommand, readHarnessSession, subscribeHarness, syncHarness } from '../application/harness-sessions.js';
+import { leaseHarness, queueHarnessCommand, readHarnessSession, subscribeHarness, syncHarness } from '../application/harness-sessions.js';
 
 type Frame = Record<string, unknown>;
 const nativeId = 'ses_model_less';
-const readyModels = Array.from({ length: 85 }, (_, i) => ({ id: 'fixture-' + i, providerID: 'fixture-provider', name: 'Fixture ' + i }));
-const modelId = 'fixture-provider/fixture-84';
+const readyModels = Array.from({ length: 85 }, (_, i) => ({ id: i === 84 ? 'deepseek-v4.1-flash' : 'fixture-' + i, providerID: 'fixture-provider', name: 'Fixture ' + i,
+  ...(i === 84 ? { variants: [{ id: 'low' }, { id: 'high' }, { id: 'max' }] } : {}) }));
+const modelId = 'fixture-provider/deepseek-v4.1-flash';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -38,15 +39,18 @@ function nativeOpenCode(cwd: string, original: boolean) {
   ] : [];
   let running = false;
   let catalogue: 'empty' | 'failed' | 'ready' | 'replaced' = 'empty';
+  let saveBehavior: 'accept' | 'reject' | 'ignore' = 'accept';
+  let readFailure = false;
+  let planAvailable = true;
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
   let lastPrompt: string | undefined;
-  const calls: Array<{ method: string; path: string; body?: Frame; modelAtPrompt?: unknown }> = [];
+  const calls: Array<{ method: string; path: string; body?: Frame; modelAtPrompt?: unknown; agentAtPrompt?: unknown }> = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input);
     expect(url.origin).toBe('http://127.0.0.1:1');
     const method = init.method ?? 'GET', path = url.pathname;
     const body = typeof init.body === 'string' ? JSON.parse(init.body) as Frame : undefined;
-    calls.push({ method, path, body, ...(path.endsWith('/prompt') ? { modelAtPrompt: session.model } : {}) });
+    calls.push({ method, path, body, ...(path.endsWith('/prompt') ? { modelAtPrompt: session.model, agentAtPrompt: session.agent } : {}) });
     if (path === '/api/info') return Response.json({ version: '2.4.2' });
     if (path === '/api/event') return new Response(new ReadableStream<Uint8Array>({
       start(controller) {
@@ -65,11 +69,20 @@ function nativeOpenCode(cwd: string, original: boolean) {
       return Response.json({ data: session });
     }
     if (path === '/api/session/active') return Response.json({ data: running ? { [nativeId]: {} } : {} });
-    if (path === '/api/session/' + nativeId) return Response.json({ data: session });
+    if (path === '/api/session/' + nativeId) return readFailure
+      ? Response.json({ message: 'raw private native details' }, { status: 503 }) : Response.json({ data: session });
+    if (path === '/api/agent') return Response.json({ data: [{ id: 'build', mode: 'primary' }, ...(planAvailable ? [{ id: 'plan', mode: 'primary' }] : [])] });
     if (path.endsWith('/message')) return Response.json({ data: [...history].reverse() });
     if (path.endsWith('/permission')) return Response.json({ data: [] });
     if (method === 'POST' && path.endsWith('/model')) {
-      session.model = body?.model;
+      const ref = body?.model as { id: string; providerID: string; variant?: string };
+      expect(ref.id).not.toContain('#');
+      if (saveBehavior === 'reject') return Response.json({ message: 'raw private native details' }, { status: 400 });
+      if (saveBehavior === 'accept') session.model = ref;
+      return new Response(null, { status: 204 });
+    }
+    if (method === 'POST' && path.endsWith('/agent')) {
+      session.agent = body?.agent;
       return new Response(null, { status: 204 });
     }
     if (method === 'POST' && path.endsWith('/prompt')) {
@@ -82,7 +95,8 @@ function nativeOpenCode(cwd: string, original: boolean) {
     throw new Error('Unexpected fixture call: ' + method + ' ' + path);
   }));
   return {
-    calls, sideEffects: () => calls.filter(({ method, path }) => method === 'POST' && /\/(model|prompt|agent)$/.test(path)),
+    calls, session, setSaveBehavior: (state: typeof saveBehavior) => { saveBehavior = state; },
+    setReadFailure: (state: boolean) => { readFailure = state; }, setPlanAvailable: (state: boolean) => { planAvailable = state; }, sideEffects: () => calls.filter(({ method, path }) => method === 'POST' && /\/(model|prompt|agent)$/.test(path)),
     setCatalogue: (state: typeof catalogue) => { catalogue = state; },
     complete() {
       expect(running).toBe(true);
@@ -99,6 +113,7 @@ it.each(['new', 'original', 'new-first-choice'] as const)('configures a %s model
   const native = nativeOpenCode(directory, source === 'original');
   let snapshot: HarnessSnapshot | undefined;
   const receipts = new Map<string, string>();
+  const receiptErrors = new Map<string, string | undefined>();
   const sync = async (_id: string, frame: HarnessSync) => {
     expect(harnessSyncSchema.safeParse(frame).success).toBe(true);
     if (frame.type === 'snapshot') snapshot = frame;
@@ -106,7 +121,7 @@ it.each(['new', 'original', 'new-first-choice'] as const)('configures a %s model
       snapshot = { ...snapshot, seq: frame.events.at(-1)!.seq,
         view: frame.events.reduce((view, entry) => applyHarnessEvent(view, entry.event), snapshot.view) };
     }
-    if (frame.type === 'receipt') receipts.set(frame.commandId, frame.status);
+    if (frame.type === 'receipt') { receipts.set(frame.commandId, frame.status); receiptErrors.set(frame.commandId, frame.error); }
     return {};
   };
   const controller = () => new HarnessController(directory, 'picker-node', [directory], sync, true, 'opencode');
@@ -120,7 +135,7 @@ it.each(['new', 'original', 'new-first-choice'] as const)('configures a %s model
   }, true, true, true, true, true, true, true);
   const settings = () => snapshot!.view.settings!;
   const configure = async (commandId: string, changes: HarnessSettingsChange, revision = settings().revision) => {
-    await consume([{ commandId, operation: 'configure', expectedEpoch: snapshot!.epoch, expectedSettingsRevision: revision, changes }]);
+    await consume([{ commandId, operation: 'configure', expectedEpoch: snapshot!.epoch, expectedSettingsRevision: revision, changes, nativeConfirmed: true }]);
     return receipts.get(commandId);
   };
   const send = async (commandId: string, operation: 'send' | 'enqueue' = 'send') => {
@@ -134,7 +149,7 @@ it.each(['new', 'original', 'new-first-choice'] as const)('configures a %s model
     if (source === 'original') expect(snapshot!.view.messages.map((message) => message.text)).toEqual(['fixture history', 'fixture answer']);
     expect(native.sideEffects()).toEqual([]);
     native.setCatalogue('failed');
-    expect(await configure('catalog-error', {})).toBe('accepted');
+    expect(await configure('catalog-error', {})).toBe('rejected');
     expect(settings()).toMatchObject({ model: null, revision: 0, models: [], catalogAvailable: false });
     native.setCatalogue('ready');
     expect(await configure('catalog-ready', {})).toBe('accepted');
@@ -144,24 +159,22 @@ it.each(['new', 'original', 'new-first-choice'] as const)('configures a %s model
 
     if (source === 'new-first-choice') {
       expect(snapshot?.view.messages).toEqual([]);
-      expect(await configure('first-choice', { model: modelId })).toBe('accepted');
-      expect(native.sideEffects()).toEqual([]);
+      expect(await configure('first-choice', { model: modelId, effort: 'high', mode: 'plan' })).toBe('accepted');
+      // A save must be native and confirmed before any prompt.
+      expect(native.sideEffects().map(({ path }) => path.split('/').at(-1))).toEqual(['agent', 'model']);
+      expect(native.session.model).toEqual({ providerID: 'fixture-provider', id: 'deepseek-v4.1-flash', variant: 'high' });
+      expect(native.session.agent).toBe('plan');
       await send('first-prompt');
-      expect(native.sideEffects().map(({ path }) => path.split('/').at(-1))).toEqual(['model', 'prompt']);
-      expect(native.sideEffects()[1].modelAtPrompt).toEqual({ providerID: 'fixture-provider', id: 'fixture-84' });
+      expect(native.sideEffects().at(-1)).toMatchObject({ modelAtPrompt: native.session.model, agentAtPrompt: 'plan' });
       native.complete();
       await finished('first-prompt');
       return;
     }
-    // The queued message captures the absence of an override; later selection cannot rewrite it.
+    // A model-less queue cannot be replayed with a different explicit model.
     await send('use-native-default');
     await send('queued-default', 'enqueue');
     expect(snapshot!.view.queue?.items[0].settings).toMatchObject({ model: null, revision: 0 });
-    expect(await configure('select', { model: modelId })).toBe('accepted');
-    expect(settings()).toMatchObject({ model: modelId, revision: 1 });
-    expect(await configure('same-model', { model: modelId })).toBe('accepted');
-    expect(settings().revision).toBe(1);
-    expect(await configure('stale-model', { model: 'fixture-provider/fixture-0' }, 0)).toBe('rejected');
+    expect(await configure('select-too-early', { model: modelId })).toBe('rejected');
     expect(native.sideEffects().map(({ path }) => path.split('/').at(-1))).toEqual(['prompt']);
     native.complete();
     await vi.waitFor(() => expect(native.sideEffects()).toHaveLength(2), { timeout: 3000 });
@@ -170,28 +183,99 @@ it.each(['new', 'original', 'new-first-choice'] as const)('configures a %s model
     await vi.waitFor(() => expect(snapshot?.view.queue?.items).toEqual([]));
     expect(native.sideEffects().map(({ path }) => path.split('/').at(-1))).toEqual(['prompt', 'prompt']);
 
-    // Persist a model choice across a controller restart before its native application.
+    expect(await configure('select', { model: modelId, effort: 'high', mode: 'plan' })).toBe('accepted');
+    expect(settings()).toMatchObject({ model: modelId, effort: 'high', mode: 'plan', revision: 1 });
+    expect(native.session.model).toEqual({ providerID: 'fixture-provider', id: 'deepseek-v4.1-flash', variant: 'high' });
+    expect(native.session.agent).toBe('plan');
+    const afterSave = native.sideEffects().length;
+    expect(await configure('same-model', { model: modelId })).toBe('accepted');
+    expect(settings().revision).toBe(1);
+    expect(await configure('stale-model', { model: 'fixture-provider/fixture-0' }, 0)).toBe('rejected');
+    expect(await configure('bad-effort', { model: 'fixture-provider/fixture-0', effort: 'high' })).toBe('rejected');
+    expect(native.sideEffects()).toHaveLength(afterSave);
+
+    // Native rejection and a false 204 cannot create a committed Dovun selection;
+    // changing both model and mode must compensate the already-applied agent.
+    for (const behavior of ['reject', 'ignore'] as const) {
+      native.setSaveBehavior(behavior);
+      expect(await configure('failed-' + behavior, { model: 'fixture-provider/fixture-0', effort: null, mode: 'default' })).toBe('rejected');
+      expect(settings()).toMatchObject({ model: modelId, effort: 'high', mode: 'plan', revision: 1 });
+      expect(native.session.agent).toBe('plan');
+      expect(receiptErrors.get('failed-' + behavior)).not.toContain('raw private native details');
+    }
+    native.setSaveBehavior('accept');
     await app.close(true);
     app = controller();
     await consume();
-    expect(settings()).toMatchObject({ model: modelId, revision: 1 });
-    await send('apply-on-next-turn');
-    const writes = native.sideEffects();
-    expect(writes.map(({ path }) => path.split('/').at(-1))).toEqual(['prompt', 'prompt', 'model', 'prompt']);
-    expect(writes[2].body).toEqual({ model: { providerID: 'fixture-provider', id: 'fixture-84' } });
-    expect(writes[3].modelAtPrompt).toEqual(writes[2].body?.model);
+    expect(settings()).toMatchObject({ model: modelId, effort: 'high', mode: 'plan', revision: 1 });
+
+    // Captured queue selection remains high/plan after a subsequently confirmed save.
+    await send('running');
+    await send('queued-high', 'enqueue');
+    expect(snapshot!.view.queue?.items[0].settings).toMatchObject({ model: modelId, effort: 'high', mode: 'plan', revision: 1 });
+    expect(await configure('new-config', { model: 'fixture-provider/fixture-0', effort: null, mode: 'default' })).toBe('accepted');
+    expect(native.session.model).toEqual({ providerID: 'fixture-provider', id: 'fixture-0' });
     native.complete();
-    await finished('apply-on-next-turn');
+    await vi.waitFor(() => expect(native.sideEffects().at(-1)).toMatchObject({ path: expect.stringMatching(/prompt$/),
+      modelAtPrompt: { providerID: 'fixture-provider', id: 'deepseek-v4.1-flash', variant: 'high' }, agentAtPrompt: 'plan' }));
+    await configure('refresh-during-queue', {});
+    expect(settings()).toMatchObject({ model: 'fixture-provider/fixture-0', effort: null, mode: 'default', revision: 2 });
+    await app.close(true);
+    app = controller();
+    await consume();
+    expect(settings()).toMatchObject({ model: 'fixture-provider/fixture-0', effort: null, mode: 'default', revision: 2 });
+    native.complete();
+    await finished('queued-high');
+    await vi.waitFor(() => expect(native.session.model).toEqual({ providerID: 'fixture-provider', id: 'fixture-0' }));
+    expect(native.session.agent).toBe('build');
+    await vi.waitFor(() => expect(snapshot?.view.queue?.items).toEqual([]));
+    // Wait until the restoration work releases the command gate.
+    await vi.waitFor(async () => { await consume(); expect(settings().revision).toBe(2); });
+    await send('new-prompt');
+    expect(native.sideEffects().at(-1)).toMatchObject({ modelAtPrompt: { providerID: 'fixture-provider', id: 'fixture-0' }, agentAtPrompt: 'build' });
+    native.complete();
+    await finished('new-prompt');
+
+    // Mac changes outside Dovun; stale saves cannot silently overwrite it.
+    native.session.model = { providerID: 'fixture-provider', id: 'deepseek-v4.1-flash', variant: 'max' };
+    expect(await configure('stale-external', { model: 'fixture-provider/fixture-0' })).toBe('rejected');
+    expect(settings()).toMatchObject({ model: modelId, effort: 'max', revision: 3 });
+    native.setReadFailure(true);
+    expect(await configure('read-failure', {})).toBe('rejected');
+    native.setReadFailure(false);
+    expect(await configure('read-retry', {})).toBe('accepted');
+    expect(settings()).toMatchObject({ model: modelId, effort: 'max', revision: 3 });
+
+    // Legacy native id: refresh is read-only, a coherent save repairs the exact same model.
+    native.session.model = { providerID: 'fixture-provider', id: 'deepseek-v4.1-flash#high' };
+    expect(await configure('legacy-refresh', {})).toBe('accepted');
+    expect(settings()).toMatchObject({ model: modelId, effort: 'high', revision: 4 });
+    expect(native.session.model).toEqual({ providerID: 'fixture-provider', id: 'deepseek-v4.1-flash#high' });
+    if (source === 'original') {
+      await send('repair-on-send');
+      expect(native.sideEffects().at(-1)).toMatchObject({ modelAtPrompt: { providerID: 'fixture-provider', id: 'deepseek-v4.1-flash', variant: 'high' } });
+      native.complete();
+      await finished('repair-on-send');
+    } else expect(await configure('legacy-repair', { model: modelId, effort: 'high', mode: 'default' })).toBe('accepted');
+    expect(native.session.model).toEqual({ providerID: 'fixture-provider', id: 'deepseek-v4.1-flash', variant: 'high' });
+    expect(await configure('reset-effort', { model: modelId, effort: null, mode: 'default' })).toBe('accepted');
+    expect(native.session.model).toEqual({ providerID: 'fixture-provider', id: 'deepseek-v4.1-flash' });
     native.setCatalogue('failed');
     await configure('failed-after-choice', {});
-    expect(settings()).toMatchObject({ model: modelId, revision: 1, catalogAvailable: false });
+    expect(settings()).toMatchObject({ model: modelId, revision: 5, catalogAvailable: false });
     native.setCatalogue('replaced');
     await configure('catalog-replaced', {});
-    expect(settings()).toMatchObject({ model: modelId, revision: 1, models: [{ id: 'new-provider/new' }] });
+    expect(settings()).toMatchObject({ model: modelId, revision: 5, models: [{ id: 'new-provider/new' }] });
     expect(await configure('unavailable', { model: 'fixture-provider/fixture-0' })).toBe('rejected');
     expect(await configure('replace', { model: 'new-provider/new' })).toBe('accepted');
-    expect(settings()).toMatchObject({ model: 'new-provider/new', revision: 2 });
-    expect(native.sideEffects()).toHaveLength(4);
+    expect(settings()).toMatchObject({ model: 'new-provider/new', revision: 6 });
+    native.setPlanAvailable(false);
+    expect(await configure('refresh-native-capabilities', {})).toBe('accepted');
+    expect(settings().planAvailable).toBe(false);
+    const beforeUnsupportedMode = native.sideEffects().length;
+    expect(await configure('unsupported-native-mode', { mode: 'plan' })).toBe('rejected');
+    expect(native.sideEffects()).toHaveLength(beforeUnsupportedMode);
+    expect(native.calls.filter((call) => call.method === 'POST' && call.path === '/api/session')).toHaveLength(source === 'original' ? 0 : 1);
   } finally {
     await app.close();
     await rm(directory, { recursive: true, force: true });
@@ -335,6 +419,49 @@ it('relays model-less settings to negotiated clients, hides them from v1 clients
     await expect(queueHarnessCommand(row.id, { ...command, commandId: 'offline', expectedSettingsRevision: 2 })).rejects.toMatchObject({ code: 'HARNESS_SESSION_STALE' });
   } finally {
     unmodern(); unlegacy();
+    await prisma.harnessCommand.deleteMany({ where: { sessionId: row.id } });
+    await prisma.harnessSession.delete({ where: { id: row.id } });
+    await prisma.agentNode.delete({ where: { id: node.id } });
+  }
+});
+
+it('advertises native-confirmed OpenCode settings only with a capable executor and never dispatches marked saves to a downgraded executor', async () => {
+  const now = new Date().toISOString();
+  const legacy = { harnessSessions: HARNESS_FEATURE, harnessSettings: HARNESS_SETTINGS_FEATURE,
+    harnessWorkspace: HARNESS_WORKSPACE_FEATURE, harnessKinds: ['opencode'] };
+  const node = await prisma.agentNode.create({ data: { name: 'Synthetic Mac', tokenHash: randomUUID(),
+    capabilitiesJson: JSON.stringify(legacy), createdAt: now, updatedAt: now, lastSeenAt: now } });
+  const row = await prisma.harnessSession.create({ data: {
+    harness: 'opencode', nodeId: node.id, activeNodeId: node.id, startCommandId: randomUUID(),
+    locationId: 'fixture-location', projectName: 'Fixture project', title: 'Fixture', createdAt: now, updatedAt: now,
+  } });
+  const settings = { ...readCodexSelection({ model: 'opencode/stub-model' }), models: [
+    { id: 'opencode/stub-model', label: 'Fixture', defaultEffort: null, efforts: ['high'] },
+  ], catalogAvailable: true, planAvailable: false };
+  const command = { commandId: 'native-save', operation: 'configure', expectedEpoch: 1, expectedSettingsRevision: 0,
+    nativeConfirmed: true, changes: { model: 'opencode/stub-model', effort: 'high', mode: 'default' } };
+  try {
+    await syncHarness(node, row.id, { type: 'snapshot', threadId: nativeId, epoch: 1, seq: 0,
+      view: { messages: [], turn: null, approvals: [], error: null, settings } });
+    expect(await readHarnessSession(row.id)).toMatchObject({ openCodeSettingsConfirmed: false, settingsAvailable: true });
+    await expect(queueHarnessCommand(row.id, command)).rejects.toMatchObject({ code: 'HARNESS_SETTINGS_UNSUPPORTED' });
+    const upgrade = () => prisma.agentNode.update({ where: { id: node.id }, data: {
+      capabilitiesJson: JSON.stringify({ ...legacy, harnessOpenCodeSettings: HARNESS_OPENCODE_SETTINGS_FEATURE }),
+    } });
+    await upgrade();
+    expect(await readHarnessSession(row.id)).toMatchObject({ openCodeSettingsConfirmed: true });
+    expect(await queueHarnessCommand(row.id, command)).toMatchObject({ status: 'queued' });
+    const refresh = { ...command, commandId: 'native-read', expectedSettingsRevision: 99, changes: {} };
+    expect(await queueHarnessCommand(row.id, refresh)).toMatchObject({ status: 'queued' });
+    await expect(queueHarnessCommand(row.id, { ...command, commandId: 'stale-save', expectedSettingsRevision: 99 }))
+      .rejects.toMatchObject({ code: 'HARNESS_SETTINGS_STALE' });
+    await prisma.agentNode.update({ where: { id: node.id }, data: { capabilitiesJson: JSON.stringify(legacy) } });
+    expect((await leaseHarness(node.id, node.tokenHash))?.commands).toEqual([]);
+    await upgrade();
+    const delivered = (await leaseHarness(node.id, node.tokenHash))?.commands.map((delivery) => delivery.command);
+    expect(delivered).toHaveLength(2);
+    expect(delivered).toEqual(expect.arrayContaining([command, refresh]));
+  } finally {
     await prisma.harnessCommand.deleteMany({ where: { sessionId: row.id } });
     await prisma.harnessSession.delete({ where: { id: row.id } });
     await prisma.agentNode.delete({ where: { id: node.id } });

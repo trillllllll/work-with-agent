@@ -209,10 +209,10 @@ it('maps the effort choice to a model variant and keeps the base model on resume
   await until(() => Boolean(find('turn/completed')?.params.turn));
   const svc = await resolveOpenCodeService();
   const stored = await openCodeRequest<{ data?: { model?: Record<string, unknown> } }>(svc, 'GET', `/api/session/${threadId}`);
-  expect(stored.data?.model).toMatchObject({ id: 'stub-model#high', providerID: 'opencode' });
+  expect(stored.data?.model).toMatchObject({ id: 'stub-model', providerID: 'opencode', variant: 'high' });
   await app.close();
   const resumed = runtime();
-  await expect(resumed.request('thread/resume', { threadId })).resolves.toMatchObject({ model: 'opencode/stub-model' });
+  await expect(resumed.request('thread/resume', { threadId })).resolves.toMatchObject({ model: 'opencode/stub-model', reasoningEffort: 'high' });
   await resumed.close();
 });
 

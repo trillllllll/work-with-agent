@@ -74,11 +74,29 @@ export async function readCodexSettings(app: HarnessRuntime, selection: HarnessS
 
 export function openCodeSelection(selection: HarnessSettingsSelection): HarnessSettingsSelection {
   const { model, effort, mode, revision } = selection;
-  return { model, effort, mode, revision, permission: 'workspace' };
+  const [base, suffix] = model?.split('#', 2) ?? [];
+  return { model: base || null, effort: base ? effort ?? suffix ?? null : null, mode, revision, permission: 'workspace' };
 }
 
 export async function readOpenCodeSettings(app: HarnessRuntime, selection: HarnessSettingsSelection): Promise<HarnessSettingsView> {
   return { ...await readCodexSettings(app, openCodeSelection(selection)), sandboxChoices: [] };
+}
+
+export function sameOpenCodeSelection(a: HarnessSettingsSelection | undefined, b: HarnessSettingsSelection | undefined) {
+  return !!a && !!b && a.model === b.model && a.effort === b.effort && a.mode === b.mode;
+}
+
+export function changeOpenCodeSelection(current: HarnessSettingsView, changes: HarnessSettingsChange) {
+  if (changes.permission !== undefined || changes.permissionMode !== undefined || changes.approvalPolicy !== undefined) {
+    throw new CodexRejected('OpenCode 工具权限由 Mac 项目规则决定');
+  }
+  if (!current.catalogAvailable) throw new CodexRejected('暂时读不到 Mac 上的模型列表，请刷新后重试');
+  const next = changeSelection(current, changes);
+  // Even an unchanged or previously stored model/variant must be valid now.
+  const option = current.models.find((item) => item.id === next.model);
+  if (next.model && !option) throw new CodexRejected('这个模型在本机不可用，请重新选择');
+  if (next.effort && !option?.efforts.includes(next.effort)) throw new CodexRejected('这个模型不支持所选思考档位');
+  return openCodeSelection(next);
 }
 
 /** DSH has no plan mode and ties approval to its three presets, so only the sandbox choices are offered. */

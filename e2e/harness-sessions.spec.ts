@@ -266,8 +266,10 @@ test('opens a project OpenCode history on a phone and continues its original ses
     } });
     const phone = await context.newPage();
     await phone.goto(listUrl);
-    await phone.getByRole('radio', { name: 'OpenCode', exact: true }).tap();
-    const original = phone.getByRole('button', { name: /Mac 上的原 OpenCode 对话/ });
+    const harnessPicker = phone.getByRole('combobox', { name: 'Harness', exact: true });
+    await harnessPicker.selectOption('opencode');
+    await expect(harnessPicker).toHaveValue('opencode');
+    const original = phone.getByRole('button', { name: /^Mac 上的原 OpenCode 对话(?:\s|$)/ });
     await expect(original).toBeVisible({ timeout: 18_000 });
     await original.tap();
     const chat = phone.getByRole('region', { name: '会话详情' });
@@ -280,22 +282,71 @@ test('opens a project OpenCode history on a phone and continues its original ses
     await expect(chat.getByRole('button', { name: '本会话内允许', exact: true })).toHaveCount(0);
     await expect(chat.locator('header.assistant-header')).toHaveCount(1);
     await expect(chat.getByRole('button', { name: '会话设置' })).toContainText('跟随本机默认');
+    const openSessionId = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('sessionId')!;
+    await expect.poll(async () => (await e2eDatabase.harnessCommand.findMany({
+      where: { sessionId: openSessionId, status: 'accepted' },
+    })).some((command) => {
+      const payload = JSON.parse(command.payload);
+      return payload.operation === 'configure' && payload.nativeConfirmed === true && Object.keys(payload.changes).length === 0;
+    })).toBe(true);
+    await expect(chat.getByRole('button', { name: '会话设置' })).toBeEnabled();
+    // Change the Mac catalog between entry and panel open: opening must fetch again.
+    await writeFile(catalog, 'error');
     await chat.getByRole('button', { name: '会话设置' }).tap();
     const settings = phone.getByRole('dialog', { name: '会话设置' });
     await expect(settings.getByText(/工具权限由 Mac 上的 OpenCode 项目规则决定/)).toBeVisible();
     await expect(settings.getByText('只读', { exact: true })).toHaveCount(0);
-    await expect(settings.getByText('本机暂未返回可用模型。')).toBeVisible();
-    await writeFile(catalog, 'error');
-    await settings.getByRole('button', { name: '刷新模型列表' }).tap();
     await expect(settings.getByText('暂时读不到 Mac 上的模型列表。')).toBeVisible();
+    await expect(settings.getByRole('button', { name: '保存设置' })).toBeDisabled();
     await writeFile(catalog, 'ready');
-    await settings.getByRole('button', { name: '刷新模型列表' }).tap();
+    await settings.getByRole('button', { name: '刷新会话设置' }).tap();
     const plain = settings.getByRole('radio', { name: 'Stub Plain', exact: true });
+    const model = settings.getByRole('radio', { name: 'Stub Model', exact: true });
+    const saveSettings = settings.getByRole('button', { name: '保存设置' });
     await expect(plain).toBeEnabled();
     await expect(plain).not.toBeChecked();
-    await expect(settings.getByRole('radio', { name: 'Stub Model', exact: true })).not.toBeChecked();
+    await expect(model).not.toBeChecked();
+    await model.tap();
+    await settings.getByRole('radio', { name: '高', exact: true }).tap();
+    await expect(model).toBeChecked();
+    const originalSession = async () => JSON.parse(await readFile(store, 'utf8')).sessions.find((row: { id: string }) => row.id === threadId);
+    expect((await originalSession()).model).toBeUndefined();
+    // When a native save fails, keep both draft values and the original committed state.
+    await writeFile(catalog, 'reject-save');
+    await saveSettings.tap();
+    await expect(settings.getByText(/OpenCode 未确认模型设置/)).toBeVisible();
+    await expect(model).toBeChecked();
+    await expect(settings.getByRole('radio', { name: '高', exact: true })).toBeChecked();
+    expect((await originalSession()).model).toBeUndefined();
+    await expect(settings.getByText('已保存会话设置', { exact: true })).toHaveCount(0);
+    await writeFile(catalog, 'ready');
+    await saveSettings.tap();
+    await expect(settings.getByText('已保存会话设置', { exact: true })).toBeVisible();
+    expect((await originalSession()).model).toEqual({ providerID: 'opencode', id: 'stub-model', variant: 'high' });
+    await phone.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+
+    // External Mac update shows up just by reopening; editing the new draft is not a save.
+    const changedOnMac = await fetch(`http://127.0.0.1:${port}/api/session/${threadId}/model`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: { id: 'stub-model', providerID: 'opencode', variant: 'low' } }),
+    });
+    expect(changedOnMac.ok).toBe(true);
+    await chat.getByRole('button', { name: '会话设置' }).tap();
+    await expect(settings.getByRole('radio', { name: '低', exact: true })).toBeChecked();
+    await expect(plain).toBeEnabled();
     await plain.tap();
+    await expect(settings.getByRole('radio', { name: '默认档位', exact: true })).toBeChecked();
+    await saveSettings.tap();
+    await expect(settings.getByText('已保存会话设置', { exact: true })).toBeVisible();
+    expect((await originalSession()).model).toEqual({ providerID: 'opencode', id: 'stub-plain' });
+    await phone.keyboard.press('Escape');
+    await chat.getByRole('button', { name: '会话设置' }).tap();
     await expect(plain).toBeChecked();
+    await expect(model).toBeEnabled();
+    await model.tap();
+    await settings.getByRole('radio', { name: '高', exact: true }).tap();
+    // Leave the draft unsaved; the next queued prompt must use the committed plain model.
     await phone.keyboard.press('Escape');
     await expect(settings).toBeHidden();
     const composer = chat.getByRole('textbox', { name: '输入消息' });
@@ -306,6 +357,8 @@ test('opens a project OpenCode history on a phone and continues its original ses
     await expect(chat.getByText('OpenCode stub 记得 从手机接着聊', { exact: true })).toBeVisible({ timeout: 12_000 });
     await expect(chat.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
     expect(JSON.parse(await readFile(store, 'utf8')).sessions.find((row: { id: string }) => row.id === threadId).model)
+      .toEqual({ providerID: 'opencode', id: 'stub-plain' });
+    expect((await originalSession()).messages.filter((item: { type: string }) => item.type === 'assistant').at(-1).model)
       .toEqual({ providerID: 'opencode', id: 'stub-plain' });
     const id = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('sessionId');
     expect((await data<{ threadId: string }>(await request.get(apiUrl + '/' + id))).threadId).toBe(threadId);
