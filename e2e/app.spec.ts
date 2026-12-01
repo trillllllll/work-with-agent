@@ -1,3 +1,4 @@
+import { selectTaskView } from './task-view.js';
 import { assistantHeaderAction } from './assistant-toolbar.js';
 import { test, expect, type APIRequestContext, type Page } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
@@ -244,7 +245,7 @@ test.describe('Agent 工作室 MVP', () => {
     await configureMock(request);
     await page.goto('/#/board');
     await expect(page.getByRole('button', { name: '主导航', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '看板', exact: true }).click();
+    await selectTaskView(page, '看板');
     await expect(page.getByRole('heading', { name: '待办', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '移动端任务', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);

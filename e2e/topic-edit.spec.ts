@@ -1,3 +1,4 @@
+import { taskPageMore } from './task-view.js';
 import { test, expect, type APIRequestContext, type Page } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 
@@ -11,7 +12,9 @@ async function topic(request: APIRequestContext, id: string) {
 }
 async function openEdit(page: Page, id: string, name: string) {
   await page.goto(`/#/board/${id}`);
-  await page.getByRole('main').getByRole('button', { name: `编辑清单：${name}`, exact: true }).click();
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText(name);
+  await taskPageMore(page).click();
+  await page.getByRole('menuitem', { name: '编辑清单…', exact: true }).click();
   const edit = page.getByRole('dialog', { name: '编辑清单', exact: true });
   await expect(edit).toBeVisible();
   return edit;

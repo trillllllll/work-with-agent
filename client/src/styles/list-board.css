@@ -3,10 +3,8 @@
  * sideways instead of wrapping 2×2. Phone: one column at a time with the next one peeking, plus dots.
  * Scoped to .is-list-board / .list-board-*; the Inbox board and other layouts are untouched. */
 
-:root .dovun-task-content.is-list-board { max-width: 1240px; }
-
-.list-board-header .list-board-head-actions { flex: none; flex-wrap: nowrap; }
-
+/* Widen only the columns. The title and actions keep the list page alignment in every view. */
+.is-list-board .list-board-shell { margin-inline: clamp(-140px, calc((960px - 100cqw) / 2), 0px); }
 .list-board-shell { container: list-board / inline-size; }
 .list-board { position: relative; display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
 .list-board-column { flex: 0 0 288px; min-width: 0; min-height: 220px; display: flex; flex-direction: column; padding: 6px; border-radius: 14px; scroll-snap-align: start; }
@@ -67,8 +65,12 @@
   .list-board-pager i.is-on { width: 16px; background: var(--muted-foreground); }
 }
 
+@media (pointer: coarse) {
+  .list-board-card { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .list-board-check, .list-board-card .list-board-card-more { width: 44px; height: 44px; margin-top: 0; }
+}
+
 @media (max-width: 639px) {
-  .list-board-label-long { display: none; }
   /* Card menus open as a bottom sheet. Radix positions the wrapper inline, so the overrides need !important. */
   [data-radix-popper-content-wrapper]:has(> .list-board-menu) { position: fixed !important; inset: auto 8px 8px 8px !important; transform: none !important; min-width: 0 !important; }
   .list-board-menu { width: 100% !important; max-height: 72dvh; border-radius: 18px; }

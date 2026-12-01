@@ -1,3 +1,4 @@
+import { taskPageMore } from './task-view.js';
 import { test, expect, type APIRequestContext } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 
@@ -21,7 +22,8 @@ test.describe('清单长期目标', () => {
     const topic = (await data(await request.get(`${apiUrl}/api/topics`)))[0];
 
     // 编辑目标与截止日（编辑清单里目标直接显示在主区）
-    await page.getByRole('main').getByRole('button', { name: '编辑清单：年度整理', exact: true }).click();
+    await taskPageMore(page).click();
+    await page.getByRole('menuitem', { name: '编辑清单…', exact: true }).click();
     const edit = page.getByRole('dialog', { name: '编辑清单', exact: true });
     await edit.getByLabel('目标', { exact: true }).fill('把积累的资料全部归档');
     await edit.getByLabel('目标截止日', { exact: true }).fill('2026-12-31');

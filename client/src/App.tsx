@@ -4,7 +4,6 @@ import { Surface } from '@/components/ui/surface.js';
 import { createPortal, flushSync } from 'react-dom';
 import { Ellipsis, PanelLeft, Sparkles, X } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './components/ui/dropdown-menu.js';
-import { FilterMenuRadio } from './components/ui/filter-menu.js';
 import { ListBoard } from './components/board/ListBoard.js';
 import { buildChatContext } from './lib/chat-context.js';
 import { pageNames, usePageContexts, type ChatContextV3 } from './lib/assistant-context.js';
@@ -166,7 +165,6 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   }, []);
   const { route, query: routeQuery, knowledgeSection: liveKnowledgeSection, knowledgeTopicId: liveKnowledgeTopicId, knowledgeTopicExplicit: liveKnowledgeTopicExplicit, settingsCategory: liveSettingsCategory, navigate, openHarnessSessions, openKnowledge, openSettings } = useHashRoute();
   const isDesktop = useMediaQuery('(min-width: 1024px)');
-  const isPhone = useMediaQuery('(max-width: 639px)');
   const mobileHarnessDetail = !isDesktop && route === 'runs' && routeQuery.tab === 'sessions' && Boolean(routeQuery.sessionId);
   const wide = useMediaQuery('(min-width: 1280px)');
   const librarySnapshot = useLibrarySnapshot();
@@ -601,10 +599,10 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   const showDragHint = !hasFilters && !archived && sortMode === 'manual' && (!dragHintSeen || tasks.length === 0);
   // List page in Board layout. Board columns cannot be reordered or dragged, so the reorder hints do not apply there.
   const listBoardView = page === 'board' && layout === 'board' && Boolean(detail);
-  const showHint = scoped && !quadrantView && !listBoardView && (hasFilters || archived || sortMode !== 'manual' || showDragHint);
+  const showHint = scoped && layout === 'list' && (hasFilters || archived || sortMode !== 'manual' || showDragHint);
   const hintText = hasFilters ? t('shell.filterSortLocked') : archived ? t('shell.restoreToEdit') : sortMode !== 'manual' ? t('shell.manualSortHint') : t('shell.dragHint');
   const listLayout = page !== 'board' && page !== 'today' && page !== 'tags' && !quadrantView && !(scoped && layout === 'board');
-  // Every task page uses Today's "···" menu at the end of the title row; the keyword, layout switch and tag chips stay outside.
+  // Every task page uses Today's "···" menu at the end of the title row; the search keyword and tag chips stay outside.
   // Clearing resets filters only: the search keyword, sort, layout and "show completed" are kept.
   const clearFilters = () => setFilters((current) => ({ ...emptyFilters, q: current.q }));
   // Today shows only the dot (its reference design); other task pages also show a visible summary line with a clear link.
@@ -612,14 +610,10 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   const briefNotes = (briefNotesQuery.data?.manualNotes ?? '').trim();
   // 手机四象限要占满一屏，页面容器另有样式。
   const mobileQuadrant = quadrantView && !isDesktop;
-  // Board layout: the phone header keeps only "New task" and "···", so the layout switch moves into the menu; "Edit list" always does.
-  // Inbox v2: the List/Board switch moved from the title row into the "···" menu (ListPageHeader keeps New task + "···").
-  const inboxMenuLeading = page === 'inbox' ? <FilterMenuRadio title={t('tasks:listPageHeader.viewLayout')} value={layout} onChange={(value) => setLayout(value as typeof layout)} options={[{ value: 'list', label: t('tasks:listPageHeader.listLayout') }, { value: 'board', label: t('tasks:listPageHeader.boardLayout') }]} /> : undefined;
   // Inbox v2 focus line counts, from the already loaded inbox tasks; hidden while filters narrow the list.
   const inboxFocusData = page === 'inbox' && !hasFilters && !tasksQuery.isLoading && !tasksQuery.error ? inboxFocus(tasks, today) : undefined;
-  const boardMenuLeading = listBoardView && isPhone ? <FilterMenuRadio title={t('tasks:listPageHeader.viewLayout')} value={layout} onChange={(value) => setLayout(value as typeof layout)} options={[{ value: 'list', label: t('tasks:listPageHeader.listLayout') }, { value: 'board', label: t('tasks:listPageHeader.boardLayout') }, { value: 'quadrant', label: t('tasks:listPageHeader.quadrantLayout') }]} /> : undefined;
-  const boardMenuFooter = listBoardView && detail && !archived ? <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setTopicForm(detail)}>{t('tasks:listPageHeader.editListItem')}</DropdownMenuItem></> : undefined;
-  const filterBar = <TaskFilterMenu triggerRef={taskMenuTrigger} key={`${page}:${selectedTopicId}`} page={page} scoped={scoped} filters={filters} topics={topics} tags={tags} onChange={updateFilter} onClear={clearFilters} showCompleted={quadrantView ? { checked: showCompleted, onChange: setShowCompleted } : undefined} sort={scoped ? { value: sortMode, onChange: setSortMode } : undefined} leading={inboxMenuLeading ?? boardMenuLeading} footer={boardMenuFooter} />;
+  const boardMenuFooter = page === 'board' && detail && !archived ? <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setTopicForm(detail)}>{t('tasks:listPageHeader.editListItem')}</DropdownMenuItem></> : undefined;
+  const filterBar = <TaskFilterMenu triggerRef={taskMenuTrigger} key={`${page}:${selectedTopicId}`} page={page} scoped={scoped} filters={filters} topics={topics} tags={tags} onChange={updateFilter} onClear={clearFilters} showCompleted={quadrantView ? { checked: showCompleted, onChange: setShowCompleted } : undefined} sort={scoped && !quadrantView ? { value: sortMode, onChange: setSortMode } : undefined} view={scoped ? { layout, onChange: setLayout } : undefined} footer={boardMenuFooter} />;
   const taskList = <TaskList {...listProps} sections={inboxGrouped ? inboxSections : undefined} tasks={tasks} foldDone={foldDone} hierarchical={manualSort} onDragSettled={markDragHint} onReorder={manualSort && !archived ? reorder : undefined} onNest={manualSort && !archived ? nest : undefined} />;
   // New task from the board header: same dialog and create path as Today; the new card is highlighted in the To do column.
   const createBoardTask = async (input: { title: string; topicId: string | null; parentId: string | null }) => {
@@ -629,7 +623,7 @@ function ScopedApp({scope}:{scope:string|undefined}) {
   };
   const listBoard = listBoardView && (tasksQuery.error ? <p role="alert" className="text-destructive">{tasksQuery.error.message}</p> : <ListBoard key={selectedTopicId} tasks={tasks} today={today} loading={tasksQuery.isLoading} filtered={hasFilters} statusFilter={filters.status} selectedTaskId={taskId} flashId={boardFlashId} onFlashed={clearBoardFlash} onClearFilters={() => { clearFilters(); taskMenuTrigger.current?.focus(); }} run={run} topics={topics} tags={tags} readonly={archived} busy={actions.pending} textDirty={detailDirty} onOpen={openTask} onToggle={toggleTask} onMove={moveTask} onDelete={(item) => run(deleteTask(item))} onSave={patchTask} onCreate={createTask} />);
   const taskContent = <div className={`dovun-task-content mx-auto max-w-5xl p-4 pb-10 sm:p-6${page === 'today' ? ' is-today' : ''}${page === 'inbox' ? ' dovun-inbox' : ''}${mobileQuadrant ? ' is-mobile-quadrant' : ''}${listBoardView ? ' is-list-board' : ''}`}>
-    <ListPageHeader page={page} title={title} scoped={scoped} archived={archived} today={today} detail={detail} briefNotes={briefNotes} filterSummary={filterSummary} onClearFilters={() => { clearFilters(); taskMenuTrigger.current?.focus(); }} layout={layout} onLayout={setLayout} onOpenKnowledge={() => navigateSafely('knowledge')} onEditTopic={() => { if (detail) setTopicForm(detail); }} onNewTask={() => { if (page === 'today' || listBoardView) setCaptureDialogOpen(true); else captureRef.current?.focus(); }} filterBar={filterBar} compactBoard={listBoardView && isPhone} inbox={inboxFocusData} />
+    <ListPageHeader page={page} title={title} archived={archived} today={today} detail={detail} briefNotes={briefNotes} filterSummary={filterSummary} onClearFilters={() => { clearFilters(); taskMenuTrigger.current?.focus(); }} onOpenKnowledge={() => navigateSafely('knowledge')} onNewTask={() => { if (page === 'today' || listBoardView) setCaptureDialogOpen(true); else captureRef.current?.focus(); }} filterBar={filterBar} inbox={inboxFocusData} />
     {page === 'board' && detail && <SummaryPanel detail={detail} busy={actions.pending} onConfirm={archived ? undefined : (action) => run(actions.write(`/api/topics/${detail.id}/summary/${action}`, 'POST', undefined, [detail.id], action === 'confirm' ? t('shell.summaryConfirmed') : t('shell.draftDiscarded')))} />}
     {page === 'board' && !detail ? <Button onClick={newTopic}>{t('shell.newList')}</Button> : <>
       {(!listLayout || page === 'inbox') && scoped && !archived && page !== 'board' && <QuickCapture ref={captureRef} key={`${page}.${selectedTopicId}`} draftScope={captureScope} topicId={page === 'inbox' || page === 'today' ? null : selectedTopicId} inbox={page === 'inbox'} onCreate={captureTask} />}

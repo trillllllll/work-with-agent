@@ -9,9 +9,6 @@
   --inbox-sheet-paint: var(--workspace-sheet-paint);
   --inbox-sheet-shadow: var(--workspace-sheet-shadow);
 }
-.dovun-inbox .dovun-inbox-header { margin-bottom: 16px; }
-.inbox-title-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 24px; }
-.dovun-inbox-header h1 { font-size: 28px; font-weight: 600; }
 .inbox-description { margin-top: 8px; font-size: 13px; color: var(--muted-foreground); }
 .inbox-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--inbox-divider); }
 .inbox-view-switch { flex: none; align-items: center; gap: 2px; }
@@ -66,38 +63,14 @@
 .dovun-inbox .inbox-task-surface .disclosure { margin-top: 10px; padding-top: 0; border-top: 0; }
 .dovun-inbox .inbox-task-surface .task-fold { min-height: 38px; font-size: 12px; color: var(--muted-foreground); }
 @media (max-width: 639px) {
-  .dovun-task-content.dovun-inbox { padding: 24px 12px 40px; }
-  .inbox-title-row { padding: 0 5px 20px; gap: 10px; }
-  .dovun-inbox-header h1 { font-size: 26px; }
   .inbox-description { font-size: 12px; }
   .inbox-toolbar { margin-inline: 5px; }
   .dovun-inbox .list-surface.inbox-task-surface { padding: 8px 6px; border-radius: 10px; }
   .dovun-inbox .quick-capture input { font-size: 16px; }
 }
 
-/* ---------- v2 page hierarchy (page-visual-hierarchy-v2, variant "new") ----------
-   Focus line: .pvh-focus / .pvh-kicker / .pvh-title / .pvh-sub / .pvh-focus-actions;
-   capture outside the sheet: .pvh-inbox-new > .quick-capture. The html:root prefix beats the
-   porcelain skin (:root:not(.dark) …, up to 0,4,0); the collapsed-header rule in glass-chrome
-   still applies because the title rule excludes [data-header-collapsed]. */
-html:root:root .dovun-task-content.dovun-inbox { padding: 28px 28px 32px; }
-html:root:root .dovun-inbox .dovun-inbox-header.inbox-focus { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
-html:root .dovun-inbox-header.inbox-focus .inbox-title-row { align-items: flex-start; padding-bottom: 0; }
-html:root .inbox-focus-kicker { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted-foreground); }
-html:root .dovun-main:not([data-header-collapsed]) .dovun-inbox-header.inbox-focus h1 {
-  margin: 2px 0 4px;
-  color: var(--foreground);
-  font-family: inherit;
-  font-size: 26px;
-  font-weight: 650;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-}
-html:root .dovun-inbox-header.inbox-focus .inbox-description { margin-top: 0; font-size: 14px; color: var(--muted-foreground); }
-html:root .inbox-focus-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px; }
-/* Only the top gap is from v2; the gap below keeps the existing capture margin (v2 has groups there, see report). */
-html:root .dovun-inbox > .quick-capture { margin-top: 24px; }
-.dovun-workspace .dovun-main[data-header-collapsed] .dovun-page-header .inbox-focus-kicker { display: none; }
+/* The page title stays in the shared header. The overdue summary folds away as it scrolls. */
+.dovun-main[data-header-collapsed] .inbox-overdue-focus { display: none; }
 
 /* Groups (.pvh-groups, .pvh-group-title, .pvh-need, .pvh-later-trigger, .pvh-task-row). The list shell
    is not a sheet here: each group carries its own production Surface (card / sheet + workspace-rows). */
@@ -114,17 +87,8 @@ html:root .dovun-inbox .inbox-later-trigger::-webkit-details-marker { display: n
 html:root .dovun-inbox .inbox-later-trigger svg { transition: transform 140ms ease; }
 html:root .dovun-inbox .inbox-group-later[open] > .inbox-later-trigger svg { transform: rotate(90deg); }
 /* Rows: production TaskRow; the group sets size and weight. */
-html:root .dovun-task-content .inbox-groups .task-row { min-height: 48px; }
-html:root .dovun-task-content .inbox-groups :is(.task-inline-title, .task-inline-title-measure) { font-size: 14px; font-weight: 500; }
 html:root .dovun-task-content .inbox-group-need .task-row { min-height: 60px; }
 html:root .dovun-task-content .inbox-group-need :is(.task-inline-title, .task-inline-title-measure) { font-size: 16px; font-weight: 650; }
 html:root .dovun-task-content .inbox-group-later .task-inline-title { color: var(--muted-foreground); }
 html:root .dovun-task-content .inbox-group-later :is(.task-inline-title, .task-inline-title-measure),
 html:root .dovun-task-content .inbox-groups .task-children :is(.task-inline-title, .task-inline-title-measure) { font-size: 14px; font-weight: 400; }
-@media (max-width: 639px) {
-  html:root:root .dovun-task-content.dovun-inbox { padding: 20px 16px 28px; }
-  html:root .dovun-inbox-header.inbox-focus .inbox-title-row { flex-direction: column; gap: 14px; padding: 0; }
-  html:root .dovun-main:not([data-header-collapsed]) .dovun-inbox-header.inbox-focus h1 { font-size: 22px; }
-  html:root .dovun-inbox-header.inbox-focus .inbox-description { font-size: 13.5px; }
-  html:root .dovun-inbox > .quick-capture { margin-top: 18px; }
-}

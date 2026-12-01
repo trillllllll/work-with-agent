@@ -26,10 +26,10 @@ test('清单页只留标题、上下文、录入和任务', async ({ page, reque
   await expect(main.getByRole('button', { name: '工作上下文', exact: true })).toBeVisible();
   await expect(main.getByText('资料、记忆与当前简报')).toHaveCount(0);
   await expect(main.getByText('探索与成果')).toHaveCount(0);
-  await expect(main.getByRole('button', { name: '新建任务', exact: true })).toHaveCount(0);
+  await main.getByRole('button', { name: '新建任务', exact: true }).click();
   await expect(main.getByRole('textbox', { name: '搜索任务', exact: true })).toHaveCount(0);
   const capture = main.getByRole('textbox', { name: '任务名称', exact: true });
-  await expect(capture).toBeVisible();
+  await expect(capture).toBeFocused();
   await capture.fill('从第一行录入');
   await capture.press('Enter');
   await expect(main.getByRole('button', { name: '从第一行录入', exact: true })).toBeVisible();
@@ -49,9 +49,8 @@ test('清单页只留标题、上下文、录入和任务', async ({ page, reque
   await expect(page.getByTestId('context-toolbar').getByRole('button', { name: '所属清单：布局清单，切换清单' })).toBeVisible();
 
   await page.goto('/#/inbox');
-  // The capture row is directly below the inbox header, so the header has no second 「新建任务」.
-  await expect(page.getByRole('button', { name: '新建任务', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('textbox', { name: '收集任务名称', exact: true })).toBeVisible();
+  await main.getByRole('button', { name: '新建任务', exact: true }).click();
+  await expect(main.getByRole('textbox', { name: '收集任务名称', exact: true })).toBeFocused();
   await expect(page.getByRole('textbox', { name: '搜索任务', exact: true })).toHaveCount(0);
   await page.goto('/#/today');
   await expect(page.getByRole('textbox', { name: '搜索任务', exact: true })).toHaveCount(0);

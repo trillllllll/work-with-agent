@@ -1,3 +1,4 @@
+import { selectTaskView } from './task-view.js';
 import { test, expect, type APIRequestContext, type Page } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 
@@ -104,13 +105,12 @@ test('四象限复用优先级，并支持全局、清单和拖动保存', async
 
   await page.goto('/#/board');
   await expect(page.getByRole('heading', { name: '四象限清单', exact: true })).toBeVisible();
-  const quadrantToggle = page.getByRole('main').getByRole('button', { name: '四象限', exact: true });
-  await quadrantToggle.click();
+  await selectTaskView(page, '四象限');
   await expect(page.getByTestId(`task-row-${high.id}`)).toBeVisible();
   await dragToLane(page, page.getByTestId(`task-row-${high.id}`), page.getByRole('region', { name: '重要但不紧急，计划安排', exact: true }), 'medium');
   await expect.poll(async () => (await data(await request.get(`${apiUrl}/api/tasks/${high.id}`))).priority).toBe('medium');
   await page.reload();
-  await page.getByRole('main').getByRole('button', { name: '四象限', exact: true }).click();
+  await selectTaskView(page, '四象限');
   const mediumRegion = page.getByRole('region', { name: '重要但不紧急，计划安排', exact: true });
   await expect(mediumRegion.getByTestId(`task-row-${high.id}`)).toBeVisible();
   const lowRegion = page.getByRole('region', { name: '不重要但紧急，快速处理或委派', exact: true });

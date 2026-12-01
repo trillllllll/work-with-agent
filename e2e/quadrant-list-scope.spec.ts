@@ -1,3 +1,4 @@
+import { selectTaskView } from './task-view.js';
 import { test, expect, type APIRequestContext, type Page } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 
@@ -41,7 +42,7 @@ async function open(page: Page, route: Route, topicId: string) {
     await page.evaluate((id) => localStorage.setItem('dovun.selectedTopic', id), topicId);
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^合成清单/);
-    await page.getByRole('main').getByRole('button', { name: '四象限', exact: true }).click();
+    await selectTaskView(page, '四象限');
   }
   await expect(page.getByTestId('quadrant-board')).toBeVisible();
 }
@@ -155,13 +156,15 @@ test('清单内：录入进当前清单；归档清单只读、不可拖动', as
   const tasks = await data(await request.get(`${apiUrl}/api/tasks?topicId=${listA.id}`));
   expect(tasks.find((task: { title: string }) => task.title === '清单内新建')?.topicId).toBe(listA.id);
   // 手机外壳与桌面一样保留清单页头的编辑入口和布局切换。
-  await expect(page.getByRole('main').getByRole('button', { name: '编辑清单：合成清单甲', exact: true })).toBeVisible();
+  await moreMenu(page).click();
+  await expect(page.getByRole('menuitem', { name: '编辑清单…', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await data(await request.post(`${apiUrl}/api/topics/${listB.id}/archive`));
   await page.evaluate((id) => localStorage.setItem('dovun.selectedTopic', id), listB.id);
   await page.reload();
   await expect(page.getByRole('heading', { name: '合成清单乙', exact: true })).toBeVisible();
-  await page.getByRole('main').getByRole('button', { name: '四象限', exact: true }).click();
+  await selectTaskView(page, '四象限');
   await expect(page.getByText('此清单已归档，内容只读。', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: '任务名称', exact: true })).toHaveCount(0);
   const archivedRow = page.locator('.quadrant-row').first();

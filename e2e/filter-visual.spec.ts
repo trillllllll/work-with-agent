@@ -25,12 +25,13 @@ test('筛选区在桌面和窄屏可折叠且不横向溢出', async ({ page }) 
   await page.keyboard.press('Escape');
   await expect(page.locator('.dovun-page-header').getByRole('button', { name: '更多', exact: true })).toBeFocused();
   expect(await fits()).toBe(false);
-  // Today keeps list and tag filters in the header 「更多」 menu instead of a filter row.
+  // Today only has filters; the scoped pages also have a View submenu.
   await page.goto('/#/today');
   await expect(page.getByRole('button', { name: '筛选', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '更多', exact: true }).click();
   await expect(page.getByRole('menuitemradio', { name: '全部清单', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitemradio', { name: '全部标签', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: '视图', exact: true })).toHaveCount(0);
   await expect(page.getByRole('menuitem', { name: '清除筛选', exact: true })).toBeDisabled();
   await expect(page.getByRole('menuitemradio', { name: '未完成', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('安排日期从', { exact: true })).toHaveCount(0);

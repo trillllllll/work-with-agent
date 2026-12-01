@@ -1,3 +1,4 @@
+import { openTaskViews, taskPageMore } from './task-view.js';
 import { test, expect } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 
@@ -24,12 +25,10 @@ test('focus line names the oldest overdue task and counts today and later', asyn
   ] });
   await page.goto('/#/inbox');
   const focus = page.getByTestId('inbox-focus');
-  await expect(focus.locator('.inbox-focus-kicker')).toHaveText('收集箱 · 6 项未整理');
-  await expect(focus.getByRole('heading', { level: 1 })).toHaveText('先较早逾期');
+  await expect(focus.getByText('6 项未整理', { exact: true })).toBeVisible();
+  await expect(focus.getByRole('heading', { level: 1 })).toHaveText('收集箱');
+  await expect(focus.getByText('先较早逾期', { exact: true })).toBeVisible();
   await expect(focus.locator('.inbox-description')).toHaveText('它已逾期 3 天。之后看今天的 2 项；其余 2 项可以稍后整理到清单。');
-  // v2: 26px title, 22px under the phone breakpoint.
-  await expect(focus.getByRole('heading', { level: 1 })).toHaveCSS('font-size', (page.viewportSize()?.width ?? 1280) < 640 ? '22px' : '26px');
-  await expect(focus.getByRole('heading', { level: 1 })).toHaveCSS('font-weight', '650');
   // Display only: the list keeps its own order and rows.
   await expect(page.getByTestId('task-row-in-overdue-old')).toBeVisible();
   await expect(page.getByTestId('task-row-in-later-a')).toBeVisible();
@@ -41,7 +40,7 @@ test('without an overdue task the original title and hint stay', async ({ page }
   const focus = page.getByTestId('inbox-focus');
   await expect(focus.getByRole('heading', { level: 1 })).toHaveText('收集箱');
   await expect(focus.locator('.inbox-description')).toHaveText('先记下来，慢慢理清。');
-  await expect(focus.locator('.inbox-focus-kicker')).toHaveCount(0);
+  await expect(focus.locator('.inbox-overdue-focus')).toHaveCount(0);
 });
 
 test('title row keeps New task and "···"; the layout switch lives in the menu; capture sits outside the sheet', async ({ page }) => {
@@ -57,12 +56,49 @@ test('title row keeps New task and "···"; the layout switch lives in the menu
   await focus.getByRole('button', { name: '新建任务', exact: true }).click();
   await expect(capture.getByRole('textbox')).toBeFocused();
 
-  await page.getByRole('button', { name: '更多', exact: true }).click();
-  await expect(page.getByRole('menuitemradio', { name: '列表', exact: true })).toHaveAttribute('aria-checked', 'true');
+  const views = await openTaskViews(page);
+  await expect(views.getByRole('menuitemradio')).toHaveCount(2);
+  await expect(views.getByRole('menuitemradio', { name: '列表', exact: true })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('menuitemradio', { name: '看板', exact: true }).click();
   await expect(page.getByRole('heading', { name: '待办', exact: true })).toBeVisible();
   // Capture is still available in Board layout.
   await expect(capture).toHaveCount(1);
+  const boardViews = await openTaskViews(page);
+  const active = boardViews.getByRole('menuitemradio', { checked: true });
+  await expect(active).toHaveText('看板');
+  await expect(active.locator('svg')).toBeVisible();
+  await boardViews.getByRole('menuitemradio', { name: '列表', exact: true }).click();
+  await expect(page.getByTestId('inbox-groups')).toBeVisible();
+});
+
+test('窄屏左侧视图菜单支持真实点击、键盘返回和外部退出', async ({ page, isMobile }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/#/inbox');
+  const more = taskPageMore(page);
+  const viewTrigger = page.getByRole('menuitem', { name: '视图', exact: true });
+  const views = await openTaskViews(page);
+  const board = views.getByRole('menuitemradio', { name: '看板', exact: true });
+  await expect(board).toBeInViewport({ ratio: 1 });
+  if (isMobile) await board.tap();
+  else await board.click();
+  await expect(page.getByRole('heading', { name: '待办', exact: true })).toBeVisible();
+  await expect(more).toBeFocused();
+
+  await more.press('Enter');
+  await viewTrigger.press('ArrowRight');
+  await expect(views.getByRole('menuitemradio', { checked: true })).toHaveText('看板');
+  await page.keyboard.press('ArrowLeft');
+  await expect(views).toBeHidden();
+  await expect(viewTrigger).toBeFocused();
+  await viewTrigger.press('ArrowRight');
+  await expect(views).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(more).toBeFocused();
+
+  await openTaskViews(page);
+  await page.getByRole('heading', { level: 1, name: '收集箱' }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
 });
 
 test('v2 groups: need card with overdue badge, today, foldable later; children stay with the root; done stays folded', async ({ page }) => {
@@ -118,11 +154,19 @@ test('moving a task within one group keeps the persisted order of tasks in other
   await expect(page.locator('.inbox-groups .task-drag-handle').first()).toBeAttached();
 });
 
-test('phone stacks the focus line and keeps the page within the viewport', async ({ page }) => {
+test('phone keeps the page name and actions above the overdue notice', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await e2eDatabase.task.create({ data: { id: 'in-overdue', title: '逾期事项', dueDate: '2026-10-22' } });
   await page.goto('/#/inbox');
-  await expect(page.locator('.inbox-focus .inbox-title-row')).toHaveCSS('flex-direction', 'column');
-  await expect(page.getByTestId('inbox-focus').getByRole('heading', { level: 1 })).toHaveCSS('font-size', '22px');
+  const header = page.getByTestId('inbox-focus');
+  const title = await header.getByRole('heading', { name: '收集箱', exact: true }).boundingBox();
+  const create = await header.getByRole('button', { name: '新建任务' }).boundingBox();
+  const more = await header.getByRole('button', { name: '更多', exact: true }).boundingBox();
+  const overdue = await header.getByText('先逾期事项', { exact: true }).boundingBox();
+  if (!title || !create || !more || !overdue) throw new Error('收集箱页头缺少可见控件或提示');
+  expect(title.x + title.width).toBeLessThanOrEqual(create.x);
+  expect(create.x + create.width).toBeLessThanOrEqual(more.x);
+  expect(Math.abs(create.y - more.y)).toBeLessThanOrEqual(4);
+  expect(overdue.y).toBeGreaterThanOrEqual(title.y + title.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

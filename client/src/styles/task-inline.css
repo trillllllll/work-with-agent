@@ -45,3 +45,10 @@
   /* Date/time labels retain their text; recurrence has only an icon. */
   .task-inline-schedule:not(.task-inline-recurrence) svg { display: none; }
 }
+
+/* Give the adjoining completion and menu controls their own touch targets. */
+@media (pointer: coarse) {
+  :is([data-page='today'], [data-page='inbox'], [data-page='board']) .dovun-page-header :is(button, [data-slot='button']):not(.topic-jump) { min-height: 44px; min-width: 44px; }
+  :is([data-page='today'], [data-page='inbox'], [data-page='board']) .task-row :is(.task-inline-check, .task-expand, [data-slot='dropdown-menu-trigger']) { min-width: 44px; min-height: 44px; }
+  :is([data-page='inbox'], [data-page='board']) .task-expand-placeholder { min-width: 44px; }
+}

@@ -327,6 +327,10 @@
 }
 
 /* Page "···" menu: a small dot marks active filters instead of a separate filter row. */
+.page-filter-options:has(> [data-slot="dropdown-menu-sub-trigger"]) {
+  /* Leave room beside the header menu for its 8rem view submenu and the page gutter. */
+  max-width: calc(100vw - 8rem - 1rem);
+}
 @media (pointer: coarse) {
   .task-filter-more { min-width: 44px; min-height: 44px; }
   .page-filter-options [role^="menuitem"] { min-height: 44px; }

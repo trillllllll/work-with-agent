@@ -1,3 +1,4 @@
+import { selectTaskView } from './task-view.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { test, expect } from './fixtures.js';
@@ -106,7 +107,7 @@ test('all application routes use shared themes without viewport overflow or page
         // Allow data and font layout to settle before measuring and capturing.
         await page.waitForTimeout(150);
         if (route === topicRoute) {
-          await page.getByRole('button', { name: '看板', exact: true }).click();
+          await selectTaskView(page, '看板');
           await expect(page.getByRole('button', { name: '统一公共组件', exact: true })).toBeVisible();
         }
         const metrics = await page.evaluate(() => {

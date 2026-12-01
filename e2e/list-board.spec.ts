@@ -1,3 +1,4 @@
+import { openTaskViews, selectTaskView, taskPageMore } from './task-view.js';
 import { test, expect, type APIRequestContext, type Page } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 
@@ -29,7 +30,7 @@ async function seed(request: APIRequestContext) {
 async function openBoard(page: Page, topicId: string) {
   await page.addInitScript((id) => localStorage.setItem('dovun.selectedTopic', id), topicId);
   await page.goto('/#/board');
-  await page.getByRole('button', { name: '看板', exact: true }).click();
+  await selectTaskView(page, '看板');
   await expect(page.getByRole('heading', { name: '待办', exact: true })).toBeVisible();
 }
 async function confirmRelatedChange(page: Page) {
@@ -53,7 +54,7 @@ test('桌面看板：四列、卡片三个点击区、移到菜单、已完成�
 
   // Header: "New task" and the layout switch; no inline capture row, no status dropdown, no drag hint.
   await expect(page.getByRole('button', { name: '新建任务', exact: true })).toBeVisible();
-  await expect(page.locator('.list-board-header').getByRole('button', { name: /^编辑清单/ })).toHaveCount(0);
+  await expect(page.locator('.dovun-page-header').getByRole('button', { name: /^编辑清单/ })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: /^修改状态/ })).toHaveCount(0);
   await expect(page.getByText(/上下拖动调整顺序/)).toHaveCount(0);
 
@@ -184,7 +185,42 @@ test('手机看板：列露边、定位点、布局开关收进更多', async ({
   await expect(page.locator('.list-board-pager i')).toHaveCount(4);
   await expect(page.locator('.list-board-pager i.is-on')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
-  await page.getByRole('button', { name: '更多', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: '列表', exact: true }).click();
+  await selectTaskView(page, '列表');
   await expect(page.getByRole('heading', { name: '待办', exact: true })).toHaveCount(0);
+});
+
+test('清单三个视图共用页头，桌面和手机从更多菜单切换', async ({ page, request, isMobile }) => {
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  const { topic, parent } = await seed(request);
+  await page.goto(`/#/board/${topic.id}`);
+  const header = page.locator('.dovun-page-header');
+  const title = header.getByRole('heading', { level: 1, name: topic.name });
+  const create = header.getByRole('button', { name: '新建任务', exact: true });
+  const more = taskPageMore(page);
+  await expect(page.getByTestId(`task-row-${parent.id}`)).toBeVisible();
+  await expect(title).toBeVisible();
+
+  const targets = [title, create, more];
+  const positions = await Promise.all(targets.map(target => target.boundingBox()));
+  const sequence = ['列表', '看板', '四象限'] as const;
+  for (const [index, current] of sequence.entries()) {
+    const next = sequence[(index + 1) % sequence.length];
+    const views = await openTaskViews(page);
+    await expect(views.getByRole('menuitemradio')).toHaveText([...sequence]);
+    const active = views.getByRole('menuitemradio', { checked: true });
+    await expect(active).toHaveText(current);
+    await expect(active.locator('svg')).toBeVisible();
+    await views.getByRole('menuitemradio', { name: next, exact: true }).click();
+    if (next === '看板') await expect(column(page, 'todo')).toBeVisible();
+    else if (next === '四象限') await expect(page.getByTestId('quadrant-board')).toBeVisible();
+    else await expect(page.getByTestId('task-list')).toBeVisible();
+    await expect(header.getByRole('button', { name: /^(列表|看板|四象限)$/ })).toHaveCount(0);
+    for (const [i, target] of targets.entries()) {
+      const box = await target.boundingBox(), baseline = positions[i];
+      if (!box || !baseline) throw new Error('切换视图后页头缺少可见控件');
+      expect(Math.abs(box.x - baseline.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(box.y - baseline.y)).toBeLessThanOrEqual(2);
+    }
+    await expect(more).toBeFocused();
+  }
 });

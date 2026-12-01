@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import { PanelHeader } from '@/components/ui/panel-header.js';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog.js';
-import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.js';
+import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@/components/ui/dropdown-menu.js';
 import { FilterMenu, FilterMenuRadio, FilterMenuToggle, useFilterPanel } from '@/components/ui/filter-menu.js';
 import type { Tag, Topic, View } from '@/lib/api.js';
 import { t as translate } from '../../i18n/index.js';
@@ -58,14 +58,13 @@ type MenuProps = Pick<Props, 'page' | 'scoped' | 'filters' | 'topics' | 'tags' |
   showCompleted?: { checked: boolean; onChange: (checked: boolean) => void };
   /** Optional sort group (Inbox, list pages). Sorting is not a filter: no dot, and Clear keeps it. */
   sort?: { value: string; onChange: (value: string) => void };
-  /** Optional page groups before the filters (List board on phones: the layout switch). Not a filter. */
-  leading?: ReactNode;
+  view?: { layout: 'list' | 'board' | 'quadrant'; onChange: (layout: 'list' | 'board' | 'quadrant') => void };
   /** Optional page actions after "Clear filters" (List board: "Edit list"). */
   footer?: ReactNode;
 };
 
 /** Page "···" menu that holds the page's low-frequency filters (Today: list and tag; other task pages add status, dates, sort). */
-export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, onClear, showCompleted, sort, triggerRef, leading, footer }: MenuProps) {
+export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, onClear, showCompleted, sort, triggerRef, view, footer }: MenuProps) {
   const { t } = useTranslation('tasks');
   const { parts, summary } = describeMenuFilters(page, scoped, filters, topics, tags);
   // Same page rules as describeTaskFilters, so every filter the menu can set is also counted and cleared.
@@ -73,9 +72,26 @@ export function TaskFilterMenu({ page, scoped, filters, topics, tags, onChange, 
   const showDates = page !== 'today';
   const dates = useFilterPanel(triggerRef);
   const startDateRef = useRef<HTMLInputElement>(null);
+  const viewTriggerRef = useRef<HTMLDivElement>(null);
   return <>
     <FilterMenu triggerRef={dates.triggerRef} onCloseAutoFocus={dates.onMenuCloseFocus} label={t('taskFilter.more')} activeLabel={t('taskFilter.moreFiltered', { summary })} count={parts.length} onClear={onClear} clearLabel={t('taskFilter.clear')} footer={footer}>
-      {leading}
+      {view && <>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger ref={viewTriggerRef}>{t('listPageHeader.viewLayout')}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="page-filter-options" onFocusOutside={event => {
+            // When the flyout flips left, Radix can briefly focus the parent menu
+            // as the pointer leaves the trigger. Keep the options mounted across that handoff.
+            if (event.target === viewTriggerRef.current?.closest('[role="menu"]')) event.preventDefault();
+          }}>
+            <DropdownMenuRadioGroup value={view.layout} onValueChange={(value) => view.onChange(value as typeof view.layout)} aria-label={t('listPageHeader.viewLayout')}>
+              <DropdownMenuRadioItem value="list" indicator="check">{t('listPageHeader.listLayout')}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="board" indicator="check">{t('listPageHeader.boardLayout')}</DropdownMenuRadioItem>
+              {page === 'board' && <DropdownMenuRadioItem value="quadrant" indicator="check">{t('listPageHeader.quadrantLayout')}</DropdownMenuRadioItem>}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+      </>}
       {showCompleted && <FilterMenuToggle checked={showCompleted.checked} onChange={showCompleted.onChange}>{translate('plan:shared.showCompleted')}</FilterMenuToggle>}
       {sort && <FilterMenuRadio title={t('taskFilter.sort')} value={sort.value} onChange={sort.onChange} options={[{ value: 'manual', label: t('taskFilter.manual') }, { value: 'date', label: t('taskFilter.byDate') }, { value: 'priority', label: t('taskFilter.byPriority') }]} />}
       {showStatus && <FilterMenuRadio title={t('taskFilter.status')} value={filters.status} onChange={(status) => onChange({ status })} options={[{ value: 'all', label: t('taskFilter.anyStatus') }, { value: 'open', label: t('taskFilter.incomplete') }, { value: 'done', label: t('taskFilter.completed') }]} />}

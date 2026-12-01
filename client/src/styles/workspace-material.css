@@ -156,7 +156,7 @@
   }
   :root .dovun-main .is-mobile-quadrant > * { flex: none; }
   :root .dovun-workspace .dovun-main .is-mobile-quadrant > .dovun-page-header { margin-bottom: 8px; padding-bottom: 0; }
-  .is-mobile-quadrant > .dovun-page-header > div { align-items: center; flex-wrap: nowrap; }
+  [data-page='quadrant'] .is-mobile-quadrant > .dovun-page-header > div { align-items: center; flex-wrap: nowrap; }
   :root .dovun-main .is-mobile-quadrant > .quadrant-board { flex: 1 1 0; min-height: 0; gap: 0; }
   .is-mobile-quadrant .quadrant-hint { display: none; }
   .dovun-task-content.is-mobile-quadrant .quadrant-matrix {
@@ -189,6 +189,9 @@
     height: auto;
     min-height: 44px;
     padding: 2px 0;
+  }
+  @media (pointer: coarse) {
+    [data-page='board'] .dovun-task-content.is-mobile-quadrant .quadrant-lane .task-row { grid-template-columns: 44px minmax(0, 1fr) auto; }
   }
   .is-mobile-quadrant .quadrant-lane .task-row .task-drag-handle { display: none; }
   .is-mobile-quadrant .quadrant-lane .task-inline-check { grid-column: 1; grid-row: 1 / span 2; width: 34px; height: 100%; min-height: 40px; border-radius: 8px; }
