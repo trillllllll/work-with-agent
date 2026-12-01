@@ -159,9 +159,9 @@ export function MessageItem({ message, processMessages, hideProcess = false, pro
           <p className="text-xs leading-relaxed text-muted-foreground">{content}</p>
         )
       ) : streaming ? (
-        <div className="streaming-caret"><MarkdownView content={content} responsiveTables diagrams streaming /></div>
+        <div className="streaming-caret"><MarkdownView content={content} responsiveTables diagrams="chat" streaming /></div>
       ) : (
-        <MarkdownView content={content} responsiveTables diagrams={!failed && (role === 'user' || role === 'assistant')} />
+        <MarkdownView content={content} responsiveTables diagrams={!failed && (role === 'user' || role === 'assistant') && 'chat'} />
       ))}
       {failed && role === 'assistant' && <FailureNotice failure={message.failure} />}
     </ConversationMessage></CitationContext.Provider>

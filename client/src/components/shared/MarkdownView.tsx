@@ -58,7 +58,7 @@ export function extractText(node: React.ReactNode): string {
   return '';
 }
 
-function markdownComponents(diagrams: boolean, responsiveTables: boolean): Components {
+function markdownComponents(diagrams: boolean | 'chat', responsiveTables: boolean): Components {
   return {
     p: ({ children }) => <p className="my-1.5">{children}</p>,
     ul: ({ children }) => <ul className="my-1.5 list-disc pl-5">{children}</ul>,
@@ -70,7 +70,7 @@ function markdownComponents(diagrams: boolean, responsiveTables: boolean): Compo
     a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer" className="text-brand-link underline underline-offset-2">{children}</a>,
     blockquote: ({ children }) => <blockquote className="my-2 rounded-xl border border-border px-3 py-2 text-muted-foreground">{children}</blockquote>,
     code: ({ children, className }) => {
-      if (diagrams && isMermaidFence(className)) return <MermaidBlock source={mermaidSource(fenceText(children))} />;
+      if (diagrams && isMermaidFence(className)) return <MermaidBlock chat={diagrams === 'chat'} source={mermaidSource(fenceText(children))} />;
       const isBlock = /language-/.test(className ?? '');
       if (isBlock) return <HighlightedCode code={fenceText(children)} language={(className ?? '').replace(/^language-/, '')} />;
       return <code className="rounded-md bg-muted px-1 py-0.5 font-mono text-[0.85em]">{children}</code>;
@@ -79,7 +79,7 @@ function markdownComponents(diagrams: boolean, responsiveTables: boolean): Compo
       const child = Children.toArray(children)[0];
       if (diagrams && isValidElement<{ className?: string; children?: ReactNode }>(child)) {
         const source = fenceText(child.props.children);
-        if (isSvgFence(child.props.className, source)) return <SvgBlock source={source.replace(/\n$/, '')} />;
+        if (isSvgFence(child.props.className, source)) return <SvgBlock chat={diagrams === 'chat'} source={source.replace(/\n$/, '')} />;
       }
       return diagrams && hasMermaidFence(children) ? <>{children}</> : <PreBlock>{children}</PreBlock>;
     },
@@ -98,7 +98,7 @@ function markdownComponents(diagrams: boolean, responsiveTables: boolean): Compo
 const arrivalSpan: Components['span'] = ({ node, children, ...props }) =>
   <span key={String(node?.properties.dataArrivalOffset ?? '')} {...props}>{children}</span>;
 
-export function MarkdownView({ content, components, allowMaterialLinks = false, diagrams = false, responsiveTables = false, streaming = false, revealAdditions = false, className }: { content: string; components?: Components; allowMaterialLinks?: boolean; diagrams?: boolean; responsiveTables?: boolean; streaming?: boolean; revealAdditions?: boolean; className?: string }) {
+export function MarkdownView({ content, components, allowMaterialLinks = false, diagrams = false, responsiveTables = false, streaming = false, revealAdditions = false, className }: { content: string; components?: Components; allowMaterialLinks?: boolean; diagrams?: boolean | 'chat'; responsiveTables?: boolean; streaming?: boolean; revealAdditions?: boolean; className?: string }) {
   const animate = streaming && revealAdditions;
   const committed = useRef(content);
   const arrivals = useMemo<PluggableList | undefined>(() => {

@@ -6,5 +6,18 @@
     "discard": "舍弃更改",
     "saveAndContinue": "保存并继续",
     "saving": "正在保存…"
+  },
+  "figure": {
+    "moreView": "更多视图操作",
+    "fit": "适应窗口",
+    "fullscreen": "全图展示",
+    "exitFullscreen": "退出全图",
+    "whole": "整张图可见",
+    "partial": "部分视图",
+    "fitted": "已适应窗口，整张图可见，{{percent}}%",
+    "zoomed": "缩放 {{percent}}%",
+    "canvas": "{{title}}，{{state}}，{{percent}}%",
+    "canvasHelp": "拖动或方向键平移，双指或 Ctrl 加滚轮缩放，加号和减号键缩放，0 键适应窗口。",
+    "controls": "图形视图"
   }
 }

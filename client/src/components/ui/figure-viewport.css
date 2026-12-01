@@ -1,0 +1,38 @@
+.figure-frame { position: relative; overflow: hidden; border: 1px solid var(--glass-border-soft); border-radius: 10px; background: var(--muted); }
+.figure-viewport { position: relative; height: 240px; overflow: clip; outline: none; overscroll-behavior: contain; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  /* One-finger vertical swipes keep scrolling the sheet; horizontal drags and pinches belong to the figure. */
+  touch-action: pan-y; }
+.figure-viewport[data-pannable] { cursor: grab; }
+.figure-viewport.is-dragging { cursor: grabbing; }
+.figure-viewport:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.figure-layer { position: absolute; top: 0; left: 0; }
+.figure-frame::before, .figure-frame::after { content: ''; position: absolute; top: 0; bottom: 0; width: 18px; pointer-events: none; opacity: 0; transition: opacity var(--control-duration); }
+.figure-frame::before { left: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--foreground) 14%, transparent), transparent); }
+.figure-frame::after { right: 0; background: linear-gradient(270deg, color-mix(in srgb, var(--foreground) 14%, transparent), transparent); }
+.figure-frame[data-hidden-left]::before, .figure-frame[data-hidden-right]::after { opacity: 1; }
+.figure-controls { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--glass-border-soft); border-radius: 10px; background: var(--surface-overlay-bg); box-shadow: var(--surface-float-shadow); }
+.figure-frame > .figure-controls { position: absolute; right: 6px; bottom: 6px; }
+.figure-zoom { min-width: 42px; padding: 0 4px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.figure-zoom[data-fitted]::after { content: ' ✓'; color: var(--success); }
+
+/* Full view: an app-owned full-screen dialog above the sheet (the sheet is a popover-tier layer). */
+.figure-fullscreen-overlay { z-index: var(--layer-popover); }
+.figure-fullscreen[data-slot=dialog-content] { inset: 0; top: 0; left: 0; translate: none; transform: none; z-index: var(--layer-popover);
+  display: flex; flex-direction: column; gap: 0; width: 100vw; max-width: none; height: 100dvh; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--background); }
+.figure-fullscreen-head { display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left));
+  border-bottom: 1px solid var(--glass-border-soft); background: var(--surface-panel-paint); }
+.figure-frame[data-mode=fullscreen] { flex: 1; min-height: 0; border: 0; border-radius: 0; }
+.figure-frame[data-mode=fullscreen] .figure-viewport { height: 100%; touch-action: none; }
+.figure-dock { position: absolute; left: calc(12px + env(safe-area-inset-left)); right: calc(12px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom));
+  display: flex; flex-wrap: wrap-reverse; align-items: flex-end; justify-content: space-between; gap: 8px; pointer-events: none; }
+.figure-dock > * { pointer-events: auto; }
+.figure-dock > .figure-controls { margin-left: auto; }
+
+.figure-frame.figure-image-inline { border: 0; border-radius: 0; background: transparent; }
+.figure-image-inline .figure-viewport[data-pannable] { touch-action: none; }
+.figure-image-inline > .figure-controls { position: static; width: max-content; margin: 0 6px 6px auto; }
+.figure-layer img { display: block; width: 100%; height: 100%; max-width: none; }
+.figure-fullscreen-head button { flex-shrink: 0; }
+@media (pointer: coarse) {
+  .figure-fullscreen-head button, [data-figure-card] > header button { min-width: 44px; min-height: 44px; }
+}

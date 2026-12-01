@@ -6,5 +6,18 @@
     "discard": "Discard changes",
     "saveAndContinue": "Save and continue",
     "saving": "Saving…"
+  },
+  "figure": {
+    "moreView": "More view options",
+    "fit": "Fit to window",
+    "fullscreen": "Full view",
+    "exitFullscreen": "Exit full view",
+    "whole": "whole figure visible",
+    "partial": "partial view",
+    "fitted": "Fitted to window, whole figure visible, {{percent}}%",
+    "zoomed": "Zoom {{percent}}%",
+    "canvas": "{{title}}, {{state}}, {{percent}}%",
+    "canvasHelp": "Drag or use the arrow keys to pan. Pinch or Ctrl + scroll to zoom. Plus and minus keys zoom, 0 fits to window.",
+    "controls": "Figure view"
   }
 }
