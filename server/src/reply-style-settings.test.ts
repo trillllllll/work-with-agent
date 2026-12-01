@@ -3,9 +3,11 @@ import request from './test-auth.js';
 import { app } from './app.js';
 import { prisma } from './infrastructure/prisma.js';
 import { ContextService } from './application/conversation.js';
-import { startChat } from './agent/runs.js';
+import { previewChatContext, startChat } from './agent/runs.js';
+import { AgentService, type ModelMessage, type ModelAdapter } from './agent.js';
+import * as assembly from './agent/assemble.js';
 import { assembleRunMessages } from './agent/assemble.js';
-import { DEFAULT_REPLY_STYLE, LEGACY_DEFAULT_REPLY_STYLE } from './application/reply-style-settings.js';
+import { DEFAULT_REPLY_STYLE, LEGACY_DEFAULT_REPLY_STYLE, replyStyleSettings, saveReplyStyle } from './application/reply-style-settings.js';
 import { systemPromptFor, lazySystemPrompt } from './agent/tool-loading.js';
 import { runWithLocale } from './i18n/index.js';
 
@@ -35,6 +37,64 @@ describe('assistant reply style', () => {
       expect(systemPromptFor(identityId)).toContain('【回答风格】');
       expect(lazySystemPrompt(identityId)).toContain('【回答风格】');
     }
+  });
+
+  it.each(['work', 'study'] as const)('creates only the %s preference on first save', async first => {
+    const other = first === 'work' ? 'study' : 'work';
+    expect((await replyStyleSettings(first)).replyStyle).toBe(DEFAULT_REPLY_STYLE);
+    await saveReplyStyle(first, '');
+    expect((await replyStyleSettings(other)).replyStyle).toBe(DEFAULT_REPLY_STYLE);
+    await saveReplyStyle(other, 'other custom');
+    expect((await replyStyleSettings(first)).replyStyle).toBe('');
+    await saveReplyStyle(first, DEFAULT_REPLY_STYLE);
+    expect((await replyStyleSettings(other)).replyStyle).toBe('other custom');
+  });
+
+  it('keeps scoped routes independent and maps a legacy save to Work only', async () => {
+    const path = '/api/settings/reply-style';
+    const save = (suffix: string, replyStyle: string) => request(app).patch(path + suffix).send({ replyStyle });
+    const [work, study] = await Promise.all([save('/work', '一行'), save('/study', ' 两行\n学习 ')]);
+    expect(work.body.data.replyStyle).toBe('一行');
+    expect(study.body.data.replyStyle).toBe('两行\n学习');
+    expect((await save('', '')).body.data.replyStyle).toBe('');
+    expect((await request(app).get(path + '/work')).body.data.replyStyle).toBe('');
+    expect((await request(app).get(path + '/study')).body.data.replyStyle).toBe('两行\n学习');
+    expect((await save('/unknown', 'invalid')).status).toBe(404);
+    expect((await save('/study', 'x'.repeat(1001))).status).toBe(400);
+    expect((await save('/study', DEFAULT_REPLY_STYLE)).body.data.replyStyle).toBe(DEFAULT_REPLY_STYLE);
+    expect((await request(app).get(path)).body.data.replyStyle).toBe('');
+  });
+
+  it('previews and continues each existing thread with only its current style', async () => {
+    const prompts: string[] = [];
+    const agent = new AgentService({ stream: async function* (messages: ModelMessage[]) {
+      prompts.push(String(messages[0].content));
+      yield { text: '合成回复' };
+    } } as ModelAdapter);
+    const preview = vi.spyOn(assembly, 'assemblePreviewMessages');
+    const work = await agent.chat({ identityId: 'work', message: '你好' });
+    const study = await agent.chat({ identityId: 'study', message: '你好' });
+    expect(prompts).toHaveLength(2);
+    expect(prompts.every(prompt => prompt.includes(DEFAULT_REPLY_STYLE))).toBe(true);
+    const threads = [work.conversationId!, study.conversationId!];
+    const history = await prisma.message.findMany({ where: { conversationId: { in: threads } }, orderBy: { id: 'asc' } });
+    const runs = await prisma.agentRun.findMany({ where: { conversationId: { in: threads } }, select: { id: true, modelMessagesJson: true }, orderBy: { id: 'asc' } });
+    await saveReplyStyle('work', 'Work-only style');
+    await saveReplyStyle('study', 'Study-only style');
+    for (const [conversationId, identity, other] of [[threads[0], 'Work', 'Study'], [threads[1], 'Study', 'Work']]) {
+      // Even a stale identity in the composer cannot change the owner of this thread.
+      for (const draft of [{ identityId: identity.toLowerCase() }, { conversationId, identityId: other.toLowerCase() }]) {
+        await previewChatContext({ ...draft, message: '继续' });
+        const messages = await preview.mock.results.at(-1)!.value;
+        expect(messages[0].content).toContain(identity + '-only style');
+        expect(messages[0].content).not.toContain(other + '-only style');
+      }
+      await agent.chat({ conversationId, message: '继续' });
+      expect(prompts.at(-1)).toContain(identity + '-only style');
+      expect(prompts.at(-1)).not.toContain(other + '-only style');
+    }
+    expect(await prisma.message.findMany({ where: { id: { in: history.map(row => row.id) } }, orderBy: { id: 'asc' } })).toEqual(history);
+    expect(await prisma.agentRun.findMany({ where: { id: { in: runs.map(row => row.id) } }, select: { id: true, modelMessagesJson: true }, orderBy: { id: 'asc' } })).toEqual(runs);
   });
 
   it('saves independently without testing a model or overwriting credentials', async () => {

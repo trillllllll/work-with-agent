@@ -13,7 +13,7 @@ import { ownerSession } from '../test-auth.js';
 import { DomainError } from '../domain/task.js';
 import { isCompleteSyncRow, syncFields, type SyncRow } from './sync-merge.js';
 import { listBaselineRows, readSyncSnapshot, offerBaselineRows, pairSyncDevice, pullSyncOps, pushSyncOps, readLive, writeLive } from './sync-log.js';
-import { localSchemaVersion } from './snapshots.js';
+import { taskSyncSchemaVersion } from './snapshots.js';
 import { alignReplica, assertSyncUrl, readSyncBinding, recordCommittedGroup, runReplicaCycle, writeSyncBinding, type ReplicaTransport } from './sync-replica.js';
 
 const require = createRequire(import.meta.url);
@@ -54,7 +54,7 @@ describe('replica alignment', () => {
     const paired = await pairSyncDevice('replica-test');
     const phone = await pairSyncDevice('phone-test');
     deviceIds.push(paired.deviceId, phone.deviceId);
-    const schemaVersion = localSchemaVersion();
+    const schemaVersion = taskSyncSchemaVersion();
     transport = {
       push: (body) => pushSyncOps(paired.deviceId, body),
       pull: (after, limit) => pullSyncOps(after, limit),
@@ -144,7 +144,7 @@ describe('replica alignment', () => {
     expect(JSON.stringify(await transport.pull(0, 20))).not.toContain(hubSecret);
 
     const base = await canonical(prisma, 'task', ids.hubOnly);
-    await pushSyncOps(deviceIds[1], { schemaVersion: localSchemaVersion(), ops: [{ opId: 'phone-title-change-01', entityType: 'task', entityId: ids.hubOnly, before: base, after: { ...base, title: '手机标题' } }] });
+    await pushSyncOps(deviceIds[1], { schemaVersion: taskSyncSchemaVersion(), ops: [{ opId: 'phone-title-change-01', entityType: 'task', entityId: ids.hubOnly, before: base, after: { ...base, title: '手机标题' } }] });
     await replica.syncOutbox.create({ data: { opId: 'desk-desc-change-01', entityType: 'task', entityId: ids.hubOnly, beforeJson: JSON.stringify(base), afterJson: JSON.stringify({ ...base, description: '本机补充' }), state: 'pending', createdAt: stamp } });
     await runReplicaCycle(replica, transport);
     expect((await canonical(prisma, 'task', ids.hubOnly))?.title).toBe('手机标题');
@@ -153,7 +153,7 @@ describe('replica alignment', () => {
     expect((await canonical(replica, 'task', ids.hubOnly))?.description).toBe('本机补充');
 
     const base2 = await canonical(prisma, 'task', ids.hubOnly);
-    await pushSyncOps(deviceIds[1], { schemaVersion: localSchemaVersion(), ops: [{ opId: 'phone-title-change-02', entityType: 'task', entityId: ids.hubOnly, before: base2, after: { ...base2, title: '先到' } }] });
+    await pushSyncOps(deviceIds[1], { schemaVersion: taskSyncSchemaVersion(), ops: [{ opId: 'phone-title-change-02', entityType: 'task', entityId: ids.hubOnly, before: base2, after: { ...base2, title: '先到' } }] });
     await replica.syncOutbox.create({ data: { opId: 'desk-title-change-02', entityType: 'task', entityId: ids.hubOnly, beforeJson: JSON.stringify(base2), afterJson: JSON.stringify({ ...base2, title: '后到' }), state: 'pending', createdAt: stamp } });
     await runReplicaCycle(replica, transport);
     expect((await canonical(prisma, 'task', ids.hubOnly))?.title).toBe('先到');
@@ -161,7 +161,7 @@ describe('replica alignment', () => {
     expect((await canonical(replica, 'task', ids.hubOnly))?.description).toBe('本机补充');
     const later = await prisma.syncConflict.findFirst({ where: { entityId: ids.hubOnly, field: 'title', state: 'pending' } });
     expect(JSON.parse(later?.incomingJson ?? 'null')).toBe('后到');
-    const duplicate = await transport.push({ schemaVersion: localSchemaVersion(), ops: [{ opId: 'phone-title-change-02', entityType: 'task', entityId: ids.hubOnly, before: base2, after: { ...base2, title: '先到' } }] });
+    const duplicate = await transport.push({ schemaVersion: taskSyncSchemaVersion(), ops: [{ opId: 'phone-title-change-02', entityType: 'task', entityId: ids.hubOnly, before: base2, after: { ...base2, title: '先到' } }] });
     expect(duplicate.results[0].status).toBe('duplicate');
     expect(await prisma.task.count({ where: { id: ids.hubOnly } })).toBe(1);
 
@@ -224,7 +224,7 @@ describe('replica alignment', () => {
     await pendingFixture();
     const ack = { opId: 'protocol-pending-01', status: 'applied', seq: null, landed: null };
     const results = kind === 'missing' ? [] : kind === 'foreign' ? [{ ...ack, opId: 'not-in-this-batch' }] : kind === 'duplicate' ? [ack, ack] : [{ ...ack, status: 'pending' }];
-    const invalid: ReplicaTransport = { ...transport, push: async () => ({ tip: 0, results }), pull: async () => ({ tip: 0, schemaVersion: localSchemaVersion(), ops: [] }) };
+    const invalid: ReplicaTransport = { ...transport, push: async () => ({ tip: 0, results }), pull: async () => ({ tip: 0, schemaVersion: taskSyncSchemaVersion(), ops: [] }) };
     await expect(runReplicaCycle(replica, invalid)).rejects.toMatchObject({ code: 'SYNC_PROTOCOL_ERROR' });
     expect((await replica.syncOutbox.findUniqueOrThrow({ where: { opId: ack.opId } })).state).toBe('pending');
     expect((await replica.syncState.findUniqueOrThrow({ where: { id: 'local' } })).appliedHubSeq).toBe(0);
@@ -232,7 +232,7 @@ describe('replica alignment', () => {
 
   it('does not skip an unsupported entity and advance the pull cursor', async () => {
     await pendingFixture(); await replica.syncOutbox.deleteMany();
-    const invalid: ReplicaTransport = { ...transport, pull: async () => ({ tip: 1, schemaVersion: localSchemaVersion(), ops: [{ seq: 1, opId: 'unknown-entity-01', entityType: 'future-entity', entityId: 'unknown', before: null, after: null }] }) };
+    const invalid: ReplicaTransport = { ...transport, pull: async () => ({ tip: 1, schemaVersion: taskSyncSchemaVersion(), ops: [{ seq: 1, opId: 'unknown-entity-01', entityType: 'future-entity', entityId: 'unknown', before: null, after: null }] }) };
     await expect(runReplicaCycle(replica, invalid)).rejects.toMatchObject({ code: 'SYNC_PROTOCOL_ERROR' });
     expect((await replica.syncState.findUniqueOrThrow({ where: { id: 'local' } })).appliedHubSeq).toBe(0);
   });
@@ -240,7 +240,7 @@ describe('replica alignment', () => {
   it.each([{ tip: 0, seqs: [1] }, { tip: 2, seqs: [2, 1] }, { tip: 2, seqs: [2] }, { tip: 3, seqs: [1, 3] }])('validates a whole pull page before applying it: %j', async ({ tip, seqs }) => {
     await pendingFixture(); await replica.syncOutbox.deleteMany();
     const before = await canonical(replica, 'task', ids.hubOnly);
-    const invalid: ReplicaTransport = { ...transport, pull: async () => ({ tip, schemaVersion: localSchemaVersion(), ops: seqs.map((seq, index) => ({ seq, opId: `bad-page-op-${index}`, entityType: 'task', entityId: ids.hubOnly, before, after: { ...before, title: '不得落库的响应' } })) }) };
+    const invalid: ReplicaTransport = { ...transport, pull: async () => ({ tip, schemaVersion: taskSyncSchemaVersion(), ops: seqs.map((seq, index) => ({ seq, opId: `bad-page-op-${index}`, entityType: 'task', entityId: ids.hubOnly, before, after: { ...before, title: '不得落库的响应' } })) }) };
     await expect(runReplicaCycle(replica, invalid)).rejects.toMatchObject({ code: 'SYNC_PROTOCOL_ERROR' });
     expect(await canonical(replica, 'task', ids.hubOnly)).toEqual(before);
     expect((await replica.syncState.findUniqueOrThrow({ where: { id: 'local' } })).appliedHubSeq).toBe(0);
@@ -303,7 +303,7 @@ describe('replica alignment', () => {
     const calls: string[] = [];
     const blocked: ReplicaTransport = { ...transport,
       push: async body => { calls.push('push'); started(); await gate; return { tip: 0, results: body.ops.map(op => ({ opId: op.opId, status: 'applied', seq: null, landed: op.after })) }; },
-      pull: async () => { calls.push('pull'); return { tip: 0, schemaVersion: localSchemaVersion(), ops: [] }; },
+      pull: async () => { calls.push('pull'); return { tip: 0, schemaVersion: taskSyncSchemaVersion(), ops: [] }; },
     };
     const first = runReplicaCycle(replica, blocked);
     await entered;
@@ -320,7 +320,7 @@ describe('replica alignment', () => {
     const local = filled('task', { title: '开始对齐时的标题' });
     await replica.$transaction(tx => writeLive(tx, 'task', ids.shared, local));
     const concurrent: ReplicaTransport = { ...transport,
-      pull: async () => ({ tip: 0, schemaVersion: localSchemaVersion(), ops: [] }),
+      pull: async () => ({ tip: 0, schemaVersion: taskSyncSchemaVersion(), ops: [] }),
       rows: async () => ({ rows: [] }),
       offer: async (entity, rows) => {
         if (entity === 'task') await replica.$transaction(tx => writeLive(tx, 'task', ids.shared, { ...local, title: '对齐期间新写的标题' }));
@@ -334,7 +334,7 @@ describe('replica alignment', () => {
   it('rejects malformed baseline pages without marking the baseline ready', async () => {
     await replica.syncState.update({ where: { id: 'local' }, data: { baselineReady: false } });
     const invalid: ReplicaTransport = { ...transport,
-      pull: async () => ({ tip: 0, schemaVersion: localSchemaVersion(), ops: [] }),
+      pull: async () => ({ tip: 0, schemaVersion: taskSyncSchemaVersion(), ops: [] }),
       rows: async () => ({ rows: [{ id: 'z', row: filled('topic', {}) }, { id: 'a', row: filled('topic', {}) }] }),
     };
     await expect(alignReplica(replica, invalid)).rejects.toMatchObject({ code: 'SYNC_PROTOCOL_ERROR' });
@@ -343,7 +343,7 @@ describe('replica alignment', () => {
 
   it('rejects a snapshot with an invalid row before copying any entity', async () => {
     await replica.syncState.update({ where: { id: 'local' }, data: { baselineReady: false } });
-    const invalid: ReplicaTransport = { ...transport, snapshot: async () => ({ tip: 0, schemaVersion: localSchemaVersion(), entities: { topic: [{ id: 'must-not-copy-topic', row: filled('topic', { name: '不能先落库' }) }], tag: [], task: [{ id: 'bad-task', row: filled('task', { status: 'unsupported' }) }] } }) };
+    const invalid: ReplicaTransport = { ...transport, snapshot: async () => ({ tip: 0, schemaVersion: taskSyncSchemaVersion(), entities: { topic: [{ id: 'must-not-copy-topic', row: filled('topic', { name: '不能先落库' }) }], tag: [], task: [{ id: 'bad-task', row: filled('task', { status: 'unsupported' }) }] } }) };
     await expect(alignReplica(replica, invalid)).rejects.toMatchObject({ code: 'SYNC_PROTOCOL_ERROR' });
     expect(await replica.topic.findUnique({ where: { id: 'must-not-copy-topic' } })).toBe(null);
     expect((await replica.syncState.findUniqueOrThrow({ where: { id: 'local' } })).baselineReady).toBe(false);
@@ -369,7 +369,7 @@ describe('replica alignment', () => {
     item.row = { ...base, title: '云端的最新标题' };
     const transportWithGap: ReplicaTransport = {
       ...transport,
-      pull: async after => ({ tip: 1000, schemaVersion: localSchemaVersion(), ops: after === 1000 ? [] : [{ seq: 1000, opId: 'retained-log-op', entityType: 'task', entityId: ids.hubOnly, before: base, after: item.row }] }),
+      pull: async after => ({ tip: 1000, schemaVersion: taskSyncSchemaVersion(), ops: after === 1000 ? [] : [{ seq: 1000, opId: 'retained-log-op', entityType: 'task', entityId: ids.hubOnly, before: base, after: item.row }] }),
       snapshot: async () => {
         const after = { ...base, description: '重新下载时继续写下的正文' };
         await replica.$transaction(async tx => {

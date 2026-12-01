@@ -159,7 +159,7 @@ async function buildSystemPrompt(input: { conversationId: string | null; learnin
   const time = getCurrentTime({}, input.context);
   const identityId = input.identityId;
   const identity = getAssistantIdentity(identityId);
-  const [style] = await Promise.all([replyStyleSettings()]);
+  const style = await replyStyleSettings(identity.id);
   const pending = input.conversationId ? await prisma.approval.findMany({ where: { conversationId: input.conversationId, status: 'pending' }, select: { id: true } }) : [];
   const referenced = input.context.referencedApprovalId ? await prisma.approval.findUnique({ where: { id: input.context.referencedApprovalId } }) : null;
   const referencedEnvelope = referenced ? readEnvelope(referenced.result) : null;

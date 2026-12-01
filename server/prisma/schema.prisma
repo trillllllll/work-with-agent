@@ -18,6 +18,7 @@ model AppSetting {
   modelProfilesJson String @default("[]") @map("model_profiles_json")
   activeModelProfileId String @default("") @map("active_model_profile_id")
   replyStyle    String   @default("结论先行，多用短句。") @map("reply_style")
+  studyReplyStyle String? @map("study_reply_style")
   codexManualCommand String @default("") @map("codex_manual_command")
   codexAutoCommand String @default("") @map("codex_auto_command")
   codexAutoVersion String @default("") @map("codex_auto_version")

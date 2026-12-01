@@ -12,7 +12,7 @@ import { prisma } from '../infrastructure/prisma.js';
 import { desktopDataDir, isServerMode } from './desktop-paths.js';
 import { canonicalSyncRow, completeLegacySyncRow, isCompleteSyncRow, isLegacySyncRow, isSyncEntityType, mergeSyncRow, syncRowsEqual, type SyncEntityType, type SyncRow } from './sync-merge.js';
 import { appendGroupSyncOps, diffGroupOps, readLive, writeLive } from './sync-log.js';
-import { localSchemaVersion } from './snapshots.js';
+import { taskSyncSchemaVersion } from './snapshots.js';
 import { listSyncConflicts, resolveSyncConflict } from './sync-log.js';
 
 const now = () => new Date().toISOString();
@@ -270,7 +270,7 @@ function validatePull(page: Awaited<ReturnType<ReplicaTransport['pull']>>, curso
 async function recoverReplica(db: ReplicaDb, transport: ReplicaTransport) {
   if (!transport.snapshot) protocolError();
   const snapshot = await transport.snapshot();
-  if (snapshot.schemaVersion !== localSchemaVersion()) throw new DomainError('SCHEMA_MISMATCH', '同步协议版本不一致，请先升级到同一版本', 409);
+  if (snapshot.schemaVersion !== taskSyncSchemaVersion()) throw new DomainError('SCHEMA_MISMATCH', '同步协议版本不一致，请先升级到同一版本', 409);
   if (!Number.isSafeInteger(snapshot.tip) || snapshot.tip < 0 || !snapshot.entities) protocolError();
   for (const entity of ['topic', 'tag', 'task'] as const) validateRows(entity, snapshot.entities[entity], '', Number.MAX_SAFE_INTEGER);
   await db.$transaction(async tx => {
@@ -305,7 +305,7 @@ async function pullFrom(db: ReplicaDb, transport: ReplicaTransport, after: numbe
   let recoveries = 0;
   for (;;) {
     const page = await transport.pull(cursor, 100);
-    if (page.schemaVersion !== localSchemaVersion()) throw new DomainError('SCHEMA_MISMATCH', '同步协议版本不一致，请先升级到同一版本', 409);
+    if (page.schemaVersion !== taskSyncSchemaVersion()) throw new DomainError('SCHEMA_MISMATCH', '同步协议版本不一致，请先升级到同一版本', 409);
     if (!validatePull(page, cursor)) {
       if (!transport.snapshot || recoveries++ > 1) protocolError();
       cursor = await recoverReplica(db, transport); continue;
@@ -335,7 +335,7 @@ async function pushPending(db: ReplicaDb, transport: ReplicaTransport) {
     if (!live.has(key)) live.set(key, (await readLive(db, op.entityType, op.entityId)).row);
   }
   const result = await transport.push({
-    schemaVersion: localSchemaVersion(),
+    schemaVersion: taskSyncSchemaVersion(),
     ops: pending.map((op) => {
       const entity = op.entityType as SyncEntityType;
       const row = op.entityType && live.has(`${op.entityType}:${op.entityId}`) ? live.get(`${op.entityType}:${op.entityId}`) ?? null : null;
@@ -375,7 +375,7 @@ async function alignReplicaUnlocked(db: ReplicaDb, transport: ReplicaTransport) 
     if (!Number.isSafeInteger(snapshot.tip) || snapshot.tip < 0 || !snapshot.entities) protocolError();
     for (const entity of ['topic', 'tag', 'task'] as const) validateRows(entity, snapshot.entities[entity], '', Number.MAX_SAFE_INTEGER);
   } else validatePull(probe as Awaited<ReturnType<ReplicaTransport['pull']>>, 0);
-  if (probe.schemaVersion !== localSchemaVersion()) throw new DomainError('SCHEMA_MISMATCH', '同步协议版本不一致，请先升级到同一版本', 409);
+  if (probe.schemaVersion !== taskSyncSchemaVersion()) throw new DomainError('SCHEMA_MISMATCH', '同步协议版本不一致，请先升级到同一版本', 409);
   for (const entity of ['topic', 'tag', 'task'] as const) {
     let after = '';
     const remote: Array<{ id: string; row: SyncRow }> = snapshot ? snapshot.entities[entity] : [];
@@ -436,13 +436,13 @@ function hubData(binding: SyncBinding, path: string, init?: RequestInit) {
 
 export function httpReplicaTransport(binding = readSyncBinding()): ReplicaTransport {
   if (!binding) throw new DomainError('VALIDATION_ERROR', '同步绑定无效', 400);
-  const schema = encodeURIComponent(localSchemaVersion());
+  const schema = encodeURIComponent(taskSyncSchemaVersion());
   return {
     snapshot: () => hubData(binding, `/api/v1/sync/baseline/snapshot?schemaVersion=${schema}`) as Promise<SyncSnapshot>,
     push: (body) => hubData(binding, '/api/v1/sync/push', { method: 'POST', body: JSON.stringify(body) }) as ReturnType<ReplicaTransport['push']>,
     pull: (after, limit) => hubData(binding, `/api/v1/sync/pull?after=${after}&limit=${limit}&schemaVersion=${schema}`) as ReturnType<ReplicaTransport['pull']>,
     rows: (entity, afterId, limit) => hubData(binding, `/api/v1/sync/baseline/rows?entity=${entity}&afterId=${encodeURIComponent(afterId)}&limit=${limit}&schemaVersion=${schema}`) as ReturnType<ReplicaTransport['rows']>,
-    offer: (entity, rows) => hubData(binding, '/api/v1/sync/baseline/offer', { method: 'POST', body: JSON.stringify({ schemaVersion: localSchemaVersion(), entityType: entity, rows }) }) as ReturnType<ReplicaTransport['offer']>,
+    offer: (entity, rows) => hubData(binding, '/api/v1/sync/baseline/offer', { method: 'POST', body: JSON.stringify({ schemaVersion: taskSyncSchemaVersion(), entityType: entity, rows }) }) as ReturnType<ReplicaTransport['offer']>,
   };
 }
 
@@ -458,7 +458,7 @@ export async function bindReplica(binding: SyncBinding) {
   const normalized = { url: assertSyncUrl(binding.url), token: binding.token.trim() };
   return withReplicaLock(prisma, async () => {
     const probe = await httpReplicaTransport(normalized).pull(0, 1);
-    if (probe.schemaVersion !== localSchemaVersion()) throw new DomainError('SCHEMA_MISMATCH', '同步协议版本不一致，请先升级到同一版本', 409);
+    if (probe.schemaVersion !== taskSyncSchemaVersion()) throw new DomainError('SCHEMA_MISMATCH', '同步协议版本不一致，请先升级到同一版本', 409);
     // Pairing only probes connectivity; a legacy log can contain historical gaps.
     // Alignment uses its atomic snapshot cursor, then incremental pages must be contiguous.
     if (!Number.isSafeInteger(probe.tip) || probe.tip < 0 || !Array.isArray(probe.ops)) protocolError();

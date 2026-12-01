@@ -2,6 +2,7 @@ import { imageSearchSettings, saveImageSearchKey } from './application/image-sea
 import { saveDeepseekKey, webSearchSettings } from './application/deepseek-settings.js';
 import { htmlBlockSettings, saveHtmlBlockSettings } from './application/html-block-settings.js';
 import { replyStyleSettings, saveReplyStyle } from './application/reply-style-settings.js';
+import { assistantIdentityIds } from './agent/identities.js';
 import { reminderSettings, saveReminderSettings } from './application/reminder-settings.js';
 import { pushConfig, sendTestPush, subscribePush, unsubscribePush } from './application/push-subscriptions.js';
 import { resolveAssistantSource } from './agent/assistant-sources.js';
@@ -299,8 +300,18 @@ app.get('/api/settings/web-search', async (_req, res, next) => { try { send(res,
 app.patch('/api/settings/web-search', schema(z.object({ apiKey: z.string().trim().min(1).max(1000) }).strict()), async (req, res, next) => { try { send(res, await saveDeepseekKey(req.body.apiKey)); } catch (error) { next(error); } });
 app.delete('/api/settings/web-search', async (_req, res, next) => { try { send(res, await saveDeepseekKey('')); } catch (error) { next(error); } });
 app.get('/api/settings/html-blocks', async (_req, res, next) => { try { send(res, await htmlBlockSettings()); } catch (error) { next(error); } });
-app.get('/api/settings/reply-style', async (_req, res, next) => { try { send(res, await replyStyleSettings()); } catch (error) { next(error); } });
-app.patch('/api/settings/reply-style', schema(z.object({ replyStyle: z.string().trim().max(1000) }).strict()), async (req, res, next) => { try { send(res, await saveReplyStyle(req.body.replyStyle)); } catch (error) { next(error); } });
+const replyStyleBody = z.object({ replyStyle: z.string().trim().max(1000) }).strict();
+for (const identityId of assistantIdentityIds) {
+  const path = `/api/settings/reply-style/${identityId}`;
+  // The original endpoint keeps its response shape and addresses Work only.
+  const paths = identityId === 'work' ? [path, '/api/settings/reply-style'] : path;
+  app.get(paths, async (_req, res, next) => {
+    try { send(res, await replyStyleSettings(identityId)); } catch (error) { next(error); }
+  });
+  app.patch(paths, schema(replyStyleBody), async (req, res, next) => {
+    try { send(res, await saveReplyStyle(identityId, req.body.replyStyle)); } catch (error) { next(error); }
+  });
+}
 app.get('/api/settings/reminders', async (_req, res, next) => { try { send(res, await reminderSettings()); } catch (error) { next(error); } });
 app.patch('/api/settings/reminders', schema(z.object({ leadMinutes: z.number().int().min(0).max(43200).optional(), allDayTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(), timeZone: z.string().trim().min(1).max(100).optional() }).strict()), async (req, res, next) => { try { send(res, await saveReminderSettings(req.body)); } catch (error) { next(error); } });
 app.patch('/api/settings/html-blocks', schema(z.object({ enabled: z.boolean().optional(), cdn: z.array(z.string().max(300)).max(50).optional() }).strict()), async (req, res, next) => { try { send(res, await saveHtmlBlockSettings(req.body)); } catch (error) { next(error); } });

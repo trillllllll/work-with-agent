@@ -762,12 +762,12 @@
   },
   "replyStyle": {
     "title": "Reply style",
-    "description": "Set how the built-in AI assistant writes.",
+    "description": "Set how each built-in assistant writes.",
     "label": "Style instructions",
     "hint": "Applies from the next message after saving. Leave blank for no extra style instructions. Approval rules stay the same. Maximum 1,000 characters.",
     "save": "Save reply style",
     "saving": "Saving…",
-    "saved": "Reply style saved",
+    "saved": "Reply style saved for {{assistant}}",
     "restoreDefault": "Restore default"
   },
   "webSearch": {

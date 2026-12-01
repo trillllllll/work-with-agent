@@ -5,7 +5,7 @@ import { prisma } from '../infrastructure/prisma.js';
 import { ownerSession } from '../test-auth.js';
 import { TaskService } from './workspace.js';
 import { pairSyncDevice, pushSyncOps, readSyncSnapshot, readLive } from './sync-log.js';
-import { localSchemaVersion } from './snapshots.js';
+import { localSchemaVersion, taskSyncSchemaVersion } from './snapshots.js';
 
 const secret = 'sync-secret-should-not-leak';
 const taskIds: string[] = [];
@@ -48,7 +48,7 @@ describe('hub sync for tasks', () => {
       deviceIds.push(response.body.data.deviceId);
       return response.body.data.token as string;
     };
-    const push = (token: string, opId: string, after: Record<string, unknown>) => request(app).post('/api/v1/sync/push').set('Authorization', `Bearer ${token}`).send({ schemaVersion: localSchemaVersion(), ops: [{ opId, entityType: 'task', entityId: created.id, before: base, after }] });
+    const push = (token: string, opId: string, after: Record<string, unknown>) => request(app).post('/api/v1/sync/push').set('Authorization', `Bearer ${token}`).send({ schemaVersion: taskSyncSchemaVersion(), ops: [{ opId, entityType: 'task', entityId: created.id, before: base, after }] });
     const title = await push(await pair('甲'), 'op-title-change-0001', { ...base, title: '甲' });
     const status = await push(await pair('乙'), 'op-status-change-0001', { ...base, status: 'doing' });
     expect(title.body.data.results[0].status).toBe('applied');
@@ -75,7 +75,7 @@ describe('hub sync for tasks', () => {
     const device = await pairSyncDevice('receipt-test'); deviceIds.push(device.deviceId);
     const base = (await prisma.$transaction(tx => readLive(tx, 'task', created.id))).row!;
     const noop = { opId: 'receipt-noop-0001', entityType: 'task', entityId: created.id, before: base, after: base };
-    const push = (ops: typeof noop[]) => pushSyncOps(device.deviceId, { schemaVersion: localSchemaVersion(), ops });
+    const push = (ops: typeof noop[]) => pushSyncOps(device.deviceId, { schemaVersion: taskSyncSchemaVersion(), ops });
     expect((await push([noop])).results[0].seq).toBe(null);
     await prisma.task.update({ where: { id: created.id }, data: { title: '确认丢失后的其他设备修改' } });
     expect((await push([noop])).results[0].status).toBe('duplicate');
@@ -91,14 +91,18 @@ describe('hub sync for tasks', () => {
   });
 
   it('returns one baseline with its log cursor and excludes settings and credentials', async () => {
+    // A peer with the same task schema but without the new app_settings column.
+    const history = await prisma.$queryRaw<{ migration_name: string }[]>`SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name DESC`;
+    const peerVersion = history.find(row => row.migration_name !== '20261202000000_study_reply_style')!.migration_name;
+    expect(localSchemaVersion()).toBe(history[0].migration_name);
     const snapshot = await readSyncSnapshot();
-    expect(snapshot.schemaVersion).toBe(localSchemaVersion());
+    expect(snapshot.schemaVersion).toBe(peerVersion);
     expect(snapshot.entities.task.some(item => taskIds.includes(item.id))).toBe(true);
     expect(Object.keys(snapshot.entities).sort()).toEqual(['tag', 'task', 'topic']);
     expect(JSON.stringify(snapshot)).not.toContain(secret);
-    const unauthorized = await request(app).get(`/api/v1/sync/baseline/snapshot?schemaVersion=${localSchemaVersion()}`);
+    const unauthorized = await request(app).get(`/api/v1/sync/baseline/snapshot?schemaVersion=${taskSyncSchemaVersion()}`);
     expect(unauthorized.status).toBe(401);
-    const authorized = await owner('get', `/api/v1/sync/baseline/snapshot?schemaVersion=${localSchemaVersion()}`);
+    const authorized = await owner('get', `/api/v1/sync/baseline/snapshot?schemaVersion=${peerVersion}`);
     expect(authorized.status).toBe(200);
     expect(authorized.headers['cache-control']).toBe('no-store');
     expect((await owner('get', '/api/v1/sync/baseline/snapshot?schemaVersion=old')).status).toBe(409);
@@ -109,7 +113,7 @@ describe('hub sync for tasks', () => {
     const device = await pairSyncDevice('history-time'); deviceIds.push(device.deviceId);
     const base = (await prisma.$transaction(tx => readLive(tx, 'task', created.id))).row!;
     const after = { ...base, status: 'done', createdAt: '2020-01-02T03:04:05.000Z', completedAt: '2020-02-03T04:05:06.000Z', completedAtEstimated: false };
-    await pushSyncOps(device.deviceId, { schemaVersion: localSchemaVersion(), ops: [{ opId: 'history-time-operation', entityType: 'task', entityId: created.id, before: base, after }] });
+    await pushSyncOps(device.deviceId, { schemaVersion: taskSyncSchemaVersion(), ops: [{ opId: 'history-time-operation', entityType: 'task', entityId: created.id, before: base, after }] });
     expect(await prisma.task.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({ createdAt: after.createdAt, completedAt: after.completedAt, completedAtEstimated: false });
   });
   it('retains missing-reference conflicts without blocking unrelated edits', async () => {
@@ -118,7 +122,7 @@ describe('hub sync for tasks', () => {
     const device = await pairSyncDevice('reference-conflict'); deviceIds.push(device.deviceId);
     const base = (await prisma.$transaction(tx => readLive(tx, 'task', one.id))).row!;
     const other = (await prisma.$transaction(tx => readLive(tx, 'task', two.id))).row!;
-    await pushSyncOps(device.deviceId, { schemaVersion: localSchemaVersion(), ops: [
+    await pushSyncOps(device.deviceId, { schemaVersion: taskSyncSchemaVersion(), ops: [
       { opId: 'reference-conflict-01', entityType: 'task', entityId: one.id, before: base, after: { ...base, title: '正文仍能保存', topicId: 'gone-topic', parentId: 'gone-parent', tagIds: ['gone-tag'] } },
       { opId: 'reference-conflict-02', entityType: 'task', entityId: two.id, before: other, after: { ...other, description: '不受影响' } },
     ] });

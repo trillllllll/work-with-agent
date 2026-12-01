@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { DomainError } from '../domain/task.js';
 import { prisma } from '../infrastructure/prisma.js';
-import { localSchemaVersion } from './snapshots.js';
+import { taskSyncSchemaVersion } from './snapshots.js';
 import { canonicalSyncRow, isCompleteSyncRow, isSyncEntityType, mergeSyncRow, syncFields, syncRowsEqual, type SyncEntityType, type SyncFieldConflict, type SyncRow } from './sync-merge.js';
 
 const now = () => new Date().toISOString();
@@ -120,7 +120,7 @@ export async function pairSyncDevice(name: string) {
 
 export async function syncWorkspaceIdentity() {
   const identity = await prisma.syncWorkspace.upsert({ where: { id: 'workspace' }, create: { id: 'workspace', workspaceId: randomUUID(), createdAt: now() }, update: {} });
-  return { workspaceId: identity.workspaceId, schemaVersion: localSchemaVersion() };
+  return { workspaceId: identity.workspaceId, schemaVersion: taskSyncSchemaVersion() };
 }
 
 const rowSchema = z.record(z.unknown()).nullable();
@@ -138,7 +138,7 @@ export const pushBodySchema = z.object({
 }).strict();
 
 export function assertSchema(schemaVersion: string) {
-  if (schemaVersion !== localSchemaVersion()) throw new DomainError('SCHEMA_MISMATCH', '同步协议版本不一致，请先升级到同一版本', 409);
+  if (schemaVersion !== taskSyncSchemaVersion()) throw new DomainError('SCHEMA_MISMATCH', '同步协议版本不一致，请先升级到同一版本', 409);
 }
 
 function parseStored(value: string | null): SyncRow | null {
@@ -341,7 +341,7 @@ export async function pushSyncOps(deviceId: string, body: z.infer<typeof pushBod
     await tx.syncDevice.update({ where: { id: deviceId }, data: { lastSeenAt: now() } });
     return results;
   });
-  return { schemaVersion: localSchemaVersion(), tip: await currentSyncSeq(), results: outcome };
+  return { schemaVersion: taskSyncSchemaVersion(), tip: await currentSyncSeq(), results: outcome };
 }
 
 /** Only known column additions may be recovered through a fresh baseline. */
@@ -360,7 +360,7 @@ export async function pullSyncOps(after: number, limit: number) {
   }));
   const knownLegacy = ops.some(op => isSyncEntityType(op.entityType) && [op.before, op.after].some(row => isKnownLegacyLogRow(op.entityType as SyncEntityType, row)));
   const recoverable = ops.every(op => isSyncEntityType(op.entityType) && [op.before, op.after].every(row => isCompleteSyncRow(op.entityType as SyncEntityType, row) || isKnownLegacyLogRow(op.entityType as SyncEntityType, row)));
-  const identity = { schemaVersion: localSchemaVersion(), tip: await currentSyncSeq() };
+  const identity = { schemaVersion: taskSyncSchemaVersion(), tip: await currentSyncSeq() };
   // An empty page below tip already means an expired window to both browser and
   // desktop replicas. They load a coherent snapshot and retain pending edits.
   // Never rewrite historical JSON or substitute today's fields into old ops.
@@ -454,7 +454,7 @@ export async function readSyncSnapshot() {
     const tags = await tx.tag.findMany({ orderBy: { id: 'asc' } });
     const tasks = await tx.task.findMany({ include: { tags: true }, orderBy: { id: 'asc' } });
     return {
-      schemaVersion: localSchemaVersion(), tip,
+      schemaVersion: taskSyncSchemaVersion(), tip,
       entities: {
         topic: topics.map(row => ({ id: row.id, row: canonicalSyncRow('topic', row)! })),
         tag: tags.map(row => ({ id: row.id, row: canonicalSyncRow('tag', row)! })),
@@ -492,7 +492,7 @@ export async function offerBaselineRows(deviceId: string, schemaVersion: string,
     await tx.syncDevice.update({ where: { id: deviceId }, data: { lastSeenAt: now() } });
     return results;
   });
-  return { schemaVersion: localSchemaVersion(), tip: await currentSyncSeq(), results: outcome };
+  return { schemaVersion: taskSyncSchemaVersion(), tip: await currentSyncSeq(), results: outcome };
 }
 
 export async function findSyncDevice(token: string) {

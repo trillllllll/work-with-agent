@@ -120,6 +120,35 @@ describe('model settings route policy', () => {
 });
 
 describe('paired model settings through the real app middleware', () => {
+  it('forwards the exact reply-style path and never downgrades a scoped write on an older hub', async () => {
+    await seedLocalSettings();
+    const before = await localSettings();
+    vi.spyOn(replica, 'activeSyncBinding').mockReturnValue({ url: 'http://127.0.0.1:31000', token: 'test', workspaceId: 'synthetic' });
+    vi.spyOn(replica, 'syncBoundReplicaNow').mockResolvedValue({ appliedHubSeq: 0 });
+    vi.spyOn(prisma.syncOutbox, 'count').mockResolvedValue(0);
+    let legacyHub = false;
+    const upstream = vi.fn(async (input: URL, init: RequestInit) => {
+      expect(new Headers(init.headers).get('x-dovun-workspace-id')).toBe('synthetic');
+      expect(init.method).toBe('PATCH');
+      const { replyStyle } = JSON.parse(String(init.body));
+      return legacyHub && !input.pathname.endsWith('/reply-style') ? json(null, 404) : json({ replyStyle });
+    });
+    vi.stubGlobal('fetch', upstream);
+    const paths = ['/api/settings/reply-style', '/API/Settings/reply-style/work', '/api/settings/reply-style/study'];
+    for (const path of paths) {
+      const response = await ownerRequest(app).patch(path).send({ replyStyle: path });
+      expect(response.status).toBe(200);
+      expect(response.body.data.replyStyle).toBe(path);
+    }
+    legacyHub = true;
+    const scoped = paths.slice(1);
+    for (const path of scoped) {
+      expect((await ownerRequest(app).patch(path).send({ replyStyle: '' })).status).toBe(404);
+    }
+    expect(upstream.mock.calls.map(([url]) => url.pathname)).toEqual([...paths, ...scoped].map(path => '/api/v1/sync/relay' + path));
+    expect(await localSettings()).toEqual(before);
+  });
+
   it('creates and activates on the hub, then reads the active model and provider metadata from the hub', async () => {
     await seedLocalSettings();
     const before = await localSettings();
@@ -246,6 +275,23 @@ describe('paired model settings through the real app middleware', () => {
 });
 
 describe('hub admission and unpaired behavior', () => {
+  it('keeps legacy and scoped replica writes isolated on the upgraded hub', async () => {
+    vi.spyOn(replica, 'activeSyncBinding').mockReturnValue(null);
+    const device = await pairSyncDevice('reply-style-test');
+    deviceIds.push(device.deviceId);
+    const { workspaceId } = await syncWorkspaceIdentity();
+    const path = '/api/v1/sync/relay/api/settings/reply-style';
+    const save = (suffix: string, replyStyle: string) => supertest(app).patch(path + suffix)
+      .set('Authorization', `Bearer ${device.token}`).set('X-Dovun-Workspace-Id', workspaceId).send({ replyStyle });
+    expect((await save('/study', '')).status).toBe(200);
+    expect((await save('', 'old desktop')).status).toBe(200);
+    expect(await localSettings()).toMatchObject({ replyStyle: 'old desktop', studyReplyStyle: '' });
+    expect((await save('/study', 'study only')).status).toBe(200);
+    const read = await supertest(app).get(path + '/work').set('Authorization', `Bearer ${device.token}`).set('X-Dovun-Workspace-Id', workspaceId);
+    expect(read.body.data.replyStyle).toBe('old desktop');
+    expect(await localSettings()).toMatchObject({ replyStyle: 'old desktop', studyReplyStyle: 'study only' });
+  });
+
   it('admits exact replica model writes with workspace scoping and denies CLI or unsupported shapes', async () => {
     vi.spyOn(replica, 'activeSyncBinding').mockReturnValue(null);
     vi.stubGlobal('fetch', vi.fn(async () => providerOk()));

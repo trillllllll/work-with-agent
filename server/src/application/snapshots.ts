@@ -31,10 +31,20 @@ function migrationsRoot() {
   return join(serverRoot(), 'prisma', 'migrations');
 }
 
-/** The newest migration shipped with this build, e.g. 20261013020000_library_search_layout. */
-export function localSchemaVersion() {
-  const names = existsSync(migrationsRoot()) ? readdirSync(migrationsRoot()).filter((name) => /^\d{14}_/.test(name)).sort() : [];
+function newestMigration(exclude?: string) {
+  const root = migrationsRoot();
+  const names = existsSync(root) ? readdirSync(root).filter(name => /^\d{14}_/.test(name) && name !== exclude).sort() : [];
   return names.at(-1) ?? 'unknown';
+}
+
+/** Full database snapshots include app_settings. */
+export function localSchemaVersion() {
+  return newestMigration();
+}
+
+/** App settings never enter task sync. Keep its wire version across this settings-only upgrade. */
+export function taskSyncSchemaVersion() {
+  return newestMigration('20261202000000_study_reply_style');
 }
 
 export function databasePath() {
