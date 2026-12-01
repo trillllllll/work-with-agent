@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
-import { drawerSettleDuration, drawerSettlesOpen, VelocityTracker } from './navigation-drawer-motion.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { drawerSettleDuration, drawerSettlesOpen, NavigationDrawerMotion, VelocityTracker } from './navigation-drawer-motion.js';
 
 describe('drawerSettlesOpen', () => {
   it('opens on a rightward flick that travelled far enough', () => {
@@ -53,4 +53,40 @@ describe('VelocityTracker', () => {
     tracker.push(200, 320);
     expect(tracker.velocity(205)).toBeCloseTo(0.2);
   });
+});
+
+
+describe('left and right drawer motion', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  for (const side of ['left', 'right'] as const) {
+    it(`paints the ${side} sheet under the finger and restores its starting state on cancel`, () => {
+      const node = () => Object.assign(new EventTarget(), {
+        offsetWidth: 280, dataset: {}, children: [], style: { setProperty: vi.fn() },
+      });
+      const sheet = node(), veil = node();
+      vi.stubGlobal('window', globalThis);
+      vi.stubGlobal('matchMedia', () => ({ matches: true }));
+      vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { callback(); return 1; });
+      vi.stubGlobal('cancelAnimationFrame', () => {});
+      const motion = new NavigationDrawerMotion(side);
+      motion.onClosed = vi.fn();
+      motion.beginDrag();
+      motion.setSheet(sheet as unknown as HTMLElement);
+      motion.setVeil(veil as unknown as HTMLElement);
+      motion.drag(200);
+      expect(sheet.style.setProperty).toHaveBeenLastCalledWith('--nav-drawer-x', side === 'left' ? '-80px' : '80px');
+      expect(veil.style).toHaveProperty(side, '199px');
+      motion.release(2, true);
+      expect(motion.onClosed).toHaveBeenCalledOnce();
+      motion.drag(200);
+      motion.release(0, false);
+      expect(sheet.style.setProperty).toHaveBeenLastCalledWith('--nav-drawer-x', '0px');
+      motion.drag(10);
+      motion.release(-2, true);
+      expect(sheet.style.setProperty).toHaveBeenLastCalledWith('--nav-drawer-x', '0px');
+      expect(motion.onClosed).toHaveBeenCalledOnce();
+      motion.setSheet(null);
+      motion.setVeil(null);
+    });
+  }
 });

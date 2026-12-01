@@ -1,3 +1,4 @@
+import type { MobileContextDrawer } from '@/components/layout/MobileNavigationDrawer.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { Checkbox } from '@/components/ui/checkbox.js';
 import { Surface } from '@/components/ui/surface.js';
@@ -61,7 +62,7 @@ export function HandoffPanel({ task, disabled = false }: { task: Task; disabled?
     {Boolean(list.data?.length) && <Surface tone="sheet" className="workspace-rows">{list.data!.map((handoff) => <HandoffCard key={handoff.id} handoff={handoff} task={task} />)}</Surface>}
   </section>;
 }
-export function RunsPage() {
+export function RunsPage({ mobileDrawer }: { mobileDrawer?: MobileContextDrawer }) {
   const [filterTarget, setFilterTarget] = useState<HTMLDivElement | null>(null);
   const { t } = useTranslation('workspace');
   const { query, setQuery } = useHashRoute();
@@ -69,7 +70,7 @@ export function RunsPage() {
   const tabs = [
     { id: 'orchestrations', label: t('runs.tabOrchestrations') },
     { id: 'handoffs', label: t('runs.tabHandoffs') },
-    { id: 'sessions', label: t('harness.tab') },
+    ...(!mobileDrawer ? [{ id: 'sessions', label: t('harness.tab') }] : []),
     { id: 'stats', label: t('runs.tabStats') },
   ];
   const navigation = <div role="tablist" aria-label={t('handoff.runsTitle')} className="flex gap-2 overflow-x-auto">
@@ -77,9 +78,9 @@ export function RunsPage() {
       aria-selected={tab === id} data-testid={'runs-tab-' + id} className="shrink-0 px-3 py-1 text-sm"
       onClick={() => setQuery({ tab: id, sessionId: null })}>{label}</Button>)}
   </div>;
-  if (tab === 'sessions') return <HarnessSessions id={query.sessionId} harness={query.harness} project={query.project} navigation={navigation}
-    open={(sessionId) => setQuery({ sessionId: sessionId ?? null }, sessionId && !query.sessionId ? 'push' : 'replace')}
-    selectHarness={(harness) => setQuery({ harness, sessionId: null })}
+  if (tab === 'sessions') return <HarnessSessions id={query.sessionId} harness={query.harness} project={query.project} navigation={navigation} mobileDrawer={mobileDrawer}
+    open={(sessionId, scope) => setQuery({ sessionId: sessionId ?? null, ...(scope && { harness: scope.harness, project: scope.project ?? null }) }, sessionId && !query.sessionId ? 'push' : 'replace')}
+    selectHarness={(harness, fromChooser) => setQuery({ harness, sessionId: null, ...(fromChooser || !harness ? { project: null } : {}) }, fromChooser ? 'push' : 'replace')}
     selectProject={(project) => setQuery({ project, sessionId: null })} />;
   return <section className="workspace-page mx-auto max-w-5xl space-y-5 p-5 sm:p-7">
     <header className="flex items-center justify-between gap-2"><h1 className="text-2xl font-semibold">{t('handoff.runsTitle')}</h1><div className="min-w-0" ref={setFilterTarget} /></header>

@@ -1,6 +1,7 @@
 .app-main:has(> .harness-workspace) {
   overflow: hidden;
   scrollbar-gutter: auto;
+  touch-action: auto; /* Nested code and table scrollers own their native horizontal pan. */
 }
 
 .harness-workspace { container: harness-workspace / inline-size; }
@@ -86,7 +87,7 @@
 .harness-thread-title h2 { margin: 0; }
 .harness-thread-pills { display: flex; flex: none; align-items: center; gap: 6px; }
 /* 返回键在共用头部的左上角，触控目标与 AI 助手头部按钮一致。 */
-.harness-thread .assistant-header .harness-thread-back,
+.harness-thread .assistant-header :is(.harness-thread-back, .harness-thread-global),
 .harness-thread .assistant-header [data-testid='harness-more-actions'] { min-inline-size: 44px; min-block-size: 44px; }
 /* 返回键在所有宽度都保留在左上角；桌面上侧栏入口和标题菜单只是额外的回列表方式。 */
 @media (max-width: 640px) { .harness-thread-pills { gap: 2px; } }
@@ -101,4 +102,10 @@
   background: color-mix(in srgb, color-mix(in srgb, var(--primary) 4%, var(--assistant-glass-base)) 88%, transparent);
   backdrop-filter: blur(var(--assistant-glass-blur)) saturate(1.4);
   -webkit-backdrop-filter: blur(var(--assistant-glass-blur)) saturate(1.4);
+}
+
+.assistant-navigation-sheet[data-side='right'] > .harness-list-pane { flex: 1; min-height: 0; background: transparent; }
+.harness-list-toolbar[hidden] { display: none; }
+@media (max-width: 1023px) {
+  .harness-thread-title[data-context-trigger], .harness-list-header button { min-width: 44px; min-height: 44px; }
 }

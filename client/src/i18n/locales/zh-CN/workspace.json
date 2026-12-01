@@ -352,6 +352,9 @@
     "batchMissing": "找不到这条回顾记录。"
   },
   "harness": {
+    "chooseHarness": "选择 Harness",
+    "contextSessions": "当前 Harness 的会话",
+    "closePanel": "关闭会话列表",
     "summary": {
       "commands": "运行 {{count}} 条命令",
       "files": "修改 {{count}} 个文件",

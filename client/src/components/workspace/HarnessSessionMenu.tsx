@@ -30,9 +30,9 @@ type RecentList = {
 export type RecentHarnessMenuSession = HarnessMenuSession & { target: HarnessSessionTarget };
 
 /** 跨 Harness 的最近会话（不含归档）。侧栏入口和对话标题共用同一个查询。 */
-export function useRecentHarnessSessions() {
+export function useRecentHarnessSessions(enabled = true) {
   const list = useQuery({
-    queryKey: ['harness-sessions', 'recent-entry'],
+    queryKey: ['harness-sessions', 'recent-entry'], enabled,
     queryFn: ({ signal }) => api<RecentList>('/api/v1/harness-sessions?order=recent', { signal }),
     refetchInterval: 15_000,
     retry: false,

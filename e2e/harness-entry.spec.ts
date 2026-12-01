@@ -1,3 +1,4 @@
+import { devices, type CDPSession } from '@playwright/test';
 import { test, expect, type Page } from './fixtures.js';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 
@@ -21,7 +22,7 @@ type FixtureSession = {
   id: string; nodeId: string; nodeName: string; online: boolean; projectName: string; threadId: string; epoch: number;
   status: string; error: string | null; startCommandId: string; harness: string; locationId: string; title: string;
   activity: 'approval' | 'running' | null; updatedAt: string; archived?: boolean; historyAvailable: boolean;
-  settingsAvailable: boolean; workspaceAvailable: boolean; messageOriginAvailable: boolean; pinned?: boolean;
+  settingsAvailable: boolean; workspaceAvailable: boolean; messageOriginAvailable: boolean; pinned?: boolean; reply?: string;
 };
 function fixtureSessions(offlineMostRecent = false): FixtureSession[] {
   const base = {
@@ -47,7 +48,7 @@ function detail(session: FixtureSession) {
       view: {
         messages: [
           { id: 'message-user-' + session.id, turnId: 'turn-' + session.id, role: 'user', text: '历史锚点：' + session.title, order: 1 },
-          { id: 'message-assistant-' + session.id, turnId: 'turn-' + session.id, role: 'assistant', text: '同一 Harness 会话的虚构历史', order: 2 },
+          { id: 'message-assistant-' + session.id, turnId: 'turn-' + session.id, role: 'assistant', text: session.reply ?? '同一 Harness 会话的虚构历史', order: 2 },
         ],
         turn: null, approvals: [], error: null,
       },
@@ -74,7 +75,7 @@ async function mockHarness(page: Page, options: { offlineMostRecent?: boolean; l
     return route.fulfill({ json: { data: detail(session) } });
   });
   await page.route(/\/api\/v1\/harness-sessions\/[^/]+\/events(?:\?.*)?$/, route => route.abort());
-  await page.route(/\/api\/v1\/harness-sessions\/native\/index(?:\?.*)?$/, route => route.fulfill({ json: { data: { nextCursor: {} } } }));
+  await page.route(/\/api\/v1\/harness-sessions\/native\/index(?:\?.*)?$/, route => route.fulfill({ json: { data: { nextCursor: null } } }));
   await page.route(/\/api\/projects(?:\?.*)?$/, route => route.fulfill({ json: { data: [] } }));
 }
 
@@ -116,6 +117,9 @@ test('desktop sidebar footer resumes the last Harness session and reuses the rea
   // 并排时列表已在旁边：保留打开的会话，列表滚到当前行。
   await expect(page).toHaveURL(/sessionId=session-claude/);
   await expect(page.locator('[data-session-id="session-claude"] .harness-session-row-open')).toBeInViewport();
+  const collaboration = page.locator('.sidebar-nav details').filter({ has: page.locator('summary').filter({ hasText: 'AI 协作' }) });
+  await expect(collaboration).not.toHaveAttribute('open');
+  await collaboration.locator('summary').click();
   await expect(page.getByRole('button', { name: 'AI 执行', exact: true })).not.toHaveAttribute('aria-current', 'page');
   await page.goto('/#/runs?tab=sessions');
   await page.getByRole('combobox', { name: 'Harness', exact: true }).selectOption('claude');
@@ -134,7 +138,7 @@ test('desktop sidebar footer resumes the last Harness session and reuses the rea
   await page.screenshot({ path: testInfo.outputPath('desktop-harness-entry.png'), fullPage: true });
 });
 
-test('390px More page opens the list and continues the latest permitted unarchived session across Harnesses', async ({ page }, testInfo) => {
+test('390px More page opens the Harness chooser and continues the latest permitted unarchived session across Harnesses', async ({ page }, testInfo) => {
   await mockHarness(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const recentRequest = page.waitForRequest(request => {
@@ -153,6 +157,7 @@ test('390px More page opens the list and continues the latest permitted unarchiv
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: testInfo.outputPath('phone-390-harness-entry.png'), fullPage: true });
   await main.click();
+  await expect(page.getByRole('heading', { name: '选择 Harness' })).toBeVisible();
   await expect(page).toHaveURL(/#\/runs\?tab=sessions$/);
   await page.goto('/#/more');
   await recent.click();
@@ -221,6 +226,7 @@ test('recent-list refresh failure cannot open an old cached session', async ({ p
   await expect(recent).toContainText('暂时无法读取最近会话', { timeout: 20_000 });
   await expect(recent).not.toHaveAttribute('data-session-id');
   await recent.click();
+  await expect(page.getByRole('heading', { name: '选择 Harness' })).toBeVisible();
   await expect(page).toHaveURL(/#\/runs\?tab=sessions$/);
 });
 
@@ -342,6 +348,7 @@ test('recent API and list keep activity order and separate cursors across view s
       pageRequests.clear();
       await page.setViewportSize({ width, height: 844 });
       await page.goto('/#/runs?tab=sessions');
+      if (width === 390) await page.getByRole('button', { name: 'Codex', exact: true }).click();
       const sessionRows = page.locator('.harness-session-group .workspace-row');
       const more = page.getByRole('button', { name: '加载更多会话' });
       const projectView = page.getByRole('button', { name: '按项目', exact: true });
@@ -375,5 +382,211 @@ test('recent API and list keep activity order and separate cursors across view s
     }
   } finally {
     await e2eDatabase.harnessSession.deleteMany({ where: { id: { startsWith: prefix } } });
+  }
+});
+
+type Point = { x: number; y: number };
+async function touchDrag(cdp: CDPSession, from: Point, to: Point, mid?: () => Promise<void>, cancel = false) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...from, id: 1 }] });
+  for (let i = 1; i <= 12; i++) {
+    const x = from.x + (to.x - from.x) * i / 12, y = from.y + (to.y - from.y) * i / 12;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y, id: 1 }] });
+    if (i === 4) await mid?.();
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+}
+
+test.describe('Android Harness navigation', () => {
+  test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 1, userAgent: devices['Pixel 7'].userAgent });
+  for (const width of [320, 390]) for (const theme of ['light', 'dark'] as const) {
+    test(`${width}px ${theme} — scoped drawers, native scrolling and history`, async ({ page }, testInfo) => {
+      test.setTimeout(65_000);
+      const sessions = fixtureSessions();
+      const paragraphs = Array.from({ length: 50 }, (_, i) => '合成段落 ' + i + '，用于滚动这条历史。');
+      sessions[2].reply = [...paragraphs, '```text\n' + 'sample-field '.repeat(30) + '\n```', ...paragraphs].join('\n\n');
+      const writes: string[] = [];
+      page.on('request', req => {
+        const path = new URL(req.url()).pathname;
+        if (path.startsWith('/api/v1/harness-sessions') && req.method() !== 'GET' && !path.endsWith('/native/index')) writes.push(req.method() + ' ' + path);
+      });
+      await mockHarness(page, { sessions });
+      await page.setViewportSize({ width, height: 780 });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: theme === 'dark' ? 'reduce' : 'no-preference' });
+      await page.goto('/#/more');
+      await expect(page.locator('html')).toHaveClass(new RegExp('(?:^| )' + theme + '(?: |$)'));
+      await page.getByTestId('more-harness-sessions').click();
+      const chooser = page.getByRole('heading', { name: '选择 Harness', exact: true });
+      await expect(chooser).toBeVisible();
+      const cdp = await page.context().newCDPSession(page);
+      const left = page.locator('.assistant-navigation-sheet[data-side=left]');
+      const right = page.getByRole('dialog').and(page.locator('.assistant-navigation-sheet[data-side=right]'));
+      const drawers = page.locator('.assistant-navigation-sheet');
+      const chat = page.locator('.harness-thread');
+      const trigger = chat.getByRole('button', { name: '当前 Harness 的会话' });
+      const row = (id: string) => page.locator('.harness-session-row[data-session-id="' + id + '"] .harness-session-row-open');
+      const swipe = (a: number, b: number, mid?: () => Promise<void>, cancel = false) =>
+        touchDrag(cdp, { x: a, y: 295 }, { x: b, y: 295 }, mid, cancel);
+      const start = 40, end = width - 40;
+      async function partial(side: 'left' | 'right') {
+        const sheet = side === 'left' ? left : right;
+        await expect(drawers).toHaveCount(1);
+        await expect(sheet).toHaveAttribute('data-dragging', '');
+        const b = (await sheet.boundingBox())!;
+        const hidden = side === 'left' ? -b.x : b.x + b.width - width;
+        expect(hidden).toBeGreaterThan(8);
+        expect(hidden).toBeLessThan(b.width - 8);
+      }
+      async function opened(side: 'left' | 'right') {
+        await expect(drawers).toHaveCount(1);
+        await expect.poll(async () => {
+          const b = await (side === 'left' ? left : right).boundingBox();
+          return b ? Math.abs(side === 'left' ? b.x : b.x + b.width - width) : Infinity;
+        }).toBeLessThan(2);
+      }
+      await swipe(end, start);
+      await expect(drawers).toHaveCount(0);
+      await page.getByRole('button', { name: 'Codex', exact: true }).tap();
+      await expect(page.getByRole('heading', { name: 'Codex', exact: true })).toBeVisible();
+      await swipe(end, start);
+      await expect(drawers).toHaveCount(0);
+      await row('session-codex').tap();
+      await expect(trigger).toBeEnabled();
+      await expect(chat.locator('header')).toHaveCount(1);
+      for (const control of [trigger, chat.getByRole('button', { name: '主导航' })]) {
+        const bounds = (await control.boundingBox())!;
+        expect(bounds.width).toBeGreaterThanOrEqual(44);
+        expect(bounds.height).toBeGreaterThanOrEqual(44);
+      }
+      for (const [a, b] of [[4, end], [width - 4, start]]) {
+        await swipe(a, b);
+        await expect(drawers).toHaveCount(0);
+      }
+      const input = chat.getByRole('textbox', { name: '输入消息' });
+      await input.fill('合成草稿');
+      const field = (await input.boundingBox())!;
+      await touchDrag(cdp, { x: field.x + field.width * .75, y: field.y + field.height / 2 },
+        { x: field.x + field.width * .25, y: field.y + field.height / 2 });
+      await expect(drawers).toHaveCount(0);
+      await expect(input).toHaveValue('合成草稿');
+      await input.blur();
+      const text = chat.getByText('同一 Harness 会话的虚构历史', { exact: true });
+      await text.evaluate(el => { getSelection()!.setBaseAndExtent(el, 0, el, el.childNodes.length); });
+      expect(await page.evaluate(() => getSelection()?.toString())).toContain('虚构历史');
+      await swipe(end, start);
+      await expect(drawers).toHaveCount(0);
+      await page.evaluate(() => getSelection()?.removeAllRanges());
+      await swipe(end, start, () => partial('right'), true);
+      await expect(drawers).toHaveCount(0);
+      await swipe(start, end, () => partial('left'));
+      await opened('left');
+      await left.locator('.assistant-navigation-close').tap();
+      await expect(drawers).toHaveCount(0);
+      await swipe(end, start, () => partial('right'));
+      await opened('right');
+      await expect(right).toHaveAccessibleName('当前 Harness 的会话');
+      await expect(right.locator('.harness-session-row')).toHaveCount(2);
+      await expect(right.getByText('最近的 Claude 会话')).toHaveCount(0);
+      await expect(row('session-codex')).toHaveAttribute('aria-current', 'page');
+      // Drag the open panel toward its own edge. It can dismiss, never handing off to global navigation.
+      await swipe(start + 36, end, async () => { await expect(left).toHaveCount(0); });
+      await expect(drawers).toHaveCount(0);
+      await trigger.tap();
+      await opened('right');
+      await page.screenshot({ path: testInfo.outputPath('context-' + width + '-' + theme + '.png') });
+      await row('session-offline').tap();
+      await expect(drawers).toHaveCount(0);
+      await expect(chat).toHaveAttribute('data-session-id', 'session-offline');
+      await expect(page).toHaveURL(/harness=codex/);
+      const hash = new URL(page.url()).hash;
+      await trigger.tap();
+      await opened('right');
+      await right.getByRole('button', { name: '选择 Harness' }).tap();
+      await right.getByRole('button', { name: 'Claude Code', exact: true }).tap();
+      await expect(right.locator('.harness-session-row')).toHaveCount(1);
+      await right.getByRole('button', { name: '关闭会话列表' }).tap();
+      await expect(drawers).toHaveCount(0);
+      expect(new URL(page.url()).hash).toBe(hash);
+      await expect(trigger).toBeFocused();
+
+      // Let the *native* vertical pan finish before starting a second touch stream.
+      const scroller = chat.locator('[data-chat-scroll]');
+      const code = scroller.locator('pre').filter({ hasText: 'sample-field' });
+      await expect(code).toHaveCount(1);
+      await scroller.evaluate(el => { el.scrollTop = 0; });
+      await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(0);
+      const bounds = (await scroller.boundingBox())!;
+      const y = Math.round(bounds.y + bounds.height * 0.66);
+      const pan = await scroller.evaluateHandle(el => {
+        const state = { moved: false, ended: false };
+        const onScroll = () => { if (el.scrollTop > 20) state.moved = true; };
+        const onEnd = () => {
+          if (!state.moved) return;
+          state.ended = true;
+          el.removeEventListener('scroll', onScroll);
+          el.removeEventListener('scrollend', onEnd);
+        };
+        el.addEventListener('scroll', onScroll);
+        el.addEventListener('scrollend', onEnd);
+        return state;
+      });
+      await touchDrag(cdp, { x: width / 2, y }, { x: width / 2, y: y - 130 });
+      await expect.poll(() => pan.evaluate(s => s.ended)).toBe(true);
+      expect(await scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(20);
+      await expect(drawers).toHaveCount(0);
+      await code.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const sample = await code.evaluate(el => {
+        const b = el.getBoundingClientRect(), parent = el.closest('[data-chat-scroll]')!.getBoundingClientRect();
+        const y = (Math.max(0, b.top, parent.top) + Math.min(innerHeight, b.bottom, parent.bottom)) / 2;
+        // The Markdown renderer places a copy button over the upper right of each block.
+        const a = Math.min(innerWidth - 30, b.right - 54), z = Math.max(30, b.left + 12);
+        return { from: { x: a, y }, to: { x: z, y }, hits: el.contains(document.elementFromPoint(a, y)),
+          scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, viewport: b.toJSON(), parent: parent.toJSON() };
+      });
+      expect(sample.hits, JSON.stringify(sample)).toBe(true);
+      expect(sample.scrollWidth).toBeGreaterThan(sample.clientWidth);
+      expect(sample.from.x - sample.to.x).toBeGreaterThan(60);
+      expect(await code.evaluate(el => el.scrollLeft)).toBe(0);
+      await touchDrag(cdp, sample.from, sample.to);
+      await expect.poll(() => code.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+      await expect(drawers).toHaveCount(0);
+
+      await trigger.tap();
+      await opened('right');
+      await expect(right.getByRole('heading', { name: 'Codex', exact: true })).toBeVisible();
+      await right.getByRole('button', { name: '选择 Harness' }).tap();
+      await right.getByRole('button', { name: 'Claude Code', exact: true }).tap();
+      await row('session-claude').tap();
+      await expect(drawers).toHaveCount(0);
+      await expect(page).toHaveURL(/harness=claude/);
+      await expect(chat).toHaveAttribute('data-session-id', 'session-claude');
+      await page.goBack();
+      await expect(page.getByRole('heading', { name: 'Codex', exact: true })).toBeVisible();
+      await page.goForward();
+      await expect(chat).toHaveAttribute('data-session-id', 'session-claude');
+
+      // Older links don't always have a provider. Even a stale hint must yield to the detail.
+      for (const suffix of ['', '&harness=codex&project=location-docs']) {
+        await page.goto('/#/runs?tab=sessions&sessionId=session-claude' + suffix);
+        await trigger.tap();
+        await opened('right');
+        await expect(right.getByRole('heading', { name: 'Claude Code', exact: true })).toBeVisible();
+        await expect(right.locator('.harness-session-row')).toHaveCount(1);
+        await expect(row('session-claude')).toHaveAttribute('aria-current', 'page');
+        await page.keyboard.press('Escape');
+        await expect(drawers).toHaveCount(0);
+      }
+      await chat.getByRole('button', { name: '主导航' }).tap();
+      await opened('left');
+      await left.getByTestId('sidebar-harness-sessions').tap();
+      await expect(chooser).toBeVisible();
+      await expect(drawers).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await cdp.send('Input.synthesizePinchGesture', {
+        x: width / 2, y: 260, scaleFactor: 1.4, relativeSpeed: 500, gestureSourceType: 'touch',
+      });
+      await expect.poll(() => page.evaluate(() => visualViewport?.scale ?? 1)).toBeGreaterThan(1);
+      await expect(drawers).toHaveCount(0);
+      expect(writes).toEqual([]);
+    });
   }
 });

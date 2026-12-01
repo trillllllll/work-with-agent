@@ -100,3 +100,13 @@
   -webkit-backdrop-filter: none;
   background: linear-gradient(90deg, rgb(0 0 0 / var(--glass-scrim-dim)), rgb(0 0 0 / calc(var(--glass-scrim-dim) * 0.25)));
 }
+
+@media (max-width: 1023px) {
+  .assistant-navigation-sheet.glass-overlay[data-side="right"] {
+    inset: 0 0 0 auto !important; /* Mirrors the shared sheet's important left inset. */
+    border-radius: 18px 0 0 18px;
+    border-right: 0; border-left: 1px solid var(--glass-border);
+    background: var(--surface-panel-paint);
+  }
+  .assistant-navigation-veil[data-side="right"] > i { transform: scaleX(-1); }
+}

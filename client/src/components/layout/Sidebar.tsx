@@ -17,12 +17,12 @@ import { SidebarScroll } from '@/components/layout/SidebarScroll.js';
 import { CompactNavScroll } from '@/components/layout/CompactNavScroll.js';
 
 type SidebarProps = {
-  compact?: boolean; route: View; page: View; topics: Topic[]; topicsLoading: boolean;
+  mobile?: boolean; compact?: boolean; route: View; page: View; topics: Topic[]; topicsLoading: boolean;
   selectedTopicId: string; onNavigate: (view: View) => void; onOpenHarness: (target?: HarnessSessionTarget) => void; harnessActive: boolean; onOpenAssistant: () => void; assistantOpen: boolean;
   onSelectTopic: (id: string) => void; onEditTopic: (topic: Topic) => void; onNewTopic: () => void;
 };
 
-export function Sidebar({ compact, route, page, topics, topicsLoading, selectedTopicId, onNavigate, onOpenHarness, harnessActive, onOpenAssistant, assistantOpen, onSelectTopic, onEditTopic, onNewTopic }: SidebarProps) {
+export function Sidebar({ mobile, compact, route, page, topics, topicsLoading, selectedTopicId, onNavigate, onOpenHarness, harnessActive, onOpenAssistant, assistantOpen, onSelectTopic, onEditTopic, onNewTopic }: SidebarProps) {
   const { t } = useTranslation(['settings', 'app', 'workspace']);
   const recent = useRecentHarnessSessions();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -37,12 +37,12 @@ export function Sidebar({ compact, route, page, topics, topicsLoading, selectedT
       {compact && view === 'proposals' && Boolean(pending) && <span className="dovun-rail-badge" />}
     </Button>;
   };
-  // Harness 和 AI 助手一样是固定入口：放在底部，不受分组折叠影响；点一次回到上次打开的会话。
+  // Harness 和 AI 助手一样是固定入口：放在底部，不受分组折叠影响；手机先选 Harness，桌面回到上次打开的会话。
   const HarnessIcon = harnessItem.icon;
   const attention = recent.sessions.filter(session => harnessSessionStatus(session, t)?.tone === 'warning').length;
   const harnessLink = <div className="sidebar-harness-row" key="harness">
     <Button variant="row" size="bare" type="button" title={harnessItem.label} aria-label={harnessItem.label} aria-current={harnessActive ? 'page' : undefined} data-active={harnessActive || undefined}
-      className="sidebar-link min-w-0 flex-1" data-testid="sidebar-harness-sessions" onClick={() => onOpenHarness(resumeHarnessTarget(recent.sessions))}>
+      className="sidebar-link min-w-0 flex-1" data-testid="sidebar-harness-sessions" onClick={() => onOpenHarness(mobile ? undefined : resumeHarnessTarget(recent.sessions))}>
       <HarnessIcon aria-hidden className="size-4" strokeWidth={1.75} />
       {!compact && <span className="min-w-0 flex-1 truncate">{harnessItem.label}</span>}
       {attention > 0 && <span className={compact ? 'dovun-rail-badge' : 'sidebar-harness-dot'} role="status" aria-label={t('workspace:harness.waitingApproval') + ' ' + attention} />}
@@ -71,7 +71,7 @@ export function Sidebar({ compact, route, page, topics, topicsLoading, selectedT
             {sectionTitle(group.id)}
             {groupItems(group.id, views)}
           </section>;
-          const open = expanded[group.id] ?? group.views.some(view => view === route);
+          const open = expanded[group.id] ?? group.views.some(view => view === route && !(view === 'runs' && harnessActive));
           return <Disclosure key={group.id} className="dovun-nav-group dovun-nav-disclosure" open={open}>
             <DisclosureTrigger className="sidebar-section" onClick={event => { event.preventDefault(); setExpanded(current => ({ ...current, [group.id]: !open })); }}>
               <span>{t(`app:groups.${group.id}`)}</span><ChevronRight className="size-3.5" aria-hidden />

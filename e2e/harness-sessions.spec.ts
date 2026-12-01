@@ -102,7 +102,7 @@ test('opens a project ZCode history on a phone and continues its original sessio
     } });
     const phone = await context.newPage();
     await phone.goto(listUrl);
-    const choice = phone.getByRole('radio', { name: 'ZCode', exact: true });
+    const choice = phone.getByRole('button', { name: 'ZCode', exact: true });
     await expect(choice).toBeVisible({ timeout: 18_000 });
     await choice.tap();
     const original = phone.getByRole('button', { name: /Mac 上的原 ZCode 对话/ });
@@ -270,9 +270,8 @@ test('opens a project OpenCode history on a phone and continues its original ses
     } });
     const phone = await context.newPage();
     await phone.goto(listUrl);
-    const harnessPicker = phone.getByRole('combobox', { name: 'Harness', exact: true });
-    await harnessPicker.selectOption('opencode');
-    await expect(harnessPicker).toHaveValue('opencode');
+    await phone.getByRole('button', { name: 'OpenCode', exact: true }).tap();
+    await expect(phone.getByRole('heading', { name: 'OpenCode', exact: true })).toBeVisible();
     const original = phone.getByRole('button', { name: /^Mac 上的原 OpenCode 对话(?:\s|$)/ });
     await expect(original).toBeVisible({ timeout: 18_000 });
     await original.tap();
@@ -434,7 +433,7 @@ test('opens a project DSH history on a phone and continues its original session'
     } });
     const phone = await context.newPage();
     await phone.goto(listUrl);
-    await phone.getByRole('radio', { name: 'DSH', exact: true }).tap();
+    await phone.getByRole('button', { name: 'DSH', exact: true }).tap();
     const original = phone.getByRole('button', { name: /Mac 上的原 DSH 对话/ });
     await expect(original).toBeVisible({ timeout: 18_000 });
     await original.tap();
@@ -521,7 +520,7 @@ test('opens Kimi Code history, approves a native tool, and continues on a phone'
     } });
     const phone = await context.newPage();
     await phone.goto(listUrl);
-    await phone.getByRole('radio', { name: 'Kimi Code', exact: true }).tap();
+    await phone.getByRole('button', { name: 'Kimi Code', exact: true }).tap();
     const original = phone.getByRole('button', { name: /Mac 上的原 Kimi 对话/ });
     await expect(original).toBeVisible({ timeout: 18_000 });
     await original.tap();
@@ -647,9 +646,8 @@ test('desktop and phone open and control the same Harness session', async ({ bro
 
     const phone = await phoneContext.newPage();
     await phone.goto(listUrl);
-    const phoneHarness = phone.getByRole('radiogroup', { name: 'Harness' });
-    await expect(phoneHarness.getByRole('radio', { name: 'Codex' })).toBeChecked();
-    await expect(phoneHarness.locator('select')).toHaveCount(0);
+    await phone.getByRole('button', { name: 'Codex', exact: true }).tap();
+    await expect(phone.getByRole('heading', { name: 'Codex', exact: true })).toBeVisible();
     await phone.getByRole('button', { name: '新建会话' }).tap();
     const phoneDialog = phone.getByRole('dialog', { name: '新建会话' });
     const phoneProject = phoneDialog.getByRole('radio', { name: /会话测试项目.*测试电脑/ });
@@ -663,7 +661,7 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await phoneDialog.getByRole('button', { name: '取消' }).tap();
     await expect(phoneDialog).toBeHidden();
 
-    await phone.locator('.harness-session-page header').getByRole('button', { name: /^更多/ }).tap();
+    await phone.locator('.harness-list-header').getByRole('button', { name: /^更多/ }).tap();
     await phone.getByRole('menuitem', { name: '选择项目', exact: true }).tap();
     const projectPicker = phone.getByRole('dialog');
     await projectPicker.getByRole('button', { name: '测试电脑', exact: true }).tap();
@@ -690,7 +688,7 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await projectPicker.getByRole('button', { name: '添加此目录' }).tap();
     await trust.getByRole('button', { name: '信任并添加', exact: true }).tap();
     await expect(projectPicker).toBeHidden();
-    await expect(phone.locator('.harness-session-page header').getByRole('button', { name: /^更多/ })).toHaveAccessibleName(/手机自选项目/);
+    await expect(phone.locator('.harness-list-header').getByRole('button', { name: /^更多/ })).toHaveAccessibleName(/手机自选项目/);
     await phone.reload();
     await expect(phone.getByText('「手机自选项目」还没有 Codex 会话。')).toBeVisible();
     const savedId = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('project');
@@ -700,9 +698,9 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     }
 
     await page.goto(listUrl);
-    const harness = page.getByRole('radiogroup', { name: 'Harness' });
-    await expect(harness.getByRole('radio')).toHaveCount(1);
-    await expect(harness.getByRole('radio', { name: 'Codex' })).toBeChecked();
+    const harness = page.getByRole('combobox', { name: 'Harness', exact: true });
+    await expect(harness.locator('option')).toHaveCount(1);
+    await expect(harness).toHaveValue('codex');
     await page.getByRole('button', { name: '新建会话' }).click();
     const dialog = page.getByRole('dialog', { name: '新建会话' });
     const location = dialog.getByRole('radiogroup', { name: '本机项目' }).getByRole('radio', { name: /手机自选项目.*测试电脑/ });
@@ -719,24 +717,31 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     expect((await readFile(join(folder, 'calls'), 'utf8')).split('\n')).toContain('cwd ' + customPath);
     const desktopChat = page.getByRole('region', { name: '会话详情' });
     await expect(desktopChat).toBeVisible();
-    // 只有应用侧栏一层：桌面打开会话时，会话列表不再并排显示。
-    await expect(page.getByRole('heading', { name: '会话', exact: true })).toBeHidden();
+    await expect(page.getByTestId('harness-workspace')).toHaveAttribute('data-layout', 'split');
+    await expect(page.locator('.harness-list-pane')).toBeVisible();
+    await expect(page.locator('.harness-session-row-open[aria-current=page]')).toHaveCount(1);
     await desktopChat.getByRole('textbox', { name: '输入消息' }).fill('电脑发出的第一条消息');
     await desktopChat.getByRole('button', { name: '发送', exact: true }).click();
     await poll(async () => (await detail()).snapshot?.view.turn?.status, 'inProgress');
     await expect(desktopChat.getByText('streamed', { exact: true })).toBeVisible();
 
     await phone.reload();
-    await phone.getByRole('button', { name: /电脑发出的第一条消息/ }).click();
+    const sessionRow = `.harness-session-row[data-session-id="${sessionId}"]`;
+    const openSession = { name: /^电脑发出的第一条消息.*测试电脑/ };
+    const phoneRow = phone.locator(sessionRow);
+    const phoneOpenSession = phoneRow.getByRole('button', openSession);
+    const desktopOpenSession = page.locator(sessionRow).getByRole('button', openSession);
+    await expect(phoneRow.getByRole('button', { name: '会话操作：电脑发出的第一条消息', exact: true })).toHaveAttribute('aria-haspopup', 'menu');
+    await phoneOpenSession.click();
     const phoneChat = phone.getByRole('region', { name: '会话详情' });
     await expect(phone).toHaveURL(/sessionId=/);
     const phoneHash = new URL(phone.url()).hash;
     expect(new URLSearchParams(phoneHash.split('?')[1]).get('sessionId')).toBe(sessionId);
     await phone.goBack();
-    await expect(phone.getByRole('heading', { name: '会话', exact: true })).toBeVisible();
+    await expect(phone.getByRole('heading', { name: 'Codex', exact: true })).toBeVisible();
     await phone.goForward();
     await expect(phone).toHaveURL(/sessionId=/);
-    await expect(phone.getByRole('heading', { name: '会话', exact: true })).toBeHidden();
+    await expect(phone.getByRole('heading', { name: 'Codex', exact: true })).toBeHidden();
     await expect(phone.locator('.mobile-global-assistant')).toHaveCount(0);
     await expect(phoneChat.getByText('streamed', { exact: true })).toBeVisible();
     const input = phoneChat.getByRole('textbox', { name: '输入消息' });
@@ -767,7 +772,7 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await approval.getByRole('button', { name: '允许一次' }).click();
     await poll(async () => (await detail()).snapshot?.view.approvals.length, 0);
     await expect(desktopChat.getByRole('region', { name: 'Codex 请求执行命令' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /电脑发出的第一条消息/ })).not.toContainText('待确认');
+    await expect(desktopOpenSession).not.toContainText('待确认');
 
     await input.fill('刷新后保留的草稿');
     const stream = /\/api\/v1\/harness-sessions\/[^/]+\/events(?:\?|$)/;
@@ -782,20 +787,23 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     expect((await detail()).threadId).toBe('fixture-thread');
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await phone.evaluate(() => innerWidth));
     await phone.screenshot({ path: testInfo.outputPath('phone-chat.png'), scale: 'css', animations: 'disabled' });
-    await phoneChat.getByRole('button', { name: '返回会话列表' }).click();
-    await expect(phone.getByRole('button', { name: /电脑发出的第一条消息/ })).toBeVisible();
+    await phoneChat.getByRole('button', { name: '返回会话列表', exact: true }).click();
+    await expect(phoneOpenSession).toBeVisible();
     await expect(desktopChat.getByText('Codex 已受理', { exact: true })).toBeVisible();
     await phone.screenshot({ path: testInfo.outputPath('phone-list.png'), scale: 'css', animations: 'disabled' });
     await page.screenshot({ path: testInfo.outputPath('desktop.png'), scale: 'css', animations: 'disabled' });
-    // 桌面宽度同样只有一层顶栏，真实返回键在左上角、标题之前，点了回到列表。
-    expect(page.viewportSize()!.width).toBeGreaterThanOrEqual(1024);
+    // 宽窗保持并排，缩窄后返回键出现在同一层标题栏中。
+    const desktopSize = page.viewportSize()!;
+    expect(desktopSize.width).toBeGreaterThanOrEqual(1024);
+    await page.setViewportSize({ width: 720, height: desktopSize.height });
+    await expect(page.getByTestId('harness-workspace')).toHaveAttribute('data-layout', 'single');
     const desktopHeader = desktopChat.locator('header.assistant-header');
     await expect(desktopHeader).toHaveCount(1);
-    const desktopBack = desktopHeader.getByRole('button', { name: '返回会话列表' });
+    const desktopBack = desktopHeader.getByRole('button', { name: '返回会话列表', exact: true });
     await expect(desktopBack).toBeVisible();
     const headerBox = (await desktopHeader.boundingBox())!;
     const backBox = (await desktopBack.boundingBox())!;
-    const titleBox = (await desktopHeader.getByTestId('harness-title-switcher').boundingBox())!;
+    const titleBox = (await desktopHeader.getByRole('button', { name: '当前 Harness 的会话', exact: true }).boundingBox())!;
     expect(backBox.width).toBeGreaterThanOrEqual(44);
     expect(backBox.height).toBeGreaterThanOrEqual(44);
     expect(backBox.x - headerBox.x).toBeLessThanOrEqual(32);
@@ -805,16 +813,16 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await desktopBack.click();
     await expect(page).not.toHaveURL(/sessionId=/);
     await expect(desktopChat).toBeHidden();
-    await expect(page.getByRole('heading', { name: '会话', exact: true })).toBeVisible();
-    // 侧栏和列表可能同时列出这条会话，任选其一都应回到同一会话。
-    await page.getByRole('button', { name: /电脑发出的第一条消息/ }).first().click();
+    await expect(page.getByRole('heading', { name: 'Codex', exact: true })).toBeVisible();
+    await page.setViewportSize(desktopSize);
+    await desktopOpenSession.click();
     await expect(desktopChat).toBeVisible();
     expect(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('sessionId')).toBe(sessionId);
     await expect(desktopChat.locator('header.assistant-header')).toHaveCount(1);
     await phone.getByRole('button', { name: '新建会话' }).tap();
     await expect(phoneDialog.getByRole('button', { name: '开启 Codex 会话' })).toBeEnabled();
     await phoneDialog.getByRole('button', { name: '取消' }).tap();
-    await phone.getByRole('button', { name: /电脑发出的第一条消息.*测试电脑/ }).tap();
+    await phoneOpenSession.tap();
     await expect(phoneChat).toBeVisible();
     expect(new URL(phone.url()).hash).toBe(phoneHash);
     await phoneChat.getByRole('button', { name: '会话操作', exact: true }).tap();
@@ -822,10 +830,10 @@ test('desktop and phone open and control the same Harness session', async ({ bro
     await projectPicker.getByRole('button', { name: /^会话测试项目.*测试电脑/ }).tap();
     await expect(phoneChat).toBeHidden();
     await expect(phone.getByText('「会话测试项目」还没有 Codex 会话。')).toBeVisible();
-    await phone.locator('.harness-session-page header').getByRole('button', { name: /^更多/ }).tap();
+    await phone.locator('.harness-list-header').getByRole('button', { name: /^更多/ }).tap();
     await phone.getByRole('menuitem', { name: '选择项目', exact: true }).tap();
     await projectPicker.getByRole('button', { name: /^手机自选项目.*测试电脑/ }).tap();
-    await phone.getByRole('button', { name: /电脑发出的第一条消息/ }).tap();
+    await phoneOpenSession.tap();
     await expect(input).toHaveValue('刷新后保留的草稿');
     expect(new URL(phone.url()).hash).toBe(phoneHash);
     const listed = await data<{ sessions: Array<{ id: string; nodeId: string }> }>(await request.get(apiUrl));
@@ -945,6 +953,7 @@ test('opens saved Codex history and keeps multiple chats in the same project ind
     const projectUrl = `${listUrl}&project=${location.id}`;
     const phone = await phoneContext.newPage();
     await phone.goto(listUrl);
+    await phone.getByRole('button', { name: 'Codex', exact: true }).tap();
     await expect(phone.getByRole('heading', { name: /^repo/ })).toBeVisible({ timeout: 12_000 });
     await expect(phone.getByRole('button', { name: /Mac 上的原 Codex 对话/ })).toBeVisible();
     await phone.goto(projectUrl);
@@ -1103,10 +1112,12 @@ test('opens saved Codex history and keeps multiple chats in the same project ind
     expect((await fullDetail(originalSessionId)).view.settings?.approvalPolicy).toBe('untrusted');
     await closeSettings();
     await back();
-    const harnesses = phone.getByRole('radiogroup', { name: 'Harness' });
-    await harnesses.getByRole('radio', { name: 'Claude Code', exact: true }).tap();
+    await phone.getByRole('button', { name: '选择 Harness', exact: true }).tap();
+    await phone.getByRole('button', { name: 'Claude Code', exact: true }).tap();
     await phone.getByRole('button', { name: '新建会话' }).tap();
-    await phone.getByRole('dialog', { name: '新建会话' }).getByRole('button', { name: '开启 Claude Code 会话' }).tap();
+    const startClaude = phone.getByRole('dialog', { name: '新建会话' });
+    await startClaude.getByRole('radio', { name: /repo/ }).tap();
+    await startClaude.getByRole('button', { name: '开启 Claude Code 会话' }).tap();
     await ready();
     const claude = sessionId();
     await toggleSettings();

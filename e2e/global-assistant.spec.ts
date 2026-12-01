@@ -23,7 +23,7 @@ async function ask(page: Page, text: string) {
 }
 test.beforeEach(async ({ page, request }) => {
   await resetE2eDatabase();
-  const response = await request.patch(`${api}/api/settings`, { data: { baseUrl: 'http://127.0.0.1:4010/v1', model: 'mock-model', apiKey: 'e2e-key' } });
+  const response = await request.patch(`${api}/api/settings`, { data: { baseUrl: `http://127.0.0.1:${process.env.E2E_MOCK_PORT ?? '4010'}/v1`, model: 'mock-model', apiKey: 'e2e-key' } });
   expect(response.ok()).toBe(true);
   await page.addInitScript(() => { localStorage.setItem('dovun.theme', 'light'); (window as any).__REACT_GRAB_DISABLED__ = true; });
 });
@@ -264,13 +264,17 @@ test('mobile page swipe pulls navigation out under the finger and settles by spe
   const drawerRight = () => drawer.evaluate(node => node.getBoundingClientRect().right);
   try {
     const before = await main.boundingBox();
+    // 两侧物理边缘留给 Android 系统返回。
+    await touchDrag({ x: 8, y: 360 }, 190, 0);
+    await release();
+    await expect(drawer).toHaveCount(0);
     // 滑动途中（尚未松手）抽屉已经出现，并且跟着手指走。
-    await touchDrag({ x: 8, y: 360 }, 96, 6);
+    await touchDrag({ x: 36, y: 360 }, 96, 6);
     await expect(drawer).toBeVisible();
     await expect.poll(drawerRight).toBeGreaterThan(60);
     expect(await drawerRight()).toBeLessThan(120);
     // 继续往右拉，抽屉继续跟手。
-    for (let x = 114; x <= 164; x += 10) await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 366, id: 0 }] });
+    for (let x = 142; x <= 192; x += 10) await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 366, id: 0 }] });
     await expect.poll(drawerRight).toBeGreaterThan(120);
     // 页面本身不跟着动，只有背后的模糊在变。
     expect(await main.boundingBox()).toEqual(before);
@@ -280,7 +284,7 @@ test('mobile page swipe pulls navigation out under the finger and settles by spe
     await release();
     await expect(drawer).toHaveCount(0);
     // 拉过一半再松手：打开。（CDP 触摸每步约 50ms，测不出真机的快速甩动，甩动由单元测试覆盖。）
-    await touchDrag({ x: 8, y: 360 }, 200, 6);
+    await touchDrag({ x: 36, y: 360 }, 200, 6);
     await release();
     await expect.poll(() => drawer.evaluate(node => node.getBoundingClientRect().left)).toBe(0);
     // 打开后向左拖背后的模糊区，跟手收回。
@@ -290,15 +294,15 @@ test('mobile page swipe pulls navigation out under the finger and settles by spe
     await release();
     await expect(drawer).toHaveCount(0);
     // 被取消的短滑动不会打开菜单。
-    await touchDrag({ x: 8, y: 360 }, 30, 6);
+    await touchDrag({ x: 36, y: 360 }, 30, 6);
     await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     await expect(drawer).toHaveCount(0);
     // cancel 时位移不足（近纵向）不开抽屉。
-    await touchDrag({ x: 8, y: 360 }, 12, 60);
+    await touchDrag({ x: 36, y: 360 }, 12, 60);
     await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     await expect(drawer).toHaveCount(0);
     // 纵向滑动归页面滚动，不打开抽屉。
-    await touchDrag({ x: 8, y: 360 }, 6, 120);
+    await touchDrag({ x: 36, y: 360 }, 6, 120);
     await release();
     await expect(drawer).toHaveCount(0);
     // 页面中间也能打开，不再受左侧起点限制；点背后的模糊区关闭。

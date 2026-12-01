@@ -353,6 +353,9 @@
     "batchMissing": "This review record could not be found."
   },
   "harness": {
+    "chooseHarness": "Choose a Harness",
+    "contextSessions": "Sessions in this Harness",
+    "closePanel": "Close session list",
     "summary": {
       "commands_one": "Ran {{count}} command",
       "commands_other": "Ran {{count}} commands",

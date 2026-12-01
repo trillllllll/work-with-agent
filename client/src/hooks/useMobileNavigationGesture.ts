@@ -1,22 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { VelocityTracker } from '@/lib/navigation-drawer-motion.js';
-
-const ownedGesture = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="slider"], canvas, video, audio, iframe, [draggable="true"], [data-mobile-nav-ignore], [data-slot="popover-content"], [data-slot="dialog-overlay"], [role="menu"], [role="listbox"]';
-
-function ownsHorizontalGesture(target: Element) {
-  if (target.closest(ownedGesture)) return true;
-  const dialog = target.closest('[role="dialog"], [role="alertdialog"]');
-  if (dialog && dialog.getAttribute('aria-modal') !== 'false' && !dialog.hasAttribute('data-mobile-nav-page')) return true;
-  // Reserve the whole scrollable surface, including its left/right boundary.
-  for (let node: Element | null = target; node; node = node.parentElement) {
-    if (node.scrollWidth > node.clientWidth + 1 && /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowX)) return true;
-  }
-  return false;
-}
+import { contentOwnsPan, atSystemEdge, VelocityTracker } from '@/lib/navigation-drawer-motion.js';
 
 export type NavigationDrag = {
   /** Checked when a touch begins; false while the drawer is already open. Kept out of `enabled` so mounting the drawer mid-swipe does not drop the gesture. */
-  available: () => boolean;
+  available: (target: Element) => boolean;
   /** The swipe was recognised; mount the drawer under the finger. */
   start: () => void;
   /** Visible drawer width in px, measured from where the swipe was recognised. */
@@ -26,28 +13,31 @@ export type NavigationDrag = {
 };
 
 /** Observe touch input without taking scrolling, selection or dragging away from the page.
- *  Once a rightward swipe wins, the drawer follows the finger until it lifts. */
-export function useMobileNavigationGesture(enabled: boolean, drag: NavigationDrag) {
-  const handlers = useRef(drag);
-  handlers.current = drag;
+ *  Once a registered direction wins, the drawer follows the finger until it lifts. */
+export function useMobileNavigationGesture(enabled: boolean, global: NavigationDrag, contextual?: NavigationDrag) {
+  const handlers = useRef({ global, contextual });
+  handlers.current = { global, contextual };
   useEffect(() => {
     if (!enabled) return;
     const tracker = new VelocityTracker();
-    let gesture: { id: number; x: number; y: number; target: Element; origin: number | null } | null = null;
+    let gesture: { id: number; x: number; y: number; target: Element; time: number; origin: number | null; direction: number; drag?: NavigationDrag } | null = null;
     const finish = (velocity: number, cancelled: boolean) => {
-      const following = gesture?.origin != null;
+      const drag = gesture?.drag;
       gesture = null;
-      if (following) handlers.current.end(velocity, cancelled);
+      drag?.end(velocity, cancelled);
     };
     const reset = () => finish(0, true);
     const occupied = () => Boolean(document.querySelector('[data-dragging="true"]')) || window.getSelection()?.isCollapsed === false;
     const start = (event: TouchEvent) => {
       reset();
-      if (event.touches.length !== 1 || occupied() || !handlers.current.available()) return;
+      if (event.touches.length !== 1 || occupied()) return;
       const target = event.target instanceof Element ? event.target : event.target instanceof Node ? event.target.parentElement : null;
-      if (!target || ownsHorizontalGesture(target)) return;
+      if (!target || contentOwnsPan(target) || target.closest('[data-slot="dialog-overlay"]')) return;
+      const dialog = target.closest('[role="dialog"], [role="alertdialog"]');
+      if (dialog && dialog.getAttribute('aria-modal') !== 'false' && !dialog.hasAttribute('data-mobile-nav-page')) return;
       const touch = event.touches[0];
-      gesture = { id: touch.identifier, x: touch.clientX, y: touch.clientY, target, origin: null };
+      if (atSystemEdge(touch)) return;
+      gesture = { id: touch.identifier, x: touch.clientX, y: touch.clientY, target, time: event.timeStamp, origin: null, direction: 1 };
       tracker.reset();
     };
     const travel = (event: TouchEvent) => {
@@ -55,18 +45,20 @@ export function useMobileNavigationGesture(enabled: boolean, drag: NavigationDra
       const touch = event.touches[0];
       if (event.touches.length !== 1 || touch.identifier !== gesture.id) { reset(); return; }
       if (gesture.origin === null) {
-        if (occupied() || !gesture.target.isConnected) { reset(); return; }
+        if (occupied() || !gesture.target.isConnected || event.timeStamp - gesture.time > 350) { reset(); return; }
         const dx = touch.clientX - gesture.x, dy = Math.abs(touch.clientY - gesture.y);
-        // Once scrolling or a leftward gesture wins, a curved path cannot become navigation.
-        if (dx < -12 || (dy >= 16 && dy >= Math.abs(dx))) { reset(); return; }
-        if (dx < 10 || dx < dy * 2) return;
-        // Count from the point the swipe was recognised so the drawer does not jump.
-        gesture.origin = touch.clientX;
-        handlers.current.start();
+        if (dy >= 14 && dy >= Math.abs(dx) / 1.5) { reset(); return; }
+        if (Math.abs(dx) < 12 || Math.abs(dx) < dy * 2) return;
+        const drag = dx > 0 ? handlers.current.global : handlers.current.contextual;
+        if (!drag?.available(gesture.target)) { reset(); return; }
+        gesture.drag = drag;
+        gesture.direction = Math.sign(dx);
+        gesture.origin = gesture.x + gesture.direction * 12;
+        drag.start();
       }
-      const x = Math.max(0, touch.clientX - gesture.origin);
+      const x = Math.max(0, (touch.clientX - gesture.origin) * gesture.direction);
       tracker.push(event.timeStamp, x);
-      handlers.current.move(x);
+      gesture.drag?.move(x);
     };
     const lift = (event: TouchEvent) => finish(tracker.velocity(event.timeStamp), false);
     const cancel = () => finish(0, true);

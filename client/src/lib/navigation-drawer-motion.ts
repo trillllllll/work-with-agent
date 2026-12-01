@@ -37,9 +37,22 @@ export class VelocityTracker {
   }
 }
 
-const ownedByContent = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], [data-mobile-nav-ignore]';
+export function atSystemEdge(touch: Touch) {
+  return touch.clientX < 24 || touch.clientX > window.innerWidth - 24 || touch.clientY > window.innerHeight - 24;
+}
+
+export function contentOwnsPan(target: Element) {
+  if (target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="slider"], canvas, video, audio, iframe, [draggable="true"], [data-mobile-nav-ignore], [data-slot="popover-content"], [role="menu"], [role="listbox"]')) return true;
+  for (let node: Element | null = target; node; node = node.parentElement) {
+    if (node.scrollWidth > node.clientWidth + 1 && /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowX)) return true;
+  }
+  return false;
+}
 
 export class NavigationDrawerMotion {
+  constructor(readonly side: 'left' | 'right' = 'left') {}
+  private get sign() { return this.side === 'left' ? 1 : -1; }
+
   /** Called once a close has finished animating; the owner unmounts the drawer. */
   onClosed: () => void = () => {};
   private sheet: HTMLElement | null = null;
@@ -51,14 +64,15 @@ export class NavigationDrawerMotion {
   /** A finger lifted before the drawer finished mounting; applied once it attaches. */
   private pendingRelease: { velocity: number; cancelled: boolean } | null = null;
   private timer = 0;
+  private frame = 0;
   private suppressClick = false;
   private detachListeners: (() => void) | null = null;
   private readonly reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
   /** A button or menu asked for the drawer: it slides in once mounted. */
-  prepareOpen() { this.pending = 'animate'; this.x = 0; }
+  prepareOpen() { this.suppressClick = false; this.pending = 'animate'; this.x = 0; }
   /** A page swipe crossed the threshold: the drawer mounts under the finger. */
-  beginDrag() { this.pending = 'drag'; this.pendingRelease = null; this.x = 0; }
+  beginDrag() { this.suppressClick = false; this.pending = 'drag'; this.pendingRelease = null; this.x = 0; }
 
   setSheet = (node: HTMLElement | null) => { this.sheet = node; this.sync(); };
   setVeil = (node: HTMLElement | null) => { this.veil = node; this.sync(); };
@@ -66,6 +80,7 @@ export class NavigationDrawerMotion {
   drag(x: number) {
     this.x = x;
     if (!this.sheet) return;
+    cancelAnimationFrame(this.frame);
     this.sheet.dataset.dragging = '';
     this.transition(0);
     this.paint(x);
@@ -75,7 +90,8 @@ export class NavigationDrawerMotion {
     if (!this.sheet || !this.veil) { if (this.pending === 'drag') this.pendingRelease = { velocity, cancelled }; return; }
     delete this.sheet.dataset.dragging;
     const x = Math.min(this.x, this.width);
-    this.settle(drawerSettlesOpen(x, this.width, velocity, cancelled), x, velocity);
+    // A cancelled gesture returns to the state in which the finger started.
+    this.settle(cancelled ? this.isOpen : drawerSettlesOpen(x, this.width, velocity), x, velocity);
   }
 
   close() {
@@ -84,6 +100,7 @@ export class NavigationDrawerMotion {
   }
 
   private sync() {
+    cancelAnimationFrame(this.frame);
     window.clearTimeout(this.timer);
     this.detachListeners?.();
     this.detachListeners = null;
@@ -115,9 +132,9 @@ export class NavigationDrawerMotion {
     if (!sheet || !veil) return;
     const progress = width ? Math.min(1, x / width) : 0;
     const shown = Math.min(width + OVERDRAG, Math.max(0, x));
-    sheet.style.setProperty('--nav-drawer-x', `${shown - width}px`);
+    sheet.style.setProperty('--nav-drawer-x', `${(shown - width) * this.sign}px`);
     // The blur starts at the drawer's edge (1px under it so no seam shows) and fills the rest.
-    veil.style.left = `${Math.max(0, Math.min(shown, width) - 1)}px`;
+    veil.style[this.side] = `${Math.max(0, Math.min(shown, width) - 1)}px`;
     for (const layer of veil.children) (layer as HTMLElement).style.opacity = String(progress);
   }
 
@@ -126,11 +143,12 @@ export class NavigationDrawerMotion {
     if (!sheet || !veil) return;
     const ease = 'var(--nav-drawer-ease)';
     sheet.style.transition = ms ? `transform ${ms}ms ${ease}` : 'none';
-    veil.style.transition = ms ? `left ${ms}ms ${ease}` : 'none';
+    veil.style.transition = ms ? `${this.side} ${ms}ms ${ease}` : 'none';
     for (const layer of veil.children) (layer as HTMLElement).style.transition = ms ? `opacity ${ms}ms ${ease}` : 'none';
   }
 
   private settle(open: boolean, from: number, velocity: number) {
+    cancelAnimationFrame(this.frame);
     window.clearTimeout(this.timer);
     const target = open ? this.width : 0;
     const ms = drawerSettleDuration(Math.abs(target - from), velocity, this.reducedMotion?.matches ?? false);
@@ -138,7 +156,7 @@ export class NavigationDrawerMotion {
     this.isOpen = open;
     if (!open && ms === 0) { this.paint(0); this.finishClosed(); return; }
     this.transition(ms);
-    requestAnimationFrame(() => this.paint(target));
+    this.frame = requestAnimationFrame(() => this.paint(target));
     if (!open) this.timer = window.setTimeout(() => this.finishClosed(), ms + 30);
   }
 
@@ -153,29 +171,31 @@ export class NavigationDrawerMotion {
   /** While open, dragging the drawer or the blur leftward follows the finger closed; a tap on the blur closes. */
   private listen(sheet: HTMLElement, backdrop: HTMLElement) {
     const tracker = new VelocityTracker();
-    let gesture: { id: number; x: number; y: number; dragging: boolean; base: number } | null = null;
+    let gesture: { id: number; x: number; y: number; time: number; dragging: boolean; base: number } | null = null;
     const start = (event: TouchEvent) => {
+      if (gesture?.dragging) end(event, true);
       gesture = null;
       if (!this.isOpen || event.touches.length !== 1) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(ownedByContent)) return;
+      if (!target || contentOwnsPan(target) || window.getSelection()?.isCollapsed === false) return;
       const touch = event.touches[0];
-      gesture = { id: touch.identifier, x: touch.clientX, y: touch.clientY, dragging: false, base: this.width };
+      if (atSystemEdge(touch)) return;
+      gesture = { time: event.timeStamp, id: touch.identifier, x: touch.clientX, y: touch.clientY, dragging: false, base: this.width };
       tracker.reset();
     };
     const move = (event: TouchEvent) => {
       if (!gesture) return;
       const touch = [...event.touches].find(item => item.identifier === gesture!.id);
       if (!touch || event.touches.length !== 1) { end(event, true); return; }
-      const dx = touch.clientX - gesture.x, dy = Math.abs(touch.clientY - gesture.y);
+      const dx = (touch.clientX - gesture.x) * this.sign, dy = Math.abs(touch.clientY - gesture.y);
       if (!gesture.dragging) {
         // Vertical movement belongs to the sidebar's own scrolling.
-        if (dy >= 10 && dy >= Math.abs(dx)) { gesture = null; return; }
+        if (event.timeStamp - gesture.time > 350 || window.getSelection()?.isCollapsed === false || (dy >= 10 && dy >= Math.abs(dx))) { gesture = null; return; }
         if (dx > -10 || -dx < dy * 2) return;
         gesture.dragging = true;
         gesture.x = touch.clientX;
       }
-      const x = Math.max(0, gesture.base + touch.clientX - gesture.x);
+      const x = Math.max(0, gesture.base + (touch.clientX - gesture.x) * this.sign);
       tracker.push(event.timeStamp, x);
       this.drag(x);
     };
