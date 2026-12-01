@@ -1,13 +1,13 @@
 // 助手身份注册表。身份随代码发布，不进数据库；数据库只存归属列（identityId）
 // 与用户偏好（app_settings.assistantIdentityJson）。
-export const assistantIdentityIds = ['work', 'study'] as const;
+export const assistantIdentityIds = ['work', 'study', 'personal'] as const;
 export type AssistantIdentityId = (typeof assistantIdentityIds)[number];
 
 export type AssistantIdentity = {
   id: AssistantIdentityId;
   name: string;
   /** page：上下文跟随当前页面（工作助手）；domain：上下文围绕专属业务域（学习助手）。 */
-  contextPolicy: 'page' | 'domain';
+  contextPolicy: 'page' | 'domain' | 'timeline';
   /** 常驻只读工具；load_tools 与 read_context_source 由加载层恒附加。 */
   baseTools: readonly string[];
   /** 允许通过 load_tools 加载的能力组名（tool-loading.ts 的组）。 */
@@ -22,6 +22,10 @@ const WORK_BASE_TOOLS = ['get_time', 'read_page_state', 'read_app_knowledge', 's
 const WORK_GROUPS = ['tasks', 'library', 'memory', 'orchestration', 'external', 'workspace_write', 'library_write', 'memory_write', 'skill_write', 'media'];
 
 const identities: Record<AssistantIdentityId, AssistantIdentity> = {
+  personal: {
+    id: 'personal', name: '个人助手', contextPolicy: 'timeline',
+    baseTools: [], allowedGroups: [], writeFamilies: [], autoMemory: false,
+  },
   work: {
     id: 'work',
     name: '工作助手',

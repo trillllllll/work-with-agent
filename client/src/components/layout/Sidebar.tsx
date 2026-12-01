@@ -81,6 +81,6 @@ export function Sidebar({ mobile, compact, route, page, topics, topicsLoading, s
         })}
       </nav>
     </Scroll>
-    <footer className="sidebar-footer"><nav aria-label={t('sidebar.aiAssistant')} className="sidebar-nav">{link('chat')}{harnessLink}</nav><nav aria-label={t('sidebar.tools')} className="sidebar-nav sidebar-nav-follow">{['changes', 'trash', 'settings'].map(view => link(view as View))}</nav>{compact && <ThemeToggle />}</footer>
+    <footer className="sidebar-footer"><nav aria-label={t('sidebar.aiAssistant')} className="sidebar-nav">{link('chat')}{link('personal')}{harnessLink}</nav><nav aria-label={t('sidebar.tools')} className="sidebar-nav sidebar-nav-follow">{['changes', 'trash', 'settings'].map(view => link(view as View))}</nav>{compact && <ThemeToggle />}</footer>
   </aside>;
 }

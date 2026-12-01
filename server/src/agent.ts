@@ -192,7 +192,7 @@ export class ModelAdapter {
         ...(error !== undefined ? { errorName: error instanceof Error ? error.name : undefined, errorCode: errorCodeOf(error) } : {}) });
     };
     try {
-      for await (const delta of this.consumeStream(response, config)) {
+      for await (const delta of this.consumeStream(response, config, identityId === 'personal')) {
         if (delta.text) result.textChars += delta.text.length;
         if (delta.toolCalls) result.toolCalls += delta.toolCalls.length;
         if (typeof delta.usage?.inputTokens === 'number') result.inputTokens = delta.usage.inputTokens;
@@ -209,12 +209,13 @@ export class ModelAdapter {
     }
   }
 
-  private async *consumeStream(response: Response, config: ModelConfig): AsyncGenerator<ModelDelta> {
+  private async *consumeStream(response: Response, config: ModelConfig, requireEnd = false): AsyncGenerator<ModelDelta> {
     if (!response.body) throw modelError('模型服务没有返回流', 'MODEL_EMPTY_STREAM');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
     const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
+    let receivedEnd = false;
     let emittedToolCalls = false;
     let argumentBytes = 0;
     const emitToolCalls = () => {
@@ -234,10 +235,12 @@ export class ModelAdapter {
       for (const line of frame.split(/\r?\n/)) {
         if (!line.startsWith('data:')) continue;
         const payload = line.slice(5).trim();
-        if (!payload || payload === '[DONE]') continue;
+        if (payload === '[DONE]') { receivedEnd = true; continue; }
+        if (!payload) continue;
         let chunk: any;
         try { chunk = JSON.parse(payload); } catch { throw modelError('模型返回了无效 SSE JSON', 'MODEL_INVALID_STREAM'); }
         if ((chunk.choices ?? []).some((choice: any) => choice.index !== undefined && choice.index !== 0)) throw modelError('不支持多 choice 交错的回复', 'MODEL_INVALID_STREAM');
+        if (chunk.choices?.[0]?.finish_reason) receivedEnd = true;
         const delta = chunk.choices?.[0]?.delta;
         if (typeof delta?.reasoning_content === 'string') yield { reasoning: delta.reasoning_content };
         else if (typeof delta?.reasoning === 'string') yield { reasoning: delta.reasoning };
@@ -273,6 +276,7 @@ export class ModelAdapter {
       if (done) break;
     }
     if (buffer.trim()) yield* consume(buffer);
+    if (requireEnd && !receivedEnd) throw modelError('回复已中断，已保留收到的内容。', 'MODEL_INVALID_STREAM');
     const calls = emitToolCalls();
     if (calls.length) yield { toolCalls: calls };
   }

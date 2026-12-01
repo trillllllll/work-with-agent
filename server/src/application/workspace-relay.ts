@@ -20,9 +20,10 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const cacheLimit = 24 * 1024 * 1024;
 const previewAcknowledgement = /^\/api\/messages\/[^/%]+\/block-preview$/;
 const ownerFamilies = /^\/api\/(?:chat(?:\/|$)|conversations(?:\/|$)|agent(?:\/|$)|orchestrations(?:\/|$)|nodes(?:\/|$)|worktrees(?:\/|$)|worktree-cleanups(?:\/|$)|project-bindings(?:\/|$)|projects(?:\/|$)|skills(?:\/|$)|focus-sessions(?:\/|$)|stats(?:\/|$)|changes(?:\/|$)|plan(?:\/|$)|settings(?:$|\/(?:html-blocks|image-search|web-search|api-key)(?:\/|$))|v1\/(?:sync\/archive|assistant\/sources|commands|proposals|knowledge|library|learning|handoffs|runs|runners|artifacts|connections|reviews|plan)(?:\/|$))/;
-// Match the case-insensitive legacy and scoped Express routes at both ends of the relay.
+const personalFamily = /^\/api\/personal(?:\/|$)/i;
+// Match Express casing for the personal and reply-style routes at both ends of the relay.
 function isOwnerRoute(path: string) {
-  return ownerFamilies.test(path) || /^\/api\/settings\/reply-style(?:\/|$)/i.test(path);
+  return ownerFamilies.test(path) || personalFamily.test(path) || /^\/api\/settings\/reply-style(?:\/|$)/i.test(path);
 }
 const taskExtras = /^\/api\/tasks\/[^/]+\/(?:images(?:\/[^/]+)?|ai-history|activity|topic-history)$/;
 const scopedFamilies = /^\/api\/v1\/(?:tasks|topics|tags|changes|commands|proposals|knowledge|library|learning|handoffs|runs|runners|artifacts|plan|identity|tools)(?:\/|$)|^\/api\/v1\/trash\/tasks(?:\/|$)/;
@@ -123,11 +124,12 @@ export async function relayBoundWorkspace(req: Request, res: Response, next: Nex
   let ownerAuthenticated = false;
   try {
     if (!bearer) { await requireOwner(req); ownerAuthenticated = true; }
+    if (personalFamily.test(path) && !binding.workspaceId) throw new DomainError('WORKSPACE_CHANGED', '工作区身份已变化，本机待同步修改已保留', 409);
     if (modelSettings === 'unsupported') throw new DomainError('MODEL_SETTINGS_ROUTE_UNSUPPORTED', '配对后的模型设置只支持已开放的云端操作', 405);
     const sendsBody = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     const writing = sendsBody && !isReadOnlyRelayPost(req.method, path);
     const requiresTaskSync = writing && !bearer && modelSettings !== 'hub'
-      && !isIndependentLearningWrite(req.method, path) && !isCloudRunStop(req.method, path);
+      && !personalFamily.test(path) && !isIndependentLearningWrite(req.method, path) && !isCloudRunStop(req.method, path);
     if (requiresTaskSync) {
       await syncBoundReplicaNow();
       if (await prisma.syncOutbox.count({ where: { state: 'pending' } })) throw new DomainError('SYNC_PENDING', '请等待本机修改同步完成后重试', 409);

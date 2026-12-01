@@ -1,3 +1,4 @@
+import { checkSharedRun, withSharedFacts } from '../personal/facts.js';
 import type { Db } from '../application/workspace-store.js';
 import { requireLiveLearningMap } from '../application/learning.js';
 import { uniqueAssistantSources, type AssistantSource } from '../domain/assistant-source.js';
@@ -450,7 +451,10 @@ async function modelTurn(runId: string, token: string, stream: ModelStream, cont
     () => controller.abort(),
   );
   try {
-    for await (const chunk of stream(messages, controller.signal, true, tools, identityId, trace)) {
+    const callMessages = await withSharedFacts(messages, identityId, owned.sourceUserMessageId);
+    // Shared reference material must not be promoted by the legacy automatic extractor.
+    if (callMessages !== messages) await failAutoMemoryTurn(owned.sourceUserMessageId, nowIso());
+    for await (const chunk of stream(callMessages, controller.signal, true, tools, identityId, trace)) {
       if (controller.signal.aborted) throw new DomainError('LEASE_LOST', '请求已停止', 409);
       if (chunk.reasoning) {
         if (trace.reasoningReplay === true) replayReasoning += chunk.reasoning;
@@ -570,6 +574,7 @@ async function toolTurn(runId: string, token: string, contextService: ContextSer
   let cursor = readCursor(run.cursorJson);
   const context = readContext(run.contextJson);
   const identityId = context.identityId ?? 'work';
+  await checkSharedRun(run.sourceUserMessageId, identityId);
   const offeredGroups = cursor.offeredToolGroups ?? cursor.toolGroups;
   const offeredFamilies = offeredGroups ? loadedFamilies(scopeGroupsFor(identityId, offeredGroups, cursor.webEnabled ?? false)) : null;
   const offered = new Set((offeredGroups ? toolsForGroups(offeredGroups, cursor.loadSkill, identityId, cursor.webEnabled ?? false) : builtinToolDefinitions({ loadSkill: cursor.loadSkill })).map(t => t.function.name));
@@ -740,7 +745,7 @@ export async function previewChatContext(input: { conversationId?: string; messa
     identityId = existing.identityId;
     webEnabled = existing.webSearchEnabled;
   }
-  if (!isAssistantIdentityId(identityId)) throw new DomainError('INVALID_IDENTITY', '未知的助手身份', 400);
+  if (!isAssistantIdentityId(identityId) || identityId === 'personal') throw new DomainError('INVALID_IDENTITY', '未知的助手身份', 400);
   const stored = await validateScopeAndResolveIds({ ...contextFromRequest({ context: input.context }), identityId });
   if (currentLocale() === 'en') stored.language = 'en';
   const skills = await enabledSkillCatalog(identityId);
@@ -768,7 +773,7 @@ export async function startChat(input: { conversationId?: string; message: strin
     if (input.identityId && input.identityId !== existing.identityId) throw new DomainError('IDENTITY_MISMATCH', '这个会话属于另一位助手，请切换到对应身份或新开一个会话', 409);
     identityId = existing.identityId;
   }
-  if (!isAssistantIdentityId(identityId)) throw new DomainError('INVALID_IDENTITY', '未知的助手身份', 400);
+  if (!isAssistantIdentityId(identityId) || identityId === 'personal') throw new DomainError('INVALID_IDENTITY', '未知的助手身份', 400);
   const requestedContext = contextFromRequest({ context: input.context, pageContext: input.pageContext });
   // Hash the stable request, not the resolved data revisions, so a reconnect reuses
   // the first snapshot even when the underlying objects have since changed.

@@ -38,7 +38,7 @@ export const navigationItems: NavigationItem[] = [
 export const chatItem: NavigationItem = navItem('chat', 'app:nav.chat', MessageSquare);
 export const harnessItem: NavigationItem = navItem('runs', 'app:nav.harness', Terminal);
 
-const itemsByView = new Map<View, NavigationItem>([...navigationItems, chatItem].map((item) => [item.view, item]));
+const itemsByView = new Map<View, NavigationItem>([...navigationItems, chatItem, navItem('personal', 'chat:personal.title', Sparkles)].map((item) => [item.view, item]));
 
 /** Ordered product navigation shared by the sidebar and the mobile More page. */
 export const navigationGroups = [

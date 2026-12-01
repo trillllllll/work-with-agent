@@ -52,7 +52,7 @@ export type ModelCatalog = { models: ModelCatalogEntry[] } | { reason: 'unreacha
 /** Result of asking the provider's `/models` for a window. A null window keeps the field manual. */
 export type ContextWindowProbe = { contextWindow: number | null; model: string; reason: 'ok' | 'unreachable' | 'http_error' | 'not_provided'; status?: number };
 export type ApprovalResponse = { result?: ToolResult; assistantMessage?: string; assistantMessageId?: string; summaryError?: string; approval?: unknown; resumed?: boolean; run?: { id?: string; state?: string } | null };
-export type View = 'board' | 'quadrant' | 'chat' | 'topics' | 'inbox' | 'settings' | 'trash' | 'changes' | 'today' | 'search' | 'tags' | 'archived' | 'more' | 'connections' | 'proposals' | 'knowledge' | 'library' | 'skills' | 'runs' | 'worktrees' | 'reviews' | 'plan' | 'focus' | 'stats' | 'learning';
+export type View = 'board' | 'quadrant' | 'chat' | 'topics' | 'inbox' | 'settings' | 'trash' | 'changes' | 'today' | 'search' | 'tags' | 'archived' | 'more' | 'connections' | 'proposals' | 'knowledge' | 'library' | 'skills' | 'runs' | 'worktrees' | 'reviews' | 'plan' | 'focus' | 'stats' | 'learning' | 'personal';
 export type TimeBandColor = 'blue' | 'green' | 'orange' | 'purple' | 'pink' | 'gray';
 export type PlanTimeBand = {
   id: string;

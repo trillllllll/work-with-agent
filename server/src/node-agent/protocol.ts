@@ -143,6 +143,7 @@ export const pullRequestResultSchema = z.object({ url: z.string().max(2000), exi
 
 const providerCapabilitySchema = z.object({ provider: providerSchema, available: z.boolean(), version: z.string().max(200).default(''), path: z.string().max(4096).default('') }).strict();
 export const capabilitiesSchema = z.object({
+  personalRead: z.literal('personal_project_read_v1').optional(),
   directoryBrowser: z.literal(DIRECTORY_FEATURE).optional(),
   harnessSessions: z.literal(HARNESS_FEATURE).optional(),
   harnessLibrary: z.literal(HARNESS_LIBRARY_FEATURE).optional(),

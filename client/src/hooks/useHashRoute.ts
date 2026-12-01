@@ -3,7 +3,7 @@ import type { View } from '../lib/api.js';
 import { parseSettingsCategory, settingsHash, type SettingsCategory } from '../components/settings/settings-categories.js';
 import { harnessSessionsHash, type HarnessSessionTarget } from '../lib/harness-navigation.js';
 
-const validViews: View[] = ['board', 'quadrant', 'chat', 'topics', 'inbox', 'settings', 'trash', 'changes', 'today', 'search', 'tags', 'archived', 'more', 'connections', 'proposals', 'knowledge', 'library', 'skills', 'runs', 'worktrees', 'reviews', 'plan', 'focus', 'stats', 'learning'];
+const validViews: View[] = ['board', 'quadrant', 'chat', 'topics', 'inbox', 'settings', 'trash', 'changes', 'today', 'search', 'tags', 'archived', 'more', 'connections', 'proposals', 'knowledge', 'library', 'skills', 'runs', 'worktrees', 'reviews', 'plan', 'focus', 'stats', 'learning','personal'];
 const knowledgeSections = ['materials', 'memories', 'brief', 'search', 'tree', 'graph', 'extractions'] as const;
 export type KnowledgeSection = (typeof knowledgeSections)[number];
 

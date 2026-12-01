@@ -47,10 +47,11 @@ type UseChatOptions = {
   today?: string;
   /** Ask the server for the pre-send context estimate only while the composer can be seen. */
   contextPreviewEnabled?: boolean;
+  historyEnabled?: boolean;
   onError: (message: string) => void;
 };
 
-export function useChat({ pageContext, selectedTopicId, taskId = '', view, identityId, onIdentityResolved, filters, sort, includeArchived = false, today = '', contextPreviewEnabled = true, onError }: UseChatOptions) {
+export function useChat({ pageContext, selectedTopicId, taskId = '', view, identityId, onIdentityResolved, filters, sort, includeArchived = false, today = '', contextPreviewEnabled = true, historyEnabled = true, onError }: UseChatOptions) {
   const { t } = useTranslation('chat');
   const tRef = useRef(t);
   tRef.current = t;
@@ -302,16 +303,17 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
   };
 
   useEffect(() => {
-    if (!conversationId) return;
+    if (!conversationId || !historyEnabled) return;
     chatStorage.set('conversationId', conversationId);
     if (newConversationRef.current === conversationId) {
       newConversationRef.current = '';
       return;
     }
     void reloadConversation(conversationId, true);
-  }, [conversationId]);
+  }, [conversationId, historyEnabled]);
 
   useEffect(() => {
+    if (!historyEnabled) return;
     const refresh = () => { if (document.visibilityState === 'visible') void reloadConversation(); };
     const onFocus = () => { void reloadConversation(); };
     const events = new EventSource('/api/v1/events', { withCredentials: true });
@@ -330,7 +332,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, []);
+  }, [historyEnabled]);
 
   useEffect(() => {
     const onAdjust = async (event: Event) => {
@@ -814,8 +816,9 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     if (ids.length > 100) { onErrorRef.current(tRef.current('errors.tooManyMaterials')); return; }
     setPinnedContext({ ...structuredClone(base), mode: 'pinned', selectedMaterialIds: ids });
   };
-  useEffect(() => { if (messages.some((message) => message.needsSnapshot)) void reloadConversation(conversationRef.current, true); }, [messages]);
-  useEffect(() => { if (pendingRequestKey.current) { setInterrupted(true); void retry(); } }, []);
+  useEffect(() => { if (historyEnabled && messages.some((message) => message.needsSnapshot)) void reloadConversation(conversationRef.current, true); }, [messages, historyEnabled]);
+  const pendingRestoreStarted = useRef(false);
+  useEffect(() => { if (historyEnabled && !pendingRestoreStarted.current && pendingRequestKey.current) { pendingRestoreStarted.current=true; setInterrupted(true); void retry(); } }, [historyEnabled]);
   const refreshApprovals = () => { void reloadConversation(conversationRef.current, true); };
   const findRequest = async (key: string) => {
     for (let attempt = 0; attempt < 12; attempt++) {

@@ -1,3 +1,4 @@
+import { personalRouter } from './routes/personal.js';
 import { imageSearchSettings, saveImageSearchKey } from './application/image-search-settings.js';
 import { saveDeepseekKey, webSearchSettings } from './application/deepseek-settings.js';
 import { htmlBlockSettings, saveHtmlBlockSettings } from './application/html-block-settings.js';
@@ -80,6 +81,7 @@ app.use('/api/v1/reviews', createReviewsRouter(reviewService));
 // Existing browser endpoints remain available only to authenticated owner sessions.
 app.use('/api', identityMiddleware, ownerMiddleware, legacyMutationMiddleware);
 app.use('/api/v1/learning', createLearningPracticeRouter());
+app.use('/api/personal', personalRouter());
 app.use('/api', createOrchestrationRouter());
 
 const queryText = (value: unknown) => typeof value === 'string' ? value : undefined;

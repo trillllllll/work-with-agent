@@ -1773,3 +1773,82 @@ model GuidedEngineeringArtifact {
   @@index([ownerId, sessionId])
   @@map("guided_engineering_artifacts")
 }
+
+model PersonalTimeline {
+  contextAfterSeq Int @default(0)
+  id          String @id @default(cuid())
+  ownerId     String
+  workspaceId String
+  @@unique([ownerId, workspaceId])
+}
+
+model PersonalTurn {
+  choices    String @default("[]")
+  seq        Int @id @default(autoincrement())
+  timelineId String
+  requestKey String
+  inputHash  String
+  kind       String
+  topic      String
+  question   String
+  answer     String @default("")
+  status     String
+  error      String @default("")
+  updatedAt  String
+  createdAt  String
+  @@unique([timelineId, requestKey])
+  @@index([timelineId, seq])
+  @@index([timelineId, topic, kind, status, seq])
+  @@index([timelineId, kind, createdAt, seq])
+}
+
+model PersonalTerm {
+  timelineId String
+  token      String
+  seq        Int
+  @@id([timelineId, token, seq])
+}
+
+model PersonalFactAccess {
+  memoryId   String @id
+  timelineId String
+  sourceSeq  Int
+  work       Boolean @default(false)
+  study      Boolean @default(false)
+  @@index([timelineId, sourceSeq])
+}
+
+model PersonalDeviceRead {
+  id         String @id @default(cuid())
+  timelineId String
+  seq        Int @unique
+  nodeId     String
+  locationId String
+  projectRoot String
+  tokenHash  String
+  selection  String
+  status     String
+  expiresAt  String
+  @@index([nodeId, status, expiresAt])
+  @@index([timelineId, status, expiresAt])
+}
+
+model PersonalProjectDirectory {
+  id         String @id @default(cuid())
+  timelineId String
+  nodeId     String
+  path       String
+  name       String
+  @@unique([timelineId, nodeId, path])
+}
+
+model PersonalTopicState {
+  firstSeq Int
+  factsJson String @default("[]")
+  timelineId String
+  topic      String
+  sourceSeq  Int
+  summary    String
+  @@id([timelineId,topic])
+  @@index([timelineId, sourceSeq])
+}

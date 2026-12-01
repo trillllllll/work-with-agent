@@ -9,7 +9,7 @@ import { Surface } from '@/components/ui/surface.js';
 import { ConfirmDialog } from '@/components/dialogs/ConfirmDialog.js';
 import type { DirectoryPage } from '../../../../server/src/node-agent/directory-protocol.js';
 
-export type HarnessProject = { id: string; nodeId: string; path: string; projectName: string; computerName: string; pinOrder?: number };
+export type HarnessProject = { id: string; nodeId: string; path: string; projectName: string; computerName: string; pinOrder?: number; unavailableLabel?: string };
 export type ProjectComputer = { id: string; name: string; online: boolean; canBrowse?: boolean };
 type Props = {
   open: boolean;
@@ -24,6 +24,8 @@ type Props = {
   loading?: boolean;
   error?: string;
   directoryHint?: string;
+  folderConfirmation?: { title: string; description: string; confirm: string };
+  allowAll?: boolean;
 };
 const row = 'workspace-row flex min-h-11 w-full items-center gap-3 px-2 py-2 text-left';
 
@@ -35,7 +37,7 @@ export function ChatProjectButton({ name, open }: { name: string; open: () => vo
   </Button>;
 }
 
-export function HarnessProjectPicker({ open, returnFocusTo, onOpenChange, projects, computers, value, onChange, browse, selectDirectory, loading, error, directoryHint }: Props) {
+export function HarnessProjectPicker({ open, returnFocusTo, onOpenChange, projects, computers, value, onChange, browse, selectDirectory, loading, error, directoryHint, folderConfirmation, allowAll = true }: Props) {
   const { t } = useTranslation('workspace');
   const [computer, setComputer] = useState<ProjectComputer | null>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -57,7 +59,7 @@ export function HarnessProjectPicker({ open, returnFocusTo, onOpenChange, projec
         <DialogTitle>{computer?.name ?? t('harness.chooseProject')}</DialogTitle>
         <DialogDescription>{computer ? directoryHint ?? t('harness.directoryHint') : t('harness.projectPickerHint')}</DialogDescription>
       </DialogHeader>
-      {computer ? <ComputerFolders key={computer.id} computer={computer} browse={browse} selectDirectory={selectDirectory}
+      {computer ? <ComputerFolders key={computer.id} computer={computer} browse={browse} selectDirectory={selectDirectory} folderConfirmation={folderConfirmation}
         back={() => setComputer(null)} onChoose={choose} /> : <div className="glass-scrollbar min-h-0 space-y-4 overflow-y-auto">
         <div className="space-y-1.5">
           <h3 className="text-xs font-medium text-muted-foreground">{t('harness.browseComputer')}</h3>
@@ -74,14 +76,14 @@ export function HarnessProjectPicker({ open, returnFocusTo, onOpenChange, projec
         <div className="space-y-1.5">
           <h3 className="text-xs font-medium text-muted-foreground">{t('harness.savedProjects')}</h3>
           <Surface tone="sheet" className="workspace-rows">
-            <Button type="button" variant="row" size="bare" className={row} onClick={() => choose(null)}>
+            {allowAll && <Button type="button" variant="row" size="bare" className={row} onClick={() => choose(null)}>
               <List className="size-4 text-muted-foreground" />{t('harness.allProjects')}{!value && <Check className="ml-auto size-4 text-brand-link" />}
-            </Button>
+            </Button>}
             {projects.map((item) => <Button key={item.id} type="button" variant="row" size="bare" className={row}
-              onClick={() => choose(item)} data-selected={item.id === value || undefined}>
+              disabled={!!item.unavailableLabel} onClick={() => choose(item)} data-selected={item.id === value || undefined}>
               <Folder className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1">
-                <span className="block break-words text-sm font-medium">{item.projectName}</span>
+                <span className="block break-words text-sm font-medium">{item.projectName}{item.unavailableLabel && ` · ${item.unavailableLabel}`}</span>
                 <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.computerName} · {item.path}</span>
               </span>
               {item.pinOrder !== undefined && <Pin className="size-4 shrink-0 text-muted-foreground" aria-label={t('harness.pinnedProject')} />}
@@ -95,7 +97,7 @@ export function HarnessProjectPicker({ open, returnFocusTo, onOpenChange, projec
   </Dialog>;
 }
 
-function ComputerFolders({ computer, browse, selectDirectory, back, onChoose }: Pick<Props, 'browse' | 'selectDirectory'> & {
+function ComputerFolders({ computer, browse, selectDirectory, folderConfirmation, back, onChoose }: Pick<Props, 'browse' | 'selectDirectory' | 'folderConfirmation'> & {
   computer: ProjectComputer; back: () => void; onChoose: (project: HarnessProject) => void;
 }) {
   const { t } = useTranslation('workspace');
@@ -163,8 +165,8 @@ function ComputerFolders({ computer, browse, selectDirectory, back, onChoose }: 
     <Button type="button" className="min-h-11" disabled={busy || !!failure || !page?.directory || input !== page.directory.path} onClick={() => setConfirming(true)}>
       <Folders />{t('harness.useFolder')}
     </Button>
-    {confirming && page?.directory && <ConfirmDialog title={t('harness.confirmProjectTitle')} itemName={page.directory.path}
-      description={t('harness.confirmProjectHint', { computer: computer.name })} confirmLabel={t('harness.confirmProject')}
+    {confirming && page?.directory && <ConfirmDialog title={folderConfirmation?.title ?? t('harness.confirmProjectTitle')} itemName={page.directory.path}
+      description={folderConfirmation?.description ?? t('harness.confirmProjectHint', { computer: computer.name })} confirmLabel={folderConfirmation?.confirm ?? t('harness.confirmProject')}
       tone="default" busy={busy} onCancel={() => { setConfirming(false); setFailure(''); }} onConfirm={() => void choose()}>
       {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
     </ConfirmDialog>}

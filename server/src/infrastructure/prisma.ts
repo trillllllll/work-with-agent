@@ -17,4 +17,23 @@ export function sqliteConnectionUrl(url: string) {
 }
 
 const datasourceUrl = process.env.DATABASE_URL;
-export const prisma = new PrismaClient(datasourceUrl ? { datasourceUrl: sqliteConnectionUrl(datasourceUrl) } : undefined);
+export const personalStore = new PrismaClient({ datasourceUrl: datasourceUrl ? sqliteConnectionUrl(datasourceUrl) : undefined, log: process.env.NODE_ENV === 'test' ? [{level:'query', emit:'event'}] : [] });
+
+// Legacy knowledge readers and writers must never resolve personal records by ID,
+// including historical versions. Only the scoped personal repository uses the base client.
+export const prisma = personalStore.$extends({
+  query: {
+    $allModels: {
+      async $allOperations({ model, operation, args, query }) {
+        const personalModel = model === 'Memory' || model === 'MemoryVersion';
+        if (personalModel && !operation.startsWith('create')) {
+          const scoped = args as { where?: Record<string, unknown> };
+          const legacy = { identityId: { not: 'personal' } };
+          const where = scoped.where ?? {};
+          scoped.where = { ...where, AND: [where.AND ?? {}, model === 'Memory' ? legacy : { memory: legacy }].flat() };
+        }
+        return query(args);
+      },
+    },
+  },
+}) as unknown as PrismaClient;

@@ -1,3 +1,4 @@
+import { personalTaskSchema, executePersonalRead, PERSONAL_READ } from './personal-read.js';
 import { runtimeEnv } from '../shared/runtime-env.js';
 /**
  * wwa-node: the local executor. Pulls jobs from a (possibly remote) WWA server over outbound HTTPS,
@@ -114,7 +115,7 @@ export class NodeAgent {
       response = await this.http(`${this.config.server.replace(/\/$/, '')}/api/v1/node${path}`, {
         method: 'POST', headers: {
           'Content-Type': 'application/json', Authorization: `Node ${this.config.token}`,
-          ...(path === '/lease' ? { 'X-Dovun-Node-Features': HARNESS_FEATURE, 'X-Dovun-Directory-Browser': DIRECTORY_FEATURE,
+          ...(path === '/lease' ? { 'X-Dovun-Node-Features': HARNESS_FEATURE, 'X-Dovun-Directory-Browser': DIRECTORY_FEATURE, 'X-Dovun-Personal-Read': PERSONAL_READ,
             'X-Dovun-Harness-Timeline': HARNESS_TIMELINE_FEATURE, 'X-Dovun-Harness-Library': HARNESS_LIBRARY_FEATURE,
             'X-Dovun-Harness-Settings': HARNESS_SETTINGS_FEATURE, 'X-Dovun-Harness-OpenCode-Settings': HARNESS_OPENCODE_SETTINGS_FEATURE, 'X-Dovun-Harness-Model-Selection': HARNESS_MODEL_SELECTION_FEATURE, 'X-Dovun-Harness-Workspace': HARNESS_WORKSPACE_FEATURE,
             'X-Dovun-Harness-Large-Images': HARNESS_LARGE_IMAGES_FEATURE,
@@ -131,7 +132,7 @@ export class NodeAgent {
             ...(harnessWaitMs > 0 ? { 'X-Dovun-Harness-Wait-Ms': String(harnessWaitMs) } : {}) } : {}),
         },
         body: JSON.stringify(body),
-        ...(/^\/(harness-sessions|harness-library|directories)\//.test(path) ? { signal: AbortSignal.timeout(8_000) } : {}),
+        ...(/^\/(harness-sessions|harness-library|directories|personal-reads)\//.test(path) ? { signal: AbortSignal.timeout(8_000) } : {}),
       });
     } catch (error) {
       this.rememberError(error);
@@ -227,6 +228,7 @@ export class NodeAgent {
         if (this.serverAccepts.has(HARNESS_ZCODE_CREATE_FEATURE)) body.harnessZCodeCreate = HARNESS_ZCODE_CREATE_FEATURE;
       }
     }
+    if (this.serverAccepts.has(PERSONAL_READ)) body.personalRead = PERSONAL_READ;
     if (this.serverAccepts.has(DIRECTORY_FEATURE)) body.directoryBrowser = DIRECTORY_FEATURE;
     if (!capsV2) return body;
     const logPath = runtimeEnv('NODE_LOG')?.trim() || null;
@@ -260,7 +262,7 @@ export class NodeAgent {
     const max = Math.max(0, (this.config.maxConcurrent ?? 2) - activeJobIds.length);
     const capabilities = await this.capabilities();
     const lease = await this.api('/lease', { capabilities, activeJobIds, max }, harnessWaitMs) as { jobs: LeasedJob[]; cancel: string[]; accepts?: unknown; nodeId?: unknown;
-      harness?: unknown; harnesses?: unknown; harnessReads?: unknown; directoryRequests?: unknown; harnessWakeCursor?: unknown };
+      personalRead?: unknown; harness?: unknown; harnesses?: unknown; harnessReads?: unknown; directoryRequests?: unknown; harnessWakeCursor?: unknown };
     this.harnessWakeCursor = typeof lease.harnessWakeCursor === 'string' ? lease.harnessWakeCursor : undefined;
     this.serverAccepts = new Set(Array.isArray(lease.accepts) ? lease.accepts.filter((item): item is string => typeof item === 'string') : []);
     if (typeof lease.nodeId === 'string' && lease.nodeId) await this.writeState(lease.nodeId).catch((error) => console.error(`[wwa-node] 无法写入 state.json：${this.summary(error)}`));
@@ -294,6 +296,16 @@ export class NodeAgent {
         const parsed = directoryTaskSchema.safeParse(raw);
         if (parsed.success && !this.readingDirectories.has(parsed.data.id)) void this.answerDirectory(parsed.data);
       }
+    }
+    if (typeof lease.personalRead === 'string' && capabilities.personalRead) {
+      const path = '/personal-reads/' + encodeURIComponent(lease.personalRead);
+      try {
+        const task = personalTaskSchema.parse(await this.api(path+'/begin', {}));
+        await this.refreshSharedRoots();
+        const result = await executePersonalRead(task.root, task.selection, this.config.roots)
+          .then(value=>({value}), ()=>({failed:true}));
+        await this.api(path+'/result', result);
+      } catch (error) { this.rememberError(error); }
     }
     const parking = [];
     for (const [id, controller] of this.harnesses) {

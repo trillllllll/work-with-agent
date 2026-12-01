@@ -1,3 +1,5 @@
+import { nextRead, beginRead, finishRead, reportSchema } from '../personal/device.js';
+import { PERSONAL_READ } from '../node-agent/personal-read.js';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { NodeService, authenticateNode, getNode, nodeMiddleware } from '../application/orchestration/nodes.js';
 import { ProjectService } from '../application/orchestration/projects.js';
@@ -110,7 +112,17 @@ export function createNodeRouter() {
     // A command committed during this lease invalidates the cursor for the next request.
     const cursor = wakeAfter ? harnessWakeCursor() : undefined;
     const response = await nodes.lease(node, req.body);
-    if (req.get('X-Dovun-Node-Features') !== HARNESS_FEATURE) return response;
+    if (req.get('X-Dovun-Personal-Read') === PERSONAL_READ) {
+      response.accepts.push(PERSONAL_READ);
+      if (req.body.capabilities.personalRead === PERSONAL_READ) Object.assign(response, { personalRead: await nextRead(node) });
+    }
+    if (req.get('X-Dovun-Node-Features') !== HARNESS_FEATURE) {
+      if (req.get('X-Dovun-Personal-Read') === PERSONAL_READ && req.get('X-Dovun-Directory-Browser') === DIRECTORY_FEATURE) {
+        response.accepts.push(DIRECTORY_FEATURE);
+        if (req.body.capabilities.directoryBrowser === DIRECTORY_FEATURE) return {...response, directoryRequests:pendingDirectories(node)};
+      }
+      return response;
+    }
     const accepts = [...response.accepts, HARNESS_FEATURE];
     if (req.get('X-Dovun-Harness-Library') === HARNESS_LIBRARY_FEATURE) accepts.push(HARNESS_LIBRARY_FEATURE);
     if (req.get('X-Dovun-Harness-Organization') === HARNESS_ORGANIZATION_FEATURE) accepts.push(HARNESS_ORGANIZATION_FEATURE);
@@ -144,6 +156,8 @@ export function createNodeRouter() {
     return { ...response, accepts, ...(cursor ? { harnessWakeCursor: cursor } : {}), ...(harness ? { harness } : {}), ...(harnesses.length ? { harnesses } : {}),
       ...(harnessReads.length ? { harnessReads } : {}), ...(directoryRequests.length ? { directoryRequests } : {}) };
   }));
+  router.post('/personal-reads/:id/begin', route(req=>beginRead(getNode(req),String(req.params.id))));
+  router.post('/personal-reads/:id/result', route(req=>finishRead(getNode(req),String(req.params.id),reportSchema.parse(req.body))));
   router.post('/directories/:id', route(async (req) => reportDirectory(getNode(req), String(req.params.id), req.body)));
   router.post('/harness-library/:id', route(async (req) => reportHarnessRead(getNode(req), String(req.params.id), req.body)));
   router.post('/harness-sessions/:id/sync', route((req) => syncHarness(getNode(req), String(req.params.id), req.body)));

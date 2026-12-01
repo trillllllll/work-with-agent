@@ -138,3 +138,27 @@ it('routes only the exact owner preview acknowledgement to the bound authoritati
   expect(test.synchronize).not.toHaveBeenCalled(); expect(test.next).not.toHaveBeenCalled();
   expect(String(test.fetch.mock.calls[0][0])).toBe('https://learning-test.invalid/api/v1/sync/relay' + path);
 });
+
+it('routes personal turns by verified workspace and keeps unbound and offline instances separate', async () => {
+  const test = setup();
+  const path = '/api/personal/send?line=synthetic-timeline';
+  const body = { requestKey: 'fixture-key', question: 'synthetic question' };
+  await test.request(path, body);
+  const [url, options] = test.fetch.mock.calls[0];
+  expect(String(url)).toBe('https://learning-test.invalid/api/v1/sync/relay' + path);
+  expect(options.headers.get('x-dovun-workspace-id')).toBe('workspace-test');
+  expect(JSON.parse(options.body)).toEqual(body);
+  expect(test.authenticate).toHaveBeenCalledOnce();
+  expect(test.synchronize).not.toHaveBeenCalled();
+  expect(test.next).not.toHaveBeenCalled();
+  test.fetch.mockRejectedValueOnce(new Error('fixture offline'));
+  await test.request(path, body);
+  expect(test.next).toHaveBeenLastCalledWith(expect.objectContaining({ code: 'SYNC_UNAVAILABLE' }));
+  vi.mocked(replica.activeSyncBinding).mockReturnValue({ url: 'https://learning-test.invalid', token: 'fixture' });
+  await test.request(path, body);
+  expect(test.next).toHaveBeenLastCalledWith(expect.objectContaining({ code: 'WORKSPACE_CHANGED' }));
+  vi.mocked(replica.activeSyncBinding).mockReturnValue(null);
+  await test.request(path, body);
+  expect(test.next).toHaveBeenLastCalledWith();
+  expect(test.fetch).toHaveBeenCalledTimes(2);
+});

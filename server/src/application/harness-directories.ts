@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentNode } from '@prisma/client';
+import type { AgentNode, Prisma } from '@prisma/client';
 import { DomainError } from '../domain/task.js';
 import { prisma } from '../infrastructure/prisma.js';
 import { isOnline } from './orchestration/nodes.js';
@@ -51,7 +51,10 @@ export async function browseDirectory(raw: unknown) {
   return (await requestDirectory(nodeId, path, false)).page;
 }
 
-export async function selectDirectory(raw: unknown) {
+type SaveDirectory = (tx: Prisma.TransactionClient, nodeId: string, directory: NonNullable<DirectoryPage['directory']>) =>
+  Promise<{ id: string; path: string; name: string }>;
+
+export async function selectDirectory(raw: unknown, saveDirectory?: SaveDirectory) {
   const { nodeId, path } = directoryQuerySchema.parse(raw);
   if (!path) throw new DomainError('DIRECTORY_REQUIRED', '请选择一个项目文件夹', 400);
   const { page: { directory }, tokenHash } = await requestDirectory(nodeId, path, true);
@@ -64,7 +67,7 @@ export async function selectDirectory(raw: unknown) {
       include: { project: true }, orderBy: { id: 'asc' },
     });
     if (known) return { id: known.id, nodeId, path: directory.path, projectName: known.project.name, computerName: node.name };
-    const saved = await tx.harnessDirectory.upsert({
+    const saved = saveDirectory ? await saveDirectory(tx, nodeId, directory) : await tx.harnessDirectory.upsert({
       where: { nodeId_path: { nodeId, path: directory.path } }, create: { nodeId, path: directory.path, name: directory.name }, update: { name: directory.name },
     });
     return { id: saved.id, nodeId, path: saved.path, projectName: saved.name, computerName: node.name };
