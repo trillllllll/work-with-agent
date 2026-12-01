@@ -332,12 +332,25 @@ test('安排任务超过50条可搜索、筛选并打开，窄屏周视图没有
   await page.goto('/#/plan');
   await page.getByRole('button', { name: '日', exact: true }).click();
   await page.getByRole('button', { name: /^待安排/ }).click();
-  await expect(page.getByTestId('tray-item')).toHaveCount(55);
-  await page.getByLabel('搜索安排任务').fill('待安排54');
-  await expect(page.getByTestId('tray-item')).toHaveCount(1);
-  await page.getByTestId('tray-item').click();
-  await expect(page.getByRole('dialog', { name: '任务详情', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '关闭工作侧栏', exact: true }).click();
+  if (page.viewportSize()!.width <= 639) {
+    // Phone tray now stages rather than opening task detail; the entire list remains available.
+    const sheet = page.getByRole('dialog', { name: '待安排', exact: true });
+    await expect(sheet.getByRole('button', { name: /^安排：/ })).toHaveCount(55);
+    await sheet.getByRole('button', { name: '安排：待安排54', exact: true }).click();
+    await expect(sheet.getByRole('button', { name: '已暂存：待安排54' })).toBeDisabled();
+    await sheet.getByRole('button', { name: '关闭面板' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByTestId('staging-dock')).toContainText('待安排54');
+    await page.getByRole('button', { name: '隐藏底部暂存栏' }).click();
+    await expect(page.getByTestId('hidden-staging-indicator')).toHaveText('暂存 1 项');
+  } else {
+    await expect(page.getByTestId('tray-item')).toHaveCount(55);
+    await page.getByLabel('搜索安排任务').fill('待安排54');
+    await expect(page.getByTestId('tray-item')).toHaveCount(1);
+    await page.getByTestId('tray-item').click();
+    await expect(page.getByRole('dialog', { name: '任务详情', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '关闭工作侧栏', exact: true }).click();
+  }
   await page.setViewportSize({ width: 375, height: 800 });
   await page.getByRole('button', { name: '周', exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);

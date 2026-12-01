@@ -17,10 +17,22 @@ test('默认七天等宽，周末能创建任务，待安排面板按需展开',
   const widths = await page.getByTestId('time-band-day').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width));
   expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
   await page.getByRole('button', { name: /^待安排/ }).click();
-  await expect(page.getByTestId('tray-item')).toContainText('等待周末安排');
-  await page.getByLabel('搜索安排任务').fill('不存在');
-  await expect(page.getByText('没有符合条件的任务')).toBeVisible();
-  await page.getByRole('button', { name: '收起待安排任务' }).click();
+  if (page.viewportSize()!.width <= 639) {
+    const sheet = page.getByRole('dialog', { name: '待安排', exact: true });
+    await expect(sheet.getByRole('button', { name: '安排：等待周末安排' })).toBeVisible();
+    await sheet.getByRole('button', { name: '安排：等待周末安排' }).click();
+    await expect(sheet.getByRole('button', { name: '已暂存：等待周末安排' })).toBeDisabled();
+    await sheet.getByRole('button', { name: '关闭面板' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByTestId('staging-dock')).toContainText('等待周末安排');
+    await page.getByRole('button', { name: '隐藏底部暂存栏' }).click();
+    await expect(page.getByTestId('staging-dock')).toHaveCount(0);
+  } else {
+    await expect(page.getByTestId('tray-item')).toContainText('等待周末安排');
+    await page.getByLabel('搜索安排任务').fill('不存在');
+    await expect(page.getByText('没有符合条件的任务')).toBeVisible();
+    await page.getByRole('button', { name: '收起待安排任务' }).click();
+  }
   const slot = page.getByRole('button', { name: '在2026-10-18 14:00添加任务', exact: true });
   await slot.scrollIntoViewIfNeeded();
   await slot.click();

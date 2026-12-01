@@ -277,5 +277,37 @@
       "range": "End time must be after the start time. Split a block that crosses midnight into two.",
       "limit": "You can add up to 100 time blocks"
     }
+  },
+  "staging": {
+    "hiddenCount_one": "{{count}} staged",
+    "hiddenCount_other": "{{count}} staged",
+    "hasOverdue": "Overdue",
+    "overdueSection": "Overdue",
+    "unplannedSection": "To schedule",
+    "noUnplanned": "No unscheduled tasks",
+    "stagedTask": "Staged: {{title}}",
+    "arrangeTask": "Schedule: {{title}}",
+    "staged": "Staged",
+    "arrange": "Schedule",
+    "closeSheet": "Close panel",
+    "sheetHint": "Stage tasks first, then collapse and drag into the calendar.",
+    "label": "Staging area",
+    "count_one": "{{count}} staged task",
+    "count_other": "{{count}} staged tasks",
+    "restoreDockLabel": "Restore bottom staging bar",
+    "restoreDock": "Restore bar",
+    "collapseHint": "Collapse to drag into calendar",
+    "hiddenHint": "Bar hidden; staged tasks are kept",
+    "removeTask": "Remove from staging: {{title}}",
+    "dockLabel": "Collapsed staging area",
+    "hideDock": "Hide bottom staging bar",
+    "expandMore_one": "Expand staging area, {{count}} more",
+    "expandMore_other": "Expand staging area, {{count}} more",
+    "expand": "Expand staging area",
+    "more_one": "{{count}} more",
+    "more_other": "{{count}} more",
+    "expandShort": "Expand",
+    "dragHint": "Long press to drag",
+    "agendaHint": "Switch to time grid to drag"
   }
 }

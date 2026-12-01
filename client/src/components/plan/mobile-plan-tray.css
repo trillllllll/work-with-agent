@@ -1,0 +1,59 @@
+/* V3 mobile planning tray: shared dialog, PanelHeader, surfaces and real PlanPage drag sources. */
+@media (max-width: 639px) {
+  html:root .plan-page.plan-v2 .plan-focus { flex-direction: row; align-items: flex-start; gap: 8px; }
+  html:root .plan-page.plan-v2 .plan-focus-title { overflow-wrap: anywhere; }
+  html:root .plan-page.plan-v2 .plan-focus-actions { margin-inline-start: auto; flex-wrap: nowrap; gap: 4px; }
+  .plan-v2 .plan-focus-actions > [data-slot="button"] { min-height: 44px; white-space: nowrap; }
+  .plan-v2 .plan-focus-actions > [data-slot="button"]:last-child { min-width: 44px; }
+  html:root .plan-page.plan-v2 .plan-mobile-notice { margin-block: 0 8px; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
+  .plan-mobile-tray-entry { display: flex; gap: 10px; align-items: center; width: 100%; min-height: 44px; padding: 0 5px; text-align: left; font-size: 14px; font-weight: 550; }
+  .plan-mobile-tray-entry > :first-child { margin-inline-end: auto; white-space: nowrap; }
+  .plan-mobile-hidden-count, .plan-mobile-has-overdue { color: var(--muted-foreground); font-size: 12px; font-weight: 400; white-space: nowrap; }
+  .plan-mobile-hidden-count { font-weight: 500; }
+
+  /* Shell nav and assistant already reserve their own bottom floating row. Keep both reachable. */
+  html:root .plan-page.plan-v2[data-staging] { --plan-dock-clearance: calc(64px + var(--plan-dock-rows, 0) * 45px); padding-bottom: calc(24px + var(--plan-dock-clearance)); }
+  html:root .plan-v2[data-staging] .plan-calendar [data-testid="timeline-scroll"] { max-height: min(65vh, max(180px, calc(100dvh - 300px - var(--plan-dock-clearance) - var(--dovun-float-clearance, 0px)))); }
+  .plan-mobile-dock { position: fixed; bottom: var(--dovun-float-clearance, 0px); inset-inline: 0; z-index: var(--layer-float); max-width: 560px; margin-inline: auto; border-radius: 18px 18px 0 0; padding: 6px 16px 8px; background: var(--card); box-shadow: var(--surface-float-shadow); }
+  .dovun-workspace:has(> .dovun-main:is([data-under-sheet], .hidden)) > .plan-mobile-dock { visibility: hidden; pointer-events: none; }
+  .plan-mobile-dock-header { min-height: 44px; padding-bottom: 3px; }
+  .plan-mobile-dock-header > [data-slot="button"] { min-width: 44px; min-height: 44px; }
+  .plan-mobile-dock-title { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
+  .plan-mobile-dock-title strong { font-size: 14px; line-height: 1.4; }
+  .plan-mobile-dock-title span { font-size: 11px; color: var(--muted-foreground); }
+  .plan-mobile-dock-expand { min-height: 44px; color: var(--muted-foreground); padding-inline: 7px; }
+  .plan-mobile-dock-list { border: 1px dashed var(--muted-foreground); border-radius: var(--radius-lg); overflow: hidden; }
+  .plan-mobile-drag-row { cursor: grab; touch-action: none !important; -webkit-user-select: none; user-select: none; }
+  .plan-mobile-drag-row + .plan-mobile-drag-row { border-top: 1px solid var(--workspace-divider); }
+  .plan-mobile-drag-row[data-dragging] { cursor: grabbing; }
+  .plan-mobile-drag-content { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 9px; font-size: 13px; }
+
+  html:root .plan-mobile-tray-sheet { position: fixed; inset: auto 0 0; z-index: var(--layer-dialog); width: 100%; max-width: 560px; margin: 0 auto; height: min(76dvh, 720px); max-height: 100dvh; translate: none; transform: none; display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; border-radius: 18px 18px 0 0; background: var(--card); box-shadow: var(--surface-overlay-shadow); transition: height 260ms var(--nav-drawer-ease), border-radius 260ms ease-out; }
+  html:root .plan-mobile-tray-sheet[data-stage-expanded] { height: min(92dvh, 880px); }
+  html:root .plan-mobile-tray-sheet[data-state="closed"] { animation: plan-tray-lower 240ms var(--nav-drawer-ease) both; }
+  @keyframes plan-tray-lower { to { translate: 0 100%; } }
+  .plan-mobile-tray-header { flex: none; padding: 12px 16px; border-bottom: 1px solid var(--workspace-divider); }
+  .plan-mobile-tray-header [data-slot="button"] { min-width: 44px; min-height: 44px; }
+  .plan-mobile-tray-body { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px max(20px, env(safe-area-inset-bottom)); }
+  .plan-mobile-tray-section + .plan-mobile-tray-section { margin-top: 20px; }
+  .plan-mobile-tray-section-title { font-size: 13px; font-weight: 600; color: var(--muted-foreground); margin-bottom: 9px; }
+  .plan-mobile-tray-list { padding-inline: 12px; }
+  .plan-mobile-tray-task { display: flex; align-items: center; gap: 10px; padding: 12px 0; min-width: 0; }
+  .plan-mobile-tray-title { font-size: 14px; line-height: 1.55; color: var(--foreground); white-space: normal; overflow-wrap: anywhere; }
+  .plan-mobile-tray-meta { margin-top: 4px; font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+  .plan-mobile-tray-action { min-width: 48px; min-height: 44px; flex: none; }
+  .plan-mobile-tray-pinned { flex: none; padding: 12px 16px 0; }
+  .plan-mobile-staging { border: 1px dashed var(--muted-foreground); border-radius: var(--radius-lg); padding: 10px 12px 5px; background: var(--glass-subtle); }
+  .plan-mobile-stage-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 14px; }
+  .plan-mobile-stage-label > span { font-size: 11px; color: var(--muted-foreground); }
+  .plan-mobile-stage-full-list { max-height: min(25dvh, 218px); overflow-y: auto; overscroll-behavior: contain; margin-top: 4px; }
+  .plan-mobile-stage-full-row { display: flex; gap: 8px; min-height: 44px; align-items: center; font-size: 13px; }
+  .plan-mobile-stage-full-row + .plan-mobile-stage-full-row { border-top: 1px solid var(--workspace-divider); }
+  .plan-mobile-stage-remove { flex: none; min-width: 44px; min-height: 44px; }
+  .plan-mobile-restore-dock { min-height: 44px; flex: none; }
+  .plan-mobile-stage-hidden-note { color: var(--muted-foreground); font-size: 12px; margin-top: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:root .plan-mobile-tray-sheet { transition: none; }
+  html:root .plan-mobile-tray-sheet[data-state="closed"] { animation: none; }
+}

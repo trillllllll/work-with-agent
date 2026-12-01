@@ -364,12 +364,20 @@ test('月视图在长按前上滑不拖动任务', async ({ page, request }, tes
   const days = ['2026-03-03', '2026-03-10', '2026-03-18', '2026-03-26'];
   const created: { day: string; id: string }[] = [];
   for (const [index, day] of days.entries()) created.push({ day, id: (await createScheduled(request, `三月任务${index + 1}`, day)).id });
+  // Pixel 7 上 2026-03 的 6 周和 4 条单日任务可能放得下。用真实暂存底栏的空间
+  // 让主页面可滚动，仍在原月历卡片上测试未达到长按阈值的原生滑动。
+  for (let index = 1; index <= 3; index++) {
+    const result = await request.post(`${apiUrl}/api/tasks`, { data: { title: `待安排滑动验证${index}` } });
+    expect(result.ok()).toBeTruthy();
+  }
   await openPlan(page, 'month');
   await jumpToDate(page, '2026-03-15');
-  // Pixel 7 上 2026-03 的 6 周和 4 条单日任务放得下（scrollHeight === clientHeight），页脚下仍有空白。
-  // 打开待安排托盘把这一屏垫高，滚动才量得到。
-  await page.getByRole('button', { name: /待安排/ }).click();
-  await expect(page.locator('#plan-task-tray')).toBeVisible();
+  await page.getByRole('button', { name: /^待安排/ }).click();
+  const sheet = page.getByRole('dialog', { name: '待安排', exact: true });
+  for (let index = 1; index <= 3; index++) await sheet.getByRole('button', { name: `安排：待安排滑动验证${index}`, exact: true }).click();
+  await sheet.getByRole('button', { name: '关闭面板' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId('staging-dock').getByTestId('staged-drag')).toHaveCount(3);
   const main = page.locator('.app-main');
   const beforeMetrics = await main.evaluate((node) => ({ scrollHeight: node.scrollHeight, clientHeight: node.clientHeight, scrollTop: node.scrollTop }));
   expect(beforeMetrics.scrollHeight, `scrollHeight=${beforeMetrics.scrollHeight} clientHeight=${beforeMetrics.clientHeight}`).toBeGreaterThan(beforeMetrics.clientHeight + 40);

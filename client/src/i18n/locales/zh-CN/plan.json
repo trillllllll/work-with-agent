@@ -223,5 +223,33 @@
       "range": "结束时间必须晚于开始时间，跨午夜请拆成两段",
       "limit": "最多添加 100 个时间段"
     }
+  },
+  "staging": {
+    "hiddenCount_other": "暂存 {{count}} 项",
+    "hasOverdue": "有逾期",
+    "overdueSection": "逾期",
+    "unplannedSection": "待安排",
+    "noUnplanned": "暂无待安排任务",
+    "stagedTask": "已暂存：{{title}}",
+    "arrangeTask": "安排：{{title}}",
+    "staged": "已暂存",
+    "arrange": "安排",
+    "closeSheet": "关闭面板",
+    "sheetHint": "先暂存任务，收起后拖入时间格。",
+    "label": "暂存区",
+    "count_other": "暂存区 {{count}} 项",
+    "restoreDockLabel": "恢复底部暂存栏",
+    "restoreDock": "恢复底栏",
+    "collapseHint": "收起后长按拖入规划",
+    "hiddenHint": "底栏已隐藏，暂存任务仍保留",
+    "removeTask": "移出暂存：{{title}}",
+    "dockLabel": "收起的暂存区",
+    "hideDock": "隐藏底部暂存栏",
+    "expandMore_other": "展开暂存区，另有 {{count}} 项",
+    "expand": "展开暂存区",
+    "more_other": "另有 {{count}} 项",
+    "expandShort": "展开",
+    "dragHint": "长按拖入时间格",
+    "agendaHint": "切换到时间格后长按拖动"
   }
 }

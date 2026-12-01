@@ -79,13 +79,24 @@ test('focus line, navigation row and notice come from real tasks', async ({ page
   await expect(nav.getByRole('group', { name: '视图' })).toBeVisible();
 
   const notice = page.getByTestId('plan-notice');
-  await expect(notice).toContainText('逾期 1 天');
-  await expect(notice).toContainText('逾期事项');
-  await expect(notice.getByRole('button', { name: /^待安排还有 1 项/ })).toHaveAttribute('aria-expanded', 'false');
   // The reference's "schedule for today" button has no production action and is not shown.
   await expect(notice.getByRole('button')).toHaveCount(1);
-  await notice.getByRole('button', { name: /^待安排/ }).click();
-  await expect(page.getByRole('complementary', { name: '待安排任务' })).toBeVisible();
+  if (page.viewportSize()!.width <= 639) {
+    await expect(notice).toHaveText('待安排 1 项有逾期');
+    await expect(notice).not.toContainText('逾期事项');
+    await expect(notice.getByRole('button', { name: /^待安排 1 项/ })).toHaveAttribute('aria-expanded', 'false');
+    await notice.getByRole('button', { name: /^待安排/ }).click();
+    const sheet = page.getByRole('dialog', { name: '待安排', exact: true });
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toContainText('逾期 1 天');
+    await expect(sheet).toContainText('逾期事项');
+  } else {
+    await expect(notice).toContainText('逾期 1 天');
+    await expect(notice).toContainText('逾期事项');
+    await expect(notice.getByRole('button', { name: /^待安排还有 1 项/ })).toHaveAttribute('aria-expanded', 'false');
+    await notice.getByRole('button', { name: /^待安排/ }).click();
+    await expect(page.getByRole('complementary', { name: '待安排任务' })).toBeVisible();
+  }
 });
 
 test('week grid: today is wider and marks the current and next items', async ({ page }) => {
@@ -181,12 +192,38 @@ test.describe('phone day agenda (v2 PlanAgenda)', () => {
   });
 });
 
-test('phone keeps the time grid with drag targets and uses the column focus header', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await openPlan(page, 'day');
-  await expect(page.locator('.plan-focus')).toHaveCSS('flex-direction', 'column');
-  await expect(page.locator('.plan-focus-title')).toHaveCSS('font-size', '22px');
-  await expect(page.getByTestId('timeline-scroll')).toBeVisible();
-  await expect(page.locator(`[data-drop-id="slot:${day}:14:00"]`)).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-});
+for (const width of [320, 390]) {
+  test(`phone keeps the time grid and puts title actions on the right at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openPlan(page, 'day');
+    const focus = page.getByTestId('plan-focus');
+    const title = focus.getByRole('heading', { level: 1 });
+    const titleGroup = title.locator('..');
+    const add = focus.getByRole('button', { name: '新建任务', exact: true });
+    const more = focus.getByRole('button', { name: '更多规划操作', exact: true });
+    await expect(title).toHaveText('14:00 下一项安排');
+    await expect(title).toBeVisible();
+    await expect(add).toBeVisible();
+    await expect(more).toBeVisible();
+    await expect(title).toHaveCSS('font-size', '22px');
+
+    // The date eyebrow can wrap above the heading. The actions must stay in the
+    // same header row as that whole title group, not align to a specific line of text.
+    const [titleBox, addBox, moreBox, focusBox] = await Promise.all([titleGroup.boundingBox(), add.boundingBox(), more.boundingBox(), focus.boundingBox()]);
+    expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(addBox!.x + 1);
+    expect(addBox!.x + addBox!.width).toBeLessThanOrEqual(moreBox!.x + 1);
+    for (const action of [addBox!, moreBox!]) {
+      expect(action.y).toBeLessThan(titleBox!.y + titleBox!.height);
+      expect(action.y + action.height).toBeGreaterThan(titleBox!.y);
+      expect(action.x).toBeGreaterThanOrEqual(0);
+      expect(action.x + action.width).toBeLessThanOrEqual(width + 1);
+    }
+    const rightPadding = await focus.evaluate(el => parseFloat(getComputedStyle(el).paddingRight));
+    expect(Math.abs(moreBox!.x + moreBox!.width - (focusBox!.x + focusBox!.width - rightPadding))).toBeLessThanOrEqual(1);
+    expect(Math.abs(addBox!.y + addBox!.height / 2 - moreBox!.y - moreBox!.height / 2)).toBeLessThanOrEqual(1);
+
+    await expect(page.getByTestId('timeline-scroll')).toBeVisible();
+    await expect(page.locator(`[data-drop-id="slot:${day}:14:00"]`)).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}

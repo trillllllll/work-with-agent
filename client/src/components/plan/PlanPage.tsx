@@ -5,7 +5,8 @@ import { NativeSelect } from '@/components/ui/native-select.js';
 import { useTranslation } from 'react-i18next';
 import { usePageContext } from '@/lib/assistant-context.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent, type DragOverEvent } from '@dnd-kit/core';
+import { createPortal } from 'react-dom';
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent, type DragOverEvent, type CollisionDetection } from '@dnd-kit/core';
 import type { Tag, Task, Topic } from '@/lib/api.js';
 import { useMediaQuery } from '@/hooks/useMediaQuery.js';
 import { useLocalDate, useTasks } from '@/hooks/useTodo.js';
@@ -34,10 +35,41 @@ import { loadPlanLaneOrders, movePlanLaneOrder, planLaneOrderLimit, savePlanLane
 import { PanelHeader } from '@/components/ui/panel-header.js';
 import { ActionMenu, ActionMenuItem } from '@/components/ui/action-menu.js';
 import { DropdownMenuCheckboxItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.js';
+import { MobilePlanDock, MobilePlanNotice, MobilePlanTraySheet } from './MobilePlanTray.js';
+import { addStagedTask, mobileTrayTasks, stagedDropAcknowledged } from '@/lib/plan-staging.js';
 
 const narrowOverlayModifiers = [clampPlanDragOverlay];
 // dnd-kit sizes the overlay to the dragged node; a 54px phone month bar would stack the date preview one glyph per line.
 const narrowOverlayStyle: CSSProperties = { width: 'max-content', height: 'auto' };
+const stagedOverlayStyle: CSSProperties = { ...narrowOverlayStyle, pointerEvents: 'none' };
+
+// Staged cards may only land on visible calendar targets, never a clipped slot under
+// the dock, shell chrome or another panel. The canonical collision rank/patch stays shared.
+type PlanPoint = { x: number; y: number };
+function stagedDropArea(point: PlanPoint | null, root: HTMLElement | null) {
+  const area = point && document.elementFromPoint(point.x, point.y)?.closest('[data-testid="timeline-scroll"],.plan-grid-head,[data-testid="month-horizontal-scroll"]');
+  return area && root?.contains(area) ? area : null;
+}
+function stagedTarget(id: string) { return /^(?:slot|dayhead|allday|cell):/.test(id); }
+function stagedReleaseMatches(root: HTMLElement | null, point: PlanPoint | null, id: string) {
+  const area = stagedDropArea(point, root);
+  if (!point || !area || !stagedTarget(id)) return false;
+  const target = Array.from(area.querySelectorAll<HTMLElement>('[data-drop-id]')).find(node => node.dataset.dropId === id);
+  const rect = target?.getBoundingClientRect();
+  return Boolean(rect && point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom);
+}
+
+type PlanScrollSnapshot = { node: Element; top: number; left: number }[];
+function capturePlanScroll(root: HTMLElement | null): PlanScrollSnapshot {
+  if (!root) return [];
+  const nodes: Element[] = Array.from(root.querySelectorAll('[data-testid="timeline-scroll"],[data-testid="calendar-horizontal-scroll"],[data-testid="month-horizontal-scroll"]'));
+  const main = root.closest('main');
+  if (main) nodes.push(main);
+  return nodes.map(node => ({ node, top: node.scrollTop, left: node.scrollLeft }));
+}
+function restorePlanScroll(snapshot: PlanScrollSnapshot) {
+  for (const { node, top, left } of snapshot) if (node.isConnected) { node.scrollTop = top; node.scrollLeft = left; }
+}
 
 type Mode = 'day' | 'week' | 'month';
 function readPlanMode(): Mode {
@@ -70,9 +102,9 @@ function DropTarget({ id, className, style, children }: { id: string; className?
   return <div ref={setNodeRef} data-drop-id={id} data-over={isOver ? '' : undefined} style={style} className={cn(className, isOver && 'bg-primary/10 outline-2 outline-primary/40')}>{children}</div>;
 }
 type LaneGroup = { groupKey: string; dateKey: string; startMin: number; endMin: number };
-function DragTask({ task, instance, busy, offset = 0, className, style, lane, laneCount, laneGroup, children }: { task: Task; instance: string; busy: boolean; offset?: number; className?: string; style?: CSSProperties; lane?: number; laneCount?: number; laneGroup?: LaneGroup; children: ReactNode }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `${task.id}:${instance}`, data: { task, offset, laneGroup }, disabled: busy });
-  return <div ref={setNodeRef} style={{ ...style, touchAction: 'manipulation' }} className={cn('plan-drag-source', className, isDragging && 'opacity-40')} {...listeners} {...attributes} data-dragging={isDragging || undefined} data-lane={lane} data-lane-count={laneCount}>{children}</div>;
+function DragTask({ task, instance, busy, staged, offset = 0, className, style, lane, laneCount, laneGroup, children }: { task: Task; instance: string; busy: boolean; staged?: boolean; offset?: number; className?: string; style?: CSSProperties; lane?: number; laneCount?: number; laneGroup?: LaneGroup; children: ReactNode }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `${task.id}:${instance}`, data: { task, offset, laneGroup, staged }, disabled: busy });
+  return <div ref={setNodeRef} style={{ ...style, touchAction: staged ? 'none' : 'manipulation' }} data-mobile-nav-ignore={staged || undefined} className={cn('plan-drag-source', className, isDragging && 'opacity-40')} {...listeners} {...attributes} data-dragging={isDragging || undefined} data-lane={lane} data-lane-count={laneCount}>{children}</div>;
 }
 function ResizeHandle({ task, edge, busy, onOpen }: { task: Task; onOpen: Props['onOpen']; edge: 'start' | 'end'; busy: boolean }) {
   const { t } = useTranslation('plan');
@@ -328,7 +360,15 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
   useEffect(() => { localStorage.removeItem('dovun.plan.anchor'); }, []);
   const [showCompleted, setShowCompleted] = useState(() => localStorage.getItem('dovun.plan.showCompleted') === 'true');
   const [showBands, setShowBands] = useState(() => localStorage.getItem('dovun.plan.showBands') !== 'false');
-  const [trayOpen, setTrayOpen] = useState(false);
+  const [trayOpen, setTrayOpen] = useState(false); // Desktop tray retains its existing behavior.
+  const [mobileTrayOpen, setMobileTrayOpen] = useState(false);
+  const [stagedIds, setStagedIds] = useState<string[]>([]);
+  const [dockHidden, setDockHidden] = useState(false);
+  const planRoot = useRef<HTMLDivElement>(null);
+  const mobileEntry = useRef<HTMLButtonElement>(null);
+  const dockLayoutScroll = useRef<PlanScrollSnapshot | null>(null);
+  const stagedDragScroll = useRef<PlanScrollSnapshot>([]);
+  const stagedRelease = useRef<PlanPoint | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [bandsOpen, setBandsOpen] = useState(false);
   const moreTrigger = useRef<HTMLButtonElement>(null);
@@ -348,13 +388,33 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
   const [creating, setCreating] = useState<ScheduleValue | null>(null);
   // Intent and source group are frozen per drag; collision detection updates intent so it matches the same frame's handlers.
   const dragSession = useRef(createPlanDragSession());
-  const collisionDetection = useMemo(() => createPlanCollisionDetection((pointer) => trackPlanDragIntent(dragSession.current, pointer), () => dragSession.current.source), []);
+  const collisionDetection = useMemo<CollisionDetection>(() => {
+    const base = createPlanCollisionDetection((pointer) => trackPlanDragIntent(dragSession.current, pointer), () => dragSession.current.source);
+    return args => {
+      if (!args.active.data.current?.staged) return base(args);
+      const area = stagedDropArea(args.pointerCoordinates, planRoot.current);
+      return area ? base({ ...args, droppableContainers: args.droppableContainers.filter(target =>
+        stagedTarget(String(target.id)) && target.node.current && area.contains(target.node.current)) }) : [];
+    };
+  }, []);
   const previewRef = useRef(preview);
   const candidateRef = useRef<PlanDropCandidate | null>(null);
-  const dragData = useRef<{ task: Task; edge?: 'start' | 'end'; offset?: number; source?: PlanLaneSource | null } | null>(null);
+  const dragData = useRef<{ task: Task; edge?: 'start' | 'end'; offset?: number; source?: PlanLaneSource | null; staged?: boolean } | null>(null);
   const skipClick = useRef(false);
   const savedTouchAction = useRef<string | null>(null);
   const narrow = useMediaQuery('(max-width: 639px)');
+  // Capture the real release before dnd-kit handles it. This rejects a release outside
+  // the visible/highlighted grid even when a sensor's last collision frame is stale.
+  useEffect(() => {
+    const release = (event: TouchEvent | MouseEvent) => {
+      if (!dragData.current?.staged) return;
+      const touch = 'changedTouches' in event ? event.changedTouches[0] : event;
+      stagedRelease.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+    };
+    window.addEventListener('touchend', release, true);
+    window.addEventListener('mouseup', release, true);
+    return () => { window.removeEventListener('touchend', release, true); window.removeEventListener('mouseup', release, true); };
+  }, []);
   // Phone day view: the v2 agenda list by default; the time grid (drag, resize) stays one switch away.
   const [dayGrid, setDayGrid] = useState(() => localStorage.getItem('dovun.plan.phoneDayGrid') === 'true');
   const chooseDayGrid = (next: boolean) => { clearDrag(); setDayGrid(next); localStorage.setItem('dovun.plan.phoneDayGrid', String(next)); };
@@ -380,6 +440,35 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
   const overdue = useMemo(() => oldestOverdue(trayQuery.data ?? [], today), [trayQuery.data, today]);
   const focusMarks = useMemo<FocusMarks>(() => ({ currentId: focus.current?.id ?? null, nextId: focus.next?.id ?? null, nextInMinutes: focus.nextInMinutes }), [focus]);
   const unplannedCount = (trayQuery.data ?? []).filter((task) => !scheduleDateKey(task)).length;
+  const mobileTasks = useMemo(() => mobileTrayTasks(trayQuery.data ?? [], today), [trayQuery.data, today]);
+  // IDs (not stale task copies) are staged. A conflict refresh supplies the latest
+  // revision/fields to the next deliberate drop. Tasks deleted or completed elsewhere
+  // are no longer draggable; the shared task query is the authority for availability.
+  const stagedTasks = useMemo(() => stagedIds.flatMap(id => {
+    const task = trayQuery.data?.find(item => item.id === id && item.status !== 'done');
+    return task ? [task] : [];
+  }), [stagedIds, trayQuery.data]);
+  const dockVisible = narrow && visible && !dockHidden && stagedTasks.length > 0;
+  const dockRows = Math.min(3, stagedTasks.length);
+  const positionKey = useRef('');
+  positionKey.current = `${mode}:${anchor}:${dayGrid}`;
+  const rememberLayoutScroll = () => { dockLayoutScroll.current = capturePlanScroll(planRoot.current); };
+  const closeMobileTray = () => setMobileTrayOpen(false);
+  const openMobileTray = () => setMobileTrayOpen(true);
+  const hideDock = () => {
+    rememberLayoutScroll();
+    setDockHidden(true);
+    mobileEntry.current?.focus({ preventScroll: true });
+  };
+  const restoreDock = () => { rememberLayoutScroll(); setDockHidden(false); closeMobileTray(); };
+  const removeStaged = (id: string) => { rememberLayoutScroll(); setStagedIds(current => current.filter(item => item !== id)); };
+  useLayoutEffect(() => {
+    if (!dockLayoutScroll.current) return;
+    restorePlanScroll(dockLayoutScroll.current);
+    dockLayoutScroll.current = null;
+  });
+  // A breakpoint/navigation change closes only the mobile sheet, never the staged IDs.
+  useEffect(() => { if (!narrow || !visible) setMobileTrayOpen(false); }, [narrow, visible]);
   const navLabel = mode === 'week' ? t('plan.weekRange', { from: dateLabel(range[0], { month: 'short', day: 'numeric' }), to: range[0].slice(0, 7) === range[1].slice(0, 7) ? dateLabel(range[1], { day: 'numeric' }) : dateLabel(range[1], { month: 'short', day: 'numeric' }) })
     : mode === 'day' ? `${dateLabel(anchor, { month: 'short', day: 'numeric' })} ${dateLabel(anchor, { weekday: 'short' })}` : headerTitle;
   const disabled = busy || saving;
@@ -395,7 +484,7 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
   const save = async (task: Task, patch: SchedulePatch) => {
     if (saveLock.current) return;
     saveLock.current = true; setSaving(true);
-    try { await onSave(task, patch); } catch { /* Shared writer displays errors and refreshes version conflicts. */ }
+    try { return await onSave(task, patch); } catch { /* Shared writer displays errors and refreshes version conflicts. */ return undefined; }
     finally { saveLock.current = false; setSaving(false); }
   };
   const onDragStart = (event: DragStartEvent) => {
@@ -405,10 +494,12 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
       if (savedTouchAction.current === null) { savedTouchAction.current = document.body.style.touchAction; document.body.style.touchAction = 'none'; }
     }
     const data = event.active.data.current;
+    stagedRelease.current = null;
+    stagedDragScroll.current = data?.staged ? capturePlanScroll(planRoot.current) : [];
     const source = planLaneSource(data);
     startPlanDragSession(dragSession.current, planActivatorPoint(event.activatorEvent), source);
     candidateRef.current = null;
-    dragData.current = data ? { task: data.task, edge: data.edge, offset: data.offset, source } : null;
+    dragData.current = data ? { task: data.task, edge: data.edge, offset: data.offset, source, staged: data.staged } : null;
     setDragging(data?.edge ? null : data?.task ?? null);
     setActiveTaskId(data?.task?.id ?? null);
   };
@@ -431,7 +522,9 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
   };
   const onDragEnd = (event: DragEndEvent) => {
     const data = dragData.current;
-    const final = data?.edge ? null : planFinalDropCandidate(event, dragSession.current.horizontal, data, candidateRef.current);
+    const stageScroll = stagedDragScroll.current;
+    const releaseValid = !data?.staged || (event.over && stagedReleaseMatches(planRoot.current, stagedRelease.current, String(event.over.id)));
+    const final = data?.edge || !releaseValid ? null : planFinalDropCandidate(event, dragSession.current.horizontal, data, candidateRef.current);
     const reorder = final?.kind === 'lane' ? final.drop : null;
     const patch = data?.edge ? previewRef.current?.patch : final?.kind === 'move' ? final.patch : null;
     clearDrag();
@@ -440,14 +533,33 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
       const current = manualOrders[reorder.groupKey] ?? reorder.taskIds;
       const next = movePlanLaneOrder(current, reorder.sourceTaskId, reorder.targetTaskId, reorder.side);
       setManualOrders(savePlanLaneOrder(reorder.groupKey, next, undefined, Date.now(), planLaneOrderLimit, manualOrders));
-    } else if (data?.task && patch && !disabled) void save(data.task, patch);
+    } else if (data?.task && patch && !disabled) {
+      if (!data.staged) void save(data.task, patch);
+      else {
+        const originalPosition = positionKey.current;
+        void save(data.task, patch).then(result => {
+          if (stagedDropAcknowledged(data.task.id, patch, result)) removeStaged(data.task.id);
+          else if (positionKey.current === originalPosition) requestAnimationFrame(() => restorePlanScroll(stageScroll));
+        });
+      }
+    } else if (data?.staged) requestAnimationFrame(() => restorePlanScroll(stageScroll));
+    stagedDragScroll.current = [];
+    stagedRelease.current = null;
+  };
+  const onDragCancel = () => {
+    const snapshot = stagedDragScroll.current;
+    stagedDragScroll.current = [];
+    stagedRelease.current = null;
+    clearDrag();
+    if (snapshot.length) requestAnimationFrame(() => restorePlanScroll(snapshot));
+    window.setTimeout(() => { skipClick.current = false; }, 400);
   };
   const days = eachDate(range[0], range[1]);
   const error = planned.error || trayQuery.error;
   const overlayDate = dragging ? (preview?.patch.dueDate ?? scheduleDateKey(dragging)) : null;
   const overlayDetail = !dragging ? null : narrow ? (overlayDate ? t('plan.movePreview', { date: formatPlanDay(overlayDate, intlLocale()), weekday: t(`weekday.${weekdayIdOf(overlayDate)}.short`) }) : null) : scheduleLabel({ ...dragging, ...preview?.patch });
-  return <DndContext sensors={sensors} autoScroll={planAutoScroll(mode, narrow, dragging)} collisionDetection={collisionDetection} onDragStart={onDragStart} onDragMove={onDragMove} onDragOver={showCandidate} onDragEnd={onDragEnd} onDragCancel={() => { clearDrag(); window.setTimeout(() => { skipClick.current = false; }, 400); }}>
-    <div data-testid="plan-page" className="plan-page plan-v2 mx-auto p-4 pb-10 sm:p-6">
+  return <DndContext sensors={sensors} autoScroll={planAutoScroll(mode, narrow, dragging)} collisionDetection={collisionDetection} onDragStart={onDragStart} onDragMove={onDragMove} onDragOver={showCandidate} onDragEnd={onDragEnd} onDragCancel={onDragCancel}>
+    <div ref={planRoot} data-testid="plan-page" data-staging={dockVisible || undefined} style={dockVisible ? { '--plan-dock-rows': dockRows } as CSSProperties : undefined} className="plan-page plan-v2 mx-auto p-4 pb-10 sm:p-6">
       {/* v2 (page-visual-hierarchy-v2, variant "new"): focus line, then the navigation row, then one notice. */}
       <header className="plan-focus" data-testid="plan-focus">
         <div className="min-w-0">
@@ -487,18 +599,18 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
           {(['day', 'week', 'month'] as const).map((item) => <Button variant="tab" size="bare" key={item} type="button" data-plan-mode={item} aria-pressed={mode === item} className="px-3 py-1 text-xs" onClick={() => { clearDrag(); chooseMode(item); }}>{t(item === 'day' ? 'plan.spanDay' : item === 'week' ? 'plan.spanWeek' : 'plan.spanMonth')}</Button>)}
         </Surface>
       </div>
-      <Surface tone="subtle" className="plan-notice" data-testid="plan-notice">
+      {narrow ? <MobilePlanNotice count={mobileTasks.unplanned.length} overdue={mobileTasks.overdue.length > 0} hiddenCount={dockHidden ? stagedTasks.length : 0} stagedCount={stagedTasks.length} entry={mobileEntry} onOpen={openMobileTray} open={mobileTrayOpen} /> : <Surface tone="subtle" className="plan-notice" data-testid="plan-notice">
         {overdue && <>
           <Badge variant="outline" className="text-destructive">{t('plan.overdueDays', { count: overdue.days })}</Badge>
           <span className="plan-notice-title">{overdue.task.title}</span>
         </>}
         {!narrow && <span className="plan-spacer" />}
         <Button variant="ghost" size="sm" className="text-muted-foreground" aria-expanded={trayOpen} aria-controls="plan-task-tray" onClick={() => setTrayOpen(!trayOpen)}>{t(overdue ? 'plan.trayRest' : 'plan.trayCount', { count: unplannedCount })}<ChevronRight /></Button>
-      </Surface>
-      {error ? <p role="alert" className="text-destructive">{error.message}</p> : planned.isLoading || trayQuery.isLoading ? <p className="py-12 text-center text-muted-foreground">{t('shared.loadingTasks')}</p> : <div className="plan-layout" data-tray-open={trayOpen || undefined}>
+      </Surface>}
+      {error ? <p role="alert" className="text-destructive">{error.message}</p> : planned.isLoading || trayQuery.isLoading ? <p className="py-12 text-center text-muted-foreground">{t('shared.loadingTasks')}</p> : <div className="plan-layout" data-tray-open={!narrow && trayOpen || undefined}>
         <div className="min-w-0">
           <TimeBandLoadError />
-          {phoneDay && !dayGrid ? <PlanAgendaList tasks={tasks} day={anchor} today={today} now={now} focus={focusMarks} label={navLabel} onOpen={onOpen} onShowGrid={() => chooseDayGrid(true)} /> : mode !== 'month' ? <Timeline days={days} tasks={tasks} today={today} busy={disabled} bands={showBands ? timeBands.data?.bands ?? [] : []} allDayOpen={allDayOpen} onAllDayOpen={(open) => { setAllDayOpen(open); localStorage.setItem('dovun.plan.allDayOpen', String(open)); }} onOpen={onOpen} onToggle={onToggle} onCreate={setCreating} detailOpen={detailOpen} focus={focusMarks} activeTaskId={activeTaskId} skipClick={skipClick} manualOrders={manualOrders} laneDrop={laneDrop} /> : <div data-testid="month-horizontal-scroll" className="plan-month-scroll overflow-x-auto max-sm:overflow-visible"><div className="min-w-[560px] max-sm:min-w-0">
+          {phoneDay && !dayGrid ? <PlanAgendaList tasks={tasks} day={anchor} today={today} now={now} focus={focusMarks} label={navLabel} onOpen={onOpen} onShowGrid={() => chooseDayGrid(true)} /> : mode !== 'month' ? <Timeline days={days} tasks={tasks} today={today} busy={disabled} bands={showBands ? timeBands.data?.bands ?? [] : []} allDayOpen={allDayOpen} onAllDayOpen={(open) => { setAllDayOpen(open); localStorage.setItem('dovun.plan.allDayOpen', String(open)); }} onOpen={onOpen} onToggle={onToggle} onCreate={setCreating} detailOpen={detailOpen || (narrow && mobileTrayOpen)} focus={focusMarks} activeTaskId={activeTaskId} skipClick={skipClick} manualOrders={manualOrders} laneDrop={laneDrop} /> : <div data-testid="month-horizontal-scroll" className="plan-month-scroll overflow-x-auto max-sm:overflow-visible"><div className="min-w-[560px] max-sm:min-w-0">
             <div className="grid grid-cols-7 py-2 text-center text-xs text-muted-foreground">{weekdayIds.map((day) => <div key={day}>{t(`weekday.${day}.narrow`)}</div>)}</div>
             <div className="grid grid-cols-7">{days.map((day) => {
               const items = tasks.filter((task) => occursOn(task, day)).sort((a, b) => (a.scheduledStart ?? '').localeCompare(b.scheduledStart ?? '') || a.id.localeCompare(b.id));
@@ -513,7 +625,7 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
             })}</div>
           </div></div>}
         </div>
-        <aside id="plan-task-tray" aria-label={t('plan.trayLabel')} hidden={!trayOpen} className="plan-task-tray min-w-0 rounded-xl border border-[var(--glass-divider)] p-4">
+        {!narrow && <aside id="plan-task-tray" aria-label={t('plan.trayLabel')} hidden={!trayOpen} className="plan-task-tray min-w-0 rounded-xl border border-[var(--glass-divider)] p-4">
           <PanelHeader as="div" className="mb-3 gap-2 text-sm font-medium" actions={<GroupedFilterMenu groups={[{
             title: t('plan.filterLabel'), value: trayFilter, clearValue: 'all', onChange: setTrayFilter,
             options: [{ value: 'unplanned', label: t('schedule.unscheduled') }, { value: 'planned', label: t('plan.scheduled') }, { value: 'all', label: t('plan.all') }],
@@ -535,10 +647,16 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
           <Input type="search" aria-label={t('plan.searchLabel')} placeholder={t('plan.searchPlaceholder')} value={search} onChange={(event) => setSearch(event.target.value)} />
           <DropTarget id="unschedule" className="mb-2 rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">{t('plan.dropUnschedule')}</DropTarget>
           <div className="max-h-64 space-y-1 overflow-y-auto xl:max-h-[60vh]">{!tray.length && <p className="py-6 text-center text-sm text-muted-foreground">{t('plan.noMatches')}</p>}{tray.map((task) => <DragTask key={task.id} task={task} instance="tray" busy={disabled}><Button variant="row" size="bare" type="button" data-testid="tray-item" className="block w-full cursor-grab rounded-lg px-2 py-2 text-left" onClick={() => { if (!skipClick.current) onOpen(task.id); }}><span className="block truncate text-sm">{task.title}</span><span className={cn('block truncate text-[10px] text-muted-foreground', isOverdue(task, today) && 'text-destructive')}>{isOverdue(task, today) ? t('plan.overdue', { label: scheduleLabel(task) }) : scheduleLabel(task)}</span></Button></DragTask>)}</div>
-        </aside>
+        </aside>}
       </div>}
     </div>
-    <DragOverlay modifiers={narrow ? narrowOverlayModifiers : undefined} style={narrow ? narrowOverlayStyle : undefined}>{dragging && <Surface as="div" tone="input" data-testid="plan-drag-overlay" className={cn('glass-control rounded-lg px-3 py-2 text-sm shadow-lg', narrow ? 'max-w-[calc(100vw-16px)]' : 'max-w-64')}><p className="truncate">{dragging.title}</p>{overlayDetail ? <p className={cn('text-xs text-muted-foreground', narrow && 'whitespace-nowrap')}>{overlayDetail}</p> : null}</Surface>}</DragOverlay>
+    {/* Keep the fixed dock outside the scrollable main's inline-size container. A
+        React portal preserves the real DndContext and the shell's floating layers. */}
+    {dockVisible && !mobileTrayOpen && !detailOpen && createPortal(<MobilePlanDock tasks={stagedTasks} busy={disabled} agenda={phoneDay && !dayGrid} onOpen={openMobileTray} onHide={hideDock}
+      renderDrag={(task, children) => <DragTask key={task.id} task={task} instance="staged" staged busy={disabled} className="plan-mobile-drag-row">{children}</DragTask>} />, planRoot.current?.closest('.dovun-workspace') ?? document.body)}
+    {narrow && visible && <MobilePlanTraySheet open={mobileTrayOpen} staged={stagedTasks} unplanned={mobileTasks.unplanned} overdue={mobileTasks.overdue} today={today} dockHidden={dockHidden} busy={disabled}
+      onClose={closeMobileTray} onRestore={restoreDock} onStage={task => { rememberLayoutScroll(); setStagedIds(current => addStagedTask(current, task.id)); }} onRemove={removeStaged} opener={mobileEntry} />}
+    <DragOverlay modifiers={narrow ? narrowOverlayModifiers : undefined} style={narrow ? (dragData.current?.staged ? stagedOverlayStyle : narrowOverlayStyle) : undefined}>{dragging && <Surface as="div" tone="input" data-testid="plan-drag-overlay" className={cn('glass-control rounded-lg px-3 py-2 text-sm shadow-lg', narrow ? 'max-w-[calc(100vw-16px)]' : 'max-w-64')}><p className="truncate">{dragging.title}</p>{overlayDetail ? <p className={cn('text-xs text-muted-foreground', narrow && 'whitespace-nowrap')}>{overlayDetail}</p> : null}</Surface>}</DragOverlay>
     <TimeBandDialog open={bandsOpen} onOpenChange={setBandsOpen} returnFocusRef={moreTrigger} />
     {creating && <CreateScheduledTask initial={creating} topics={topics} onClose={() => setCreating(null)} onCreate={onCreate} />}
     <Dialog open={pickingDate} onOpenChange={(open) => { if (!open) setPickingDate(false); }}>
