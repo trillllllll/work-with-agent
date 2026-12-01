@@ -24,7 +24,10 @@ import { isoWeekday, planTimeline, planTimelineMinWidth, resolveTimeBandSegments
 import { TimeBandLayer } from './TimeBandLayer.js';
 import { TimeBandDialog, TimeBandLoadError } from './TimeBandDialog.js';
 import { usePlanTimeBands } from './usePlanTimeBands.js';
-import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, PanelRight, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Ellipsis, Plus } from 'lucide-react';
+import { Badge } from '@/components/ui/badge.js';
+import { oldestOverdue, planAgenda, planFocus } from '@/lib/plan-focus.js';
+import './plan-hierarchy.css';
 import { laneCap, layoutLanes, type LaneMore } from '@/lib/plan-layout.js';
 import { clampPlanDragOverlay, createPlanCollisionDetection, createPlanDragSession, formatPlanDay, planActivatorPoint, planAutoScroll, planDropCandidate, planDropCandidateKey, planFinalDropCandidate, planLaneSource, startPlanDragSession, trackPlanDragIntent, weekdayIdOf, type PlanDropCandidate, type PlanLaneDrop, type PlanLaneSource } from '@/lib/plan-drag.js';
 import { loadPlanLaneOrders, movePlanLaneOrder, planLaneOrderLimit, savePlanLaneOrder, type PlanLaneOrders } from '@/lib/plan-lane-order.js';
@@ -105,9 +108,13 @@ function clock(min: number) {
 function timedRange(block: TimedBlock) {
   return `${block.startsHere ? formatTime(block.task.scheduledStart!) : '00:00'}—${block.endsHere ? formatTime(block.task.scheduledEnd!) : '24:00'}`;
 }
-function TimedTask({ block, dateKey, busy, left, width, lane, laneCount, groupKey, groupSpan, groupTaskIds, laneDrop, detailOpen, onOpen, onToggle, skipClick }: { block: TimedBlock; dateKey: string; busy: boolean; left: number; width: number; lane: number; laneCount: number; groupKey: string; groupSpan: { startMin: number; endMin: number }; groupTaskIds: string[]; laneDrop: PlanLaneDrop | null; detailOpen: boolean; onOpen: Props['onOpen']; onToggle: Props['onToggle']; skipClick: { current: boolean } }) {
+/** v2 focus marks on today's cards: the task in progress and the next one, from real schedules only. */
+type FocusMarks = { currentId: string | null; nextId: string | null; nextInMinutes: number };
+function TimedTask({ block, dateKey, busy, left, width, lane, laneCount, groupKey, groupSpan, groupTaskIds, laneDrop, detailOpen, focus, onOpen, onToggle, skipClick }: { block: TimedBlock; dateKey: string; busy: boolean; left: number; width: number; lane: number; laneCount: number; groupKey: string; groupSpan: { startMin: number; endMin: number }; groupTaskIds: string[]; laneDrop: PlanLaneDrop | null; detailOpen: boolean; focus: FocusMarks | null; onOpen: Props['onOpen']; onToggle: Props['onToggle']; skipClick: { current: boolean } }) {
   const { t } = useTranslation('plan');
   const task = block.task;
+  const mark = focus?.currentId === task.id ? 'current' : focus?.nextId === task.id ? 'next' : undefined;
+  const flag = mark === 'current' ? t('plan.inProgress') : mark === 'next' ? t('plan.nextIn', { count: focus!.nextInMinutes }) : '';
   const { setNodeRef: setDropRef } = useDroppable({ id: `lane:${dateKey}:${task.id}`, disabled: busy, data: { laneDrop: { groupKey, dateKey, taskId: task.id, groupTaskIds } } });
   const minutes = block.endMin - block.startMin;
   const tier = block.point ? 'point' : minutes <= 18 ? 'micro' : minutes <= 35 ? 'compact' : 'normal';
@@ -119,12 +126,14 @@ function TimedTask({ block, dateKey, busy, left, width, lane, laneCount, groupKe
   const blockTitle = t('plan.blockTitle', { title: task.title, schedule: scheduleLabel(task) });
   const dropping = laneDrop?.targetTaskId === task.id && laneDrop.groupKey === groupKey ? laneDrop : null;
   return <DragTask task={task} instance={dateKey} offset={offset} busy={busy} lane={lane} laneCount={laneCount} laneGroup={{ groupKey, dateKey, ...groupSpan }} className="plan-lane-card pointer-events-auto absolute z-[2]" style={{ top, height, left: `calc(${left * 100}% + 2px)`, width: `calc(${width * 100}% - 4px)` }}>
-    <article ref={setDropRef} data-testid="task-block" data-task-id={task.id} data-date={dateKey} data-point={block.point} data-tier={tier} data-done={task.status === 'done' ? '' : undefined} data-lane-drop={dropping?.side} style={dropping ? { boxShadow: dropping.side === 'before' ? 'inset 0 3px 0 var(--primary)' : 'inset 0 -3px 0 var(--primary)' } : undefined} className={cn('plan-timed-task relative h-full overflow-hidden', block.point && 'flex items-center border-dashed')}>
+    <article ref={setDropRef} data-testid="task-block" data-task-id={task.id} data-date={dateKey} data-point={block.point} data-tier={tier} data-done={task.status === 'done' ? '' : undefined} data-focus={mark} data-lane-drop={dropping?.side} style={dropping ? { boxShadow: dropping.side === 'before' ? 'inset 0 3px 0 var(--primary)' : 'inset 0 -3px 0 var(--primary)' } : undefined} className={cn('plan-timed-task relative h-full overflow-hidden', block.point && 'flex items-center border-dashed')}>
       {!block.point && block.startsHere && <ResizeHandle task={task} edge="start" busy={busy} onOpen={onOpen} />}
       <Tooltip content={detailOpen ? null : blockTitle} side="bottom">
         <Button variant="row" size="bare" type="button" className="plan-task-open flex min-w-0 flex-col items-stretch text-left" aria-label={t('plan.openTask', { title: task.title })} onClick={() => { if (!skipClick.current) onOpen(task.id); }}>
-          <span className={cn('plan-task-title min-w-0', tier === 'normal' && !block.point ? 'flex-1' : 'flex items-center')}>{title}</span>
-          {tier === 'normal' && !block.point && <span className="plan-timed-when shrink-0">{range}</span>}
+          {/* v2: a tall card puts the flag above the title instead of the time range; a short one prefixes it to the title. */}
+          {flag && tier === 'normal' && !block.point && <span className="plan-task-flag shrink-0">{flag}</span>}
+          <span className={cn('plan-task-title min-w-0', tier === 'normal' && !block.point ? 'flex-1' : 'flex items-center')}>{flag && (tier !== 'normal' || block.point) && <span className="plan-task-flag">{flag} · </span>}{title}</span>
+          {tier === 'normal' && !block.point && !flag && <span className="plan-timed-when shrink-0">{range}</span>}
         </Button>
       </Tooltip>
       {tier !== 'micro' && tier !== 'point' && (
@@ -143,16 +152,22 @@ function LaneMoreButton({ more, onOpen }: { more: LaneMore; onOpen: (button: HTM
   const count = more.blocks.length;
   return <Button variant="plain" size="bare" type="button" data-testid="plan-lane-more" aria-haspopup="dialog" className="plan-lane-more pointer-events-auto absolute z-[3]" style={{ top, height, left: `calc(${more.left * 100}% + 2px)`, width: `calc(${more.width * 100}% - 4px)` }} aria-label={t('plan.laneMoreLabel', { count, start: clock(more.startMin), end: clock(more.endMin) })} title={more.blocks.map((block) => `${clock(block.startMin)}—${clock(block.endMin)} ${block.task.title}`).join('\n')} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => onOpen(event.currentTarget, more.blocks.map((block) => block.task.id))}>{t('plan.laneMore', { count })}</Button>;
 }
-function NowLine({ dateKey, today }: { dateKey: string; today: string }) {
-  const { t } = useTranslation('plan');
+/** Local 'YYYY-MM-DDTHH:mm', refreshed every 30s; the state only changes when the minute does. */
+function useLocalNow() {
   const [now, setNow] = useState(localDateTime);
   useEffect(() => { const timer = window.setInterval(() => setNow(localDateTime()), 30000); return () => window.clearInterval(timer); }, []);
+  return now;
+}
+function NowLine({ dateKey, today }: { dateKey: string; today: string }) {
+  const { t } = useTranslation('plan');
+  const now = useLocalNow();
   if (dateKey !== today) return null;
   const minutes = minutesOf(now);
-  return <div className="plan-now-line" style={{ top: minutes / 60 * hourHeight }}><span className="plan-now-label">{clock(minutes)} {t('plan.now')}</span></div>;
+  // v2 shows the time only; "now" stays available to assistive technology.
+  return <div className="plan-now-line" style={{ top: minutes / 60 * hourHeight }}><span className="plan-now-label">{clock(minutes)}<span className="sr-only"> {t('plan.now')}</span></span></div>;
 }
 const allDayPreviewLimit = 2;
-function Timeline({ days, tasks, today, busy, bands, allDayOpen, onAllDayOpen, detailOpen, onOpen, onToggle, onCreate, activeTaskId, skipClick, manualOrders, laneDrop }: { days: string[]; tasks: Task[]; today: string; busy: boolean; bands: readonly PlanTimeBand[]; allDayOpen: boolean | null; onAllDayOpen: (open: boolean) => void; detailOpen: boolean; onOpen: Props['onOpen']; onToggle: Props['onToggle']; onCreate: (value: ScheduleValue) => void; activeTaskId: string | null; skipClick: { current: boolean }; manualOrders: PlanLaneOrders; laneDrop: PlanLaneDrop | null }) {
+function Timeline({ days, tasks, today, busy, bands, allDayOpen, onAllDayOpen, detailOpen, focus, onOpen, onToggle, onCreate, activeTaskId, skipClick, manualOrders, laneDrop }: { days: string[]; tasks: Task[]; today: string; busy: boolean; bands: readonly PlanTimeBand[]; allDayOpen: boolean | null; onAllDayOpen: (open: boolean) => void; detailOpen: boolean; focus: FocusMarks; onOpen: Props['onOpen']; onToggle: Props['onToggle']; onCreate: (value: ScheduleValue) => void; activeTaskId: string | null; skipClick: { current: boolean }; manualOrders: PlanLaneOrders; laneDrop: PlanLaneDrop | null }) {
   const { t } = useTranslation('plan');
   const scroller = useRef<HTMLDivElement>(null);
   const calendar = useRef<HTMLDivElement>(null);
@@ -162,7 +177,8 @@ function Timeline({ days, tasks, today, busy, bands, allDayOpen, onAllDayOpen, d
   const [laneCaps, setLaneCaps] = useState<Record<string, number>>({});
   const overlapTasks = overlap ? overlap.taskIds.flatMap((id) => { const task = tasks.find((item) => item.id === id); return task ? [task] : []; }) : [];
   const week = days.length === 7;
-  const columns = `${planTimeline.hourGutter}px repeat(${days.length}, minmax(0, 1fr))`;
+  // v2: in the week the today column is 1.8× as wide as the other days.
+  const columns = `${planTimeline.hourGutter}px ${days.map((day) => week && day === today ? 'minmax(0, 1.8fr)' : 'minmax(0, 1fr)').join(' ')}`;
   const bandDays = new Set(days.filter((day) => resolveTimeBandSegments(bands, isoWeekday(day)).length > 0));
   const allDayByDay = new Map(days.map((day) => [day, tasks.filter((task) => !task.scheduledStart && task.dueDate === day)]));
   const hasAllDay = [...allDayByDay.values()].some((items) => items.length > 0);
@@ -185,23 +201,24 @@ function Timeline({ days, tasks, today, busy, bands, allDayOpen, onAllDayOpen, d
     return () => observer.disconnect();
   }, [days[0], days.length]);
   return <><div ref={calendar} role="region" aria-label={t('plan.grid')} tabIndex={-1} data-testid="calendar-horizontal-scroll" data-plan-span={days.length > 1 ? 'week' : 'day'} className={cn('plan-calendar min-w-0 overflow-x-auto', days.length > 1 && 'plan-calendar-week')}><div style={{ minWidth: planTimelineMinWidth(days.length) }}>
-    <div className="grid" style={{ gridTemplateColumns: columns }}>
+    <div className="plan-grid-head grid" style={{ gridTemplateColumns: columns }}>
       <div className="min-h-0 self-start p-1 text-center text-[10px] text-muted-foreground">{hasAllDay ? <Button variant="row" size="bare" type="button" aria-expanded={allDayExpanded} aria-label={allDayExpanded ? t('plan.collapseAllDay') : t('plan.expandAllDay')} className="flex w-full flex-col items-center gap-0.5 rounded py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]" onClick={() => onAllDayOpen(!allDayExpanded)}><span className="disclosure-chevron" data-open={allDayExpanded || undefined} aria-hidden="true" />{t('plan.allDay')}</Button> : t('plan.allDay')}</div>
       {days.map((day) => {
         const items = allDayByDay.get(day) ?? [];
         const visible = allDayExpanded ? items : items.slice(0, allDayPreviewLimit);
         const hidden = items.length - visible.length;
-        return <div key={day} className="min-h-0 min-w-0 border-[var(--glass-divider)]">
-          <DropTarget id={`dayhead:${day}`} className="plan-day-heading p-1 text-center text-xs"><Button variant="row" size="bare" type="button" onClick={() => onCreate({ dueDate: day, scheduledStart: null, scheduledEnd: null })} aria-label={t('plan.addAllDay', { date: day })} className="flex w-full items-center justify-center gap-2 rounded py-2"><span className="text-muted-foreground">{dateLabel(day, { weekday: 'short' })}</span><span className={cn('inline-grid size-7 place-items-center rounded-full text-sm', day === today && 'bg-primary text-primary-foreground')}>{Number(day.slice(8))}</span></Button></DropTarget>
+        // v2: today is marked by weight and size (see plan-hierarchy.css), not by a filled primary circle.
+        return <div key={day} className="plan-day-column-head min-h-0 min-w-0 border-[var(--glass-divider)]" data-today={day === today || undefined}>
+          <DropTarget id={`dayhead:${day}`} className="plan-day-heading p-1 text-center text-xs"><Button variant="row" size="bare" type="button" onClick={() => onCreate({ dueDate: day, scheduledStart: null, scheduledEnd: null })} aria-label={t('plan.addAllDay', { date: day })} aria-current={day === today ? 'date' : undefined} className="flex w-full items-center justify-center gap-2 rounded py-2"><span className="plan-day-weekday text-muted-foreground">{dateLabel(day, { weekday: 'short' })}</span><span className="plan-day-number inline-grid size-7 place-items-center rounded-full text-sm">{Number(day.slice(8))}</span></Button></DropTarget>
           <DropTarget id={`allday:${day}`} className={cn('min-h-12 space-y-1 p-1', allDayExpanded && 'max-h-36 overflow-y-auto')}>
-            {visible.map((task) => <DragTask key={task.id} task={task} instance={`all:${day}`} busy={busy}><div className={cn('flex items-center gap-1 rounded bg-muted/50 px-1 py-1 text-xs', task.status === 'done' && 'opacity-55 line-through')}><Check task={task} busy={busy} onToggle={onToggle} /><Button variant="row" size="bare" type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => { if (!skipClick.current) onOpen(task.id); }}>{task.title}</Button></div></DragTask>)}
+            {visible.map((task) => <DragTask key={task.id} task={task} instance={`all:${day}`} busy={busy}><div className={cn('plan-allday-item flex items-center gap-1 rounded px-1 py-1 text-xs', task.status === 'done' && 'opacity-55 line-through')}><Check task={task} busy={busy} onToggle={onToggle} /><Button variant="row" size="bare" type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => { if (!skipClick.current) onOpen(task.id); }}>{task.title}</Button></div></DragTask>)}
             {hidden > 0 && <Button variant="plain" size="bare" type="button" className="task-fold min-w-0" onClick={() => onAllDayOpen(true)}><span className="min-w-0 truncate">{t('plan.more', { count: hidden })}</span></Button>}
           </DropTarget>
         </div>;
       })}
     </div>
     <div ref={scroller} data-testid="timeline-scroll" className="max-h-[65vh] overflow-y-auto border-t border-[var(--glass-divider)]">
-      <div className="grid" style={{ gridTemplateColumns: columns, height: timelineHeight }}>
+      <div className="plan-grid-body grid" style={{ gridTemplateColumns: columns, height: timelineHeight }}>
         <div>{Array.from({ length: 24 }, (_, hour) => <div key={hour} className="border-b border-[var(--glass-divider)] pr-1 text-right text-[10px] tabular-nums text-muted-foreground" style={{ height: hourHeight }}>{String(hour).padStart(2, '0')}:00</div>)}</div>
         {days.map((day) => {
           const banded = bandDays.has(day);
@@ -215,7 +232,7 @@ function Timeline({ days, tasks, today, busy, bands, allDayOpen, onAllDayOpen, d
             const span = groupSpans.get(item.groupKey);
             groupSpans.set(item.groupKey, span ? { startMin: Math.min(span.startMin, item.block.startMin), endMin: Math.max(span.endMin, end) } : { startMin: item.block.startMin, endMin: end });
           }
-          return <div key={day} data-testid="time-band-day" data-date={day} className="relative isolate border-[var(--glass-divider)]">
+          return <div key={day} data-testid="time-band-day" data-date={day} data-today={day === today || undefined} className="relative isolate border-[var(--glass-divider)]">
             <TimeBandLayer bands={bands} dateKey={day} occupied={occupied} />
             {Array.from({ length: 48 }, (_, index) => {
               const start = addMinutes(`${day}T00:00`, index * 30);
@@ -224,7 +241,7 @@ function Timeline({ days, tasks, today, busy, bands, allDayOpen, onAllDayOpen, d
             })}
             {Array.from({ length: 24 }, (_, hour) => <div key={hour} className="pointer-events-none absolute inset-x-0 z-[1] border-b border-[var(--glass-divider)]" style={{ top: hour * hourHeight, height: hourHeight }} />)}
             <div data-testid="plan-task-lane" className="pointer-events-none absolute inset-y-0 right-0 z-[2]" style={{ left: banded && !week ? 'var(--plan-context-inset, 20px)' : 0 }}>
-              {placed.map((item) => <TimedTask key={item.block.id} block={item.block} dateKey={day} left={item.left} width={item.width} lane={item.lane} laneCount={item.laneCount} groupKey={item.groupKey} groupSpan={groupSpans.get(item.groupKey)!} groupTaskIds={item.groupTaskIds} laneDrop={laneDrop} detailOpen={detailOpen} busy={busy} onOpen={onOpen} onToggle={onToggle} skipClick={skipClick} />)}
+              {placed.map((item) => <TimedTask key={item.block.id} block={item.block} dateKey={day} left={item.left} width={item.width} lane={item.lane} laneCount={item.laneCount} groupKey={item.groupKey} groupSpan={groupSpans.get(item.groupKey)!} groupTaskIds={item.groupTaskIds} laneDrop={laneDrop} detailOpen={detailOpen} focus={day === today ? focus : null} busy={busy} onOpen={onOpen} onToggle={onToggle} skipClick={skipClick} />)}
               {mores.map((more) => <LaneMoreButton key={more.id} more={more} onOpen={(button, taskIds) => { overlapOpener.current = button; openingTask.current = false; setOverlap({ day, taskIds }); }} />)}
             </div>
             <NowLine dateKey={day} today={today} />
@@ -252,6 +269,45 @@ function CreateScheduledTask({ initial, topics, onClose, onCreate }: { initial: 
       <div className="flex justify-end gap-2"><Button type="button" variant="ghost" disabled={saving} onClick={onClose}>{t('shared.cancel')}</Button><Button type="submit" disabled={saving || !title.trim() || Boolean(scheduleError(value))}>{saving ? t('plan.creating') : t('plan.create')}</Button></div>
     </form>
   </DialogContent></Dialog>;
+}
+
+/**
+ * v2 phone day view (page-visual-hierarchy-v2 PlanAgenda): a list of the day's real tasks.
+ * Rows open the task; moving and resizing stay in the time grid this list switches to.
+ */
+function PlanAgendaList({ tasks, day, today, now, focus, label, onOpen, onShowGrid }: { tasks: Task[]; day: string; today: string; now: string; focus: FocusMarks; label: string; onOpen: (id: string) => void; onShowGrid: () => void }) {
+  const { t } = useTranslation('plan');
+  const agenda = planAgenda(tasks, day);
+  const marks = day === today ? focus : null;
+  const empty = !agenda.allDay.length && !agenda.timed.length;
+  return <>
+    <Surface tone="sheet" className="workspace-rows plan-agenda" data-testid="plan-agenda" aria-label={t('plan.agendaLabel', { date: label })} role="region">
+      {empty && <p className="plan-agenda-empty">{t('plan.agendaEmpty')}</p>}
+      {agenda.allDay.map((task) => <Button key={task.id} type="button" variant="row" size="bare" className="workspace-row plan-agenda-row" data-done={task.status === 'done' || undefined} aria-label={t('plan.openTask', { title: task.title })} onClick={() => onOpen(task.id)}>
+        <span className="plan-agenda-time">{t('plan.agendaAllDay')}</span>
+        <span className="plan-agenda-body"><span className="plan-agenda-title">{task.title}</span></span>
+      </Button>)}
+      {agenda.timed.map(({ task, continued }) => {
+        const current = marks?.currentId === task.id;
+        const next = marks?.nextId === task.id;
+        const end = task.scheduledEnd ? formatTime(task.scheduledEnd) : null;
+        const meta = current && end ? t('plan.agendaCurrent', { end }) : next && end ? t('plan.agendaNextIn', { count: marks!.nextInMinutes, end }) : end ? t('plan.agendaUntil', { end }) : null;
+        return <div key={task.id} className="contents">
+          {next && <div className="plan-agenda-now" data-testid="plan-agenda-now">{t('plan.agendaNow', { time: formatTime(now) })}</div>}
+          <Button type="button" variant="row" size="bare" className="workspace-row plan-agenda-row" data-done={task.status === 'done' || undefined} data-next={next || undefined} data-current={current || undefined} aria-label={t('plan.openTask', { title: task.title })} onClick={() => onOpen(task.id)}>
+            <span className="plan-agenda-time">{continued ? t('plan.agendaContinued') : formatTime(task.scheduledStart!)}</span>
+            <span className="plan-agenda-body">
+              <span className="plan-agenda-title">{task.title}</span>
+              {meta && <span className="plan-agenda-meta">{meta}</span>}
+            </span>
+            {next && <Badge className="shrink-0">{t('plan.agendaNext')}</Badge>}
+            {current && <Badge variant="secondary" className="shrink-0">{t('plan.inProgress')}</Badge>}
+          </Button>
+        </div>;
+      })}
+    </Surface>
+    <Button type="button" variant="ghost" size="sm" className="plan-agenda-grid text-muted-foreground" onClick={onShowGrid}>{t('plan.openDayGrid')}<ChevronRight /></Button>
+  </>;
 }
 
 export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, visible, detailOpen }: Props) {
@@ -299,6 +355,9 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
   const skipClick = useRef(false);
   const savedTouchAction = useRef<string | null>(null);
   const narrow = useMediaQuery('(max-width: 639px)');
+  // Phone day view: the v2 agenda list by default; the time grid (drag, resize) stays one switch away.
+  const [dayGrid, setDayGrid] = useState(() => localStorage.getItem('dovun.plan.phoneDayGrid') === 'true');
+  const chooseDayGrid = (next: boolean) => { clearDrag(); setDayGrid(next); localStorage.setItem('dovun.plan.phoneDayGrid', String(next)); };
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
   const range = rangeOf(mode, anchor);
@@ -315,7 +374,16 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
   const trayQuery = useTasks({ status: 'open', sort: 'date' });
   const tasks = (planned.data ?? []).map((task) => preview?.task.id === task.id ? { ...task, ...preview.patch } : task);
   const tray = useMemo(() => (trayQuery.data ?? []).filter((task) => (trayFilter === 'all' || (trayFilter === 'unplanned' ? !scheduleDateKey(task) : Boolean(scheduleDateKey(task)))) && task.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())).sort((a, b) => Number(isOverdue(b, today)) - Number(isOverdue(a, today)) || (scheduleDateKey(a) ?? '').localeCompare(scheduleDateKey(b) ?? '') || a.id.localeCompare(b.id)), [trayQuery.data, trayFilter, search, today]);
+  // v2 focus line and notice: derived from the open tasks the tray already loads, so no extra request.
+  const now = useLocalNow();
+  const focus = useMemo(() => planFocus(trayQuery.data ?? [], now), [trayQuery.data, now]);
+  const overdue = useMemo(() => oldestOverdue(trayQuery.data ?? [], today), [trayQuery.data, today]);
+  const focusMarks = useMemo<FocusMarks>(() => ({ currentId: focus.current?.id ?? null, nextId: focus.next?.id ?? null, nextInMinutes: focus.nextInMinutes }), [focus]);
+  const unplannedCount = (trayQuery.data ?? []).filter((task) => !scheduleDateKey(task)).length;
+  const navLabel = mode === 'week' ? t('plan.weekRange', { from: dateLabel(range[0], { month: 'short', day: 'numeric' }), to: range[0].slice(0, 7) === range[1].slice(0, 7) ? dateLabel(range[1], { day: 'numeric' }) : dateLabel(range[1], { month: 'short', day: 'numeric' }) })
+    : mode === 'day' ? `${dateLabel(anchor, { month: 'short', day: 'numeric' })} ${dateLabel(anchor, { weekday: 'short' })}` : headerTitle;
   const disabled = busy || saving;
+  const phoneDay = narrow && mode === 'day';
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
@@ -379,40 +447,58 @@ export function PlanPage({ topics, onOpen, onToggle, onSave, onCreate, busy, vis
   const overlayDate = dragging ? (preview?.patch.dueDate ?? scheduleDateKey(dragging)) : null;
   const overlayDetail = !dragging ? null : narrow ? (overlayDate ? t('plan.movePreview', { date: formatPlanDay(overlayDate, intlLocale()), weekday: t(`weekday.${weekdayIdOf(overlayDate)}.short`) }) : null) : scheduleLabel({ ...dragging, ...preview?.patch });
   return <DndContext sensors={sensors} autoScroll={planAutoScroll(mode, narrow, dragging)} collisionDetection={collisionDetection} onDragStart={onDragStart} onDragMove={onDragMove} onDragOver={showCandidate} onDragEnd={onDragEnd} onDragCancel={() => { clearDrag(); window.setTimeout(() => { skipClick.current = false; }, 400); }}>
-    <div data-testid="plan-page" className="plan-page mx-auto p-4 pb-10 sm:p-6">
-      <header className="plan-header">
-        <div className="plan-date-cluster">
-          <div>
-            <div className="plan-eyebrow">{dateLabel(anchor, { year: 'numeric' })} · {t('plan.title')}</div>
-            <Button variant="plain" size="bare" type="button" className="plan-date-title" aria-label={t('plan.pickDate', { current: headerTitle })} onClick={() => { setDateDraft(anchor); setPickingDate(true); }}>
-              {headerTitle}
-              <ChevronDown className="size-4 opacity-60" aria-hidden="true" />
-            </Button>
-          </div>
-          <div className="plan-date-actions">
-            <Button variant="ghost" size="icon-sm" aria-label={t('plan.previous')} onClick={() => chooseAnchor(mode === 'month' ? shiftMonth(anchor, -1) : addDays(anchor, mode === 'week' ? -7 : -1))}><ChevronLeft /></Button>
-            <Button variant="ghost" size="icon-sm" aria-label={t('plan.next')} onClick={() => chooseAnchor(mode === 'month' ? shiftMonth(anchor, 1) : addDays(anchor, mode === 'week' ? 7 : 1))}><ChevronRight /></Button>
-            <Button variant="outline" size="sm" onClick={() => chooseAnchor(today)}>{t('plan.today')}</Button>
-          </div>
+    <div data-testid="plan-page" className="plan-page plan-v2 mx-auto p-4 pb-10 sm:p-6">
+      {/* v2 (page-visual-hierarchy-v2, variant "new"): focus line, then the navigation row, then one notice. */}
+      <header className="plan-focus" data-testid="plan-focus">
+        <div className="min-w-0">
+          {focus.next ? <>
+            <p className="plan-focus-kicker">{t('plan.focusKicker', { date: `${dateLabel(today, { month: 'short', day: 'numeric' })} ${dateLabel(today, { weekday: 'short' })}` })}</p>
+            <h1 className="plan-focus-title">{t('plan.focusTitle', { time: formatTime(focus.next.scheduledStart!), title: focus.next.title })}</h1>
+            <p className="plan-focus-sub">
+              {t('plan.focusStartsIn', { count: focus.nextInMinutes })}
+              {focus.current && <>{t('plan.focusCurrent')}<strong>{focus.current.title}</strong>{t('plan.focusCurrentUntil', { end: formatTime(focus.current.scheduledEnd!) })}</>}
+              {t('plan.focusRemaining', { count: focus.remaining })}
+            </p>
+          </> : <>
+            {/* No timed item left today: keep the existing eyebrow and period title. */}
+            <p className="plan-focus-kicker">{dateLabel(anchor, { year: 'numeric' })} · {t('plan.title')}</p>
+            <h1 className="plan-focus-title">{headerTitle}</h1>
+          </>}
         </div>
-        <div className="plan-toolbar-row">
-          <div className="plan-mode-switch">{(['day', 'week', 'month'] as const).map((item) => <Button variant="tab" size="bare" key={item} type="button" data-plan-mode={item} aria-pressed={mode === item} className="px-3 py-1.5 text-xs" onClick={() => { clearDrag(); chooseMode(item); }}>{t(item === 'day' ? 'plan.spanDay' : item === 'week' ? 'plan.spanWeek' : 'plan.spanMonth')}</Button>)}</div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button variant="outline" size="sm" aria-expanded={trayOpen} aria-controls="plan-task-tray" onClick={() => setTrayOpen(!trayOpen)}><PanelRight className="size-4" />{t('plan.toSchedule')}<span className="plan-tray-count">{(trayQuery.data ?? []).filter((task) => !scheduleDateKey(task)).length}</span></Button>
-            <Button size="sm" aria-label={t('plan.addTask')} onClick={addAtAnchor}><Plus className="size-4" />{t('plan.addTask')}</Button>
-            <ActionMenu open={moreOpen} onOpenChange={setMoreOpen} trigger={<Button ref={moreTrigger} variant="ghost" size="icon-sm" aria-label={t('plan.moreActions')}><Ellipsis /></Button>}>
-              <DropdownMenuCheckboxItem checked={showCompleted} onCheckedChange={(checked) => { const next = checked === true; setShowCompleted(next); localStorage.setItem('dovun.plan.showCompleted', String(next)); }}>{t('shared.showCompleted')}</DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem checked={showBands} onCheckedChange={(checked) => { const next = checked === true; setShowBands(next); localStorage.setItem('dovun.plan.showBands', String(next)); }}>{t('plan.showBands')}</DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <ActionMenuItem onSelect={() => setBandsOpen(true)}>{t('timeBand.manage')}</ActionMenuItem>
-            </ActionMenu>
-          </div>
+        <div className="plan-focus-actions">
+          <Button aria-label={t('plan.addTask')} onClick={addAtAnchor}><Plus />{t('plan.addTask')}</Button>
+          <ActionMenu open={moreOpen} onOpenChange={setMoreOpen} trigger={<Button ref={moreTrigger} variant="ghost" size="icon" aria-label={t('plan.moreActions')}><Ellipsis /></Button>}>
+            <DropdownMenuCheckboxItem checked={showCompleted} onCheckedChange={(checked) => { const next = checked === true; setShowCompleted(next); localStorage.setItem('dovun.plan.showCompleted', String(next)); }}>{t('shared.showCompleted')}</DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={showBands} onCheckedChange={(checked) => { const next = checked === true; setShowBands(next); localStorage.setItem('dovun.plan.showBands', String(next)); }}>{t('plan.showBands')}</DropdownMenuCheckboxItem>
+            {phoneDay && <DropdownMenuCheckboxItem checked={dayGrid} onCheckedChange={(checked) => chooseDayGrid(checked === true)}>{t('plan.dayGrid')}</DropdownMenuCheckboxItem>}
+            <DropdownMenuSeparator />
+            <ActionMenuItem onSelect={() => setBandsOpen(true)}>{t('timeBand.manage')}</ActionMenuItem>
+          </ActionMenu>
         </div>
       </header>
+      <div className="plan-navrow" data-testid="plan-navrow">
+        <Button variant="ghost" size="icon-sm" aria-label={t('plan.previous')} onClick={() => chooseAnchor(mode === 'month' ? shiftMonth(anchor, -1) : addDays(anchor, mode === 'week' ? -7 : -1))}><ChevronLeft /></Button>
+        {/* The period label keeps opening the date picker. */}
+        <Button variant="plain" size="bare" type="button" className="plan-nav-label" aria-label={t('plan.pickDate', { current: headerTitle })} onClick={() => { setDateDraft(anchor); setPickingDate(true); }}>{navLabel}</Button>
+        <Button variant="ghost" size="icon-sm" aria-label={t('plan.next')} onClick={() => chooseAnchor(mode === 'month' ? shiftMonth(anchor, 1) : addDays(anchor, mode === 'week' ? 7 : 1))}><ChevronRight /></Button>
+        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => chooseAnchor(today)}>{t('plan.today')}</Button>
+        <span className="plan-spacer" />
+        <Surface as="div" tone="input" role="group" aria-label={t('plan.viewMode')} className="plan-view-switch inline-flex items-center gap-0.5 rounded-xl p-1">
+          {(['day', 'week', 'month'] as const).map((item) => <Button variant="tab" size="bare" key={item} type="button" data-plan-mode={item} aria-pressed={mode === item} className="px-3 py-1 text-xs" onClick={() => { clearDrag(); chooseMode(item); }}>{t(item === 'day' ? 'plan.spanDay' : item === 'week' ? 'plan.spanWeek' : 'plan.spanMonth')}</Button>)}
+        </Surface>
+      </div>
+      <Surface tone="subtle" className="plan-notice" data-testid="plan-notice">
+        {overdue && <>
+          <Badge variant="outline" className="text-destructive">{t('plan.overdueDays', { count: overdue.days })}</Badge>
+          <span className="plan-notice-title">{overdue.task.title}</span>
+        </>}
+        {!narrow && <span className="plan-spacer" />}
+        <Button variant="ghost" size="sm" className="text-muted-foreground" aria-expanded={trayOpen} aria-controls="plan-task-tray" onClick={() => setTrayOpen(!trayOpen)}>{t(overdue ? 'plan.trayRest' : 'plan.trayCount', { count: unplannedCount })}<ChevronRight /></Button>
+      </Surface>
       {error ? <p role="alert" className="text-destructive">{error.message}</p> : planned.isLoading || trayQuery.isLoading ? <p className="py-12 text-center text-muted-foreground">{t('shared.loadingTasks')}</p> : <div className="plan-layout" data-tray-open={trayOpen || undefined}>
         <div className="min-w-0">
           <TimeBandLoadError />
-          {mode !== 'month' ? <Timeline days={days} tasks={tasks} today={today} busy={disabled} bands={showBands ? timeBands.data?.bands ?? [] : []} allDayOpen={allDayOpen} onAllDayOpen={(open) => { setAllDayOpen(open); localStorage.setItem('dovun.plan.allDayOpen', String(open)); }} onOpen={onOpen} onToggle={onToggle} onCreate={setCreating} detailOpen={detailOpen} activeTaskId={activeTaskId} skipClick={skipClick} manualOrders={manualOrders} laneDrop={laneDrop} /> : <div data-testid="month-horizontal-scroll" className="plan-month-scroll overflow-x-auto max-sm:overflow-visible"><div className="min-w-[560px] max-sm:min-w-0">
+          {phoneDay && !dayGrid ? <PlanAgendaList tasks={tasks} day={anchor} today={today} now={now} focus={focusMarks} label={navLabel} onOpen={onOpen} onShowGrid={() => chooseDayGrid(true)} /> : mode !== 'month' ? <Timeline days={days} tasks={tasks} today={today} busy={disabled} bands={showBands ? timeBands.data?.bands ?? [] : []} allDayOpen={allDayOpen} onAllDayOpen={(open) => { setAllDayOpen(open); localStorage.setItem('dovun.plan.allDayOpen', String(open)); }} onOpen={onOpen} onToggle={onToggle} onCreate={setCreating} detailOpen={detailOpen} focus={focusMarks} activeTaskId={activeTaskId} skipClick={skipClick} manualOrders={manualOrders} laneDrop={laneDrop} /> : <div data-testid="month-horizontal-scroll" className="plan-month-scroll overflow-x-auto max-sm:overflow-visible"><div className="min-w-[560px] max-sm:min-w-0">
             <div className="grid grid-cols-7 py-2 text-center text-xs text-muted-foreground">{weekdayIds.map((day) => <div key={day}>{t(`weekday.${day}.narrow`)}</div>)}</div>
             <div className="grid grid-cols-7">{days.map((day) => {
               const items = tasks.filter((task) => occursOn(task, day)).sort((a, b) => (a.scheduledStart ?? '').localeCompare(b.scheduledStart ?? '') || a.id.localeCompare(b.id));

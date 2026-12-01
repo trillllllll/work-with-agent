@@ -85,8 +85,10 @@ for (const surface of surfaces) {
     await ask(page, '请生成调整样本');
     const card = page.getByTestId('approval-card');
     await expect(card).toHaveCount(1);
-    const adjust = card.getByRole('button', { name: '调整方案', exact: true });
-    await adjust.focus();
+    // v2 decision card: adjust lives in the "more" menu; keyboard still works end to end.
+    await card.getByRole('button', { name: '更多提议操作', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: '调整方案', exact: true }).focus();
     await page.keyboard.press('Enter');
     const input = page.getByRole('textbox', { name: composerBox });
     await expect(input).toBeFocused();

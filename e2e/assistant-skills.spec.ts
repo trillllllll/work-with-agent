@@ -102,7 +102,9 @@ test('drafting a skill: nothing is written until confirm or editor save', async 
   await expect(card.getByTestId('skill-proposal')).toContainText('新建技能');
   expect(await skills(request)).toHaveLength(0);
 
-  await card.getByRole('button', { name: '在编辑器中修改', exact: true }).click();
+  // v2 decision card: confirm is the one primary button; editing lives in the "more" menu.
+  await card.getByRole('button', { name: '更多提议操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '在编辑器中修改', exact: true }).click();
   const editor = page.getByTestId('skill-editor');
   await expect(editor.getByLabel('技能名称')).toHaveValue('验收起草');
   await editor.getByRole('button', { name: '取消', exact: true }).click();
@@ -119,7 +121,8 @@ test('drafting a skill: nothing is written until confirm or editor save', async 
   await ask(page, '起草技能验收 名称=编辑器起草');
   const second = panel(page).getByTestId('approval-card').filter({ hasText: '编辑器起草' });
   await expect(second.getByTestId('skill-proposal')).toContainText('编辑器起草');
-  await second.getByRole('button', { name: '在编辑器中修改', exact: true }).click();
+  await second.getByRole('button', { name: '更多提议操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '在编辑器中修改', exact: true }).click();
   await editor.getByLabel('技能正文').fill('编辑器里改过的正文');
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor).toHaveCount(0);

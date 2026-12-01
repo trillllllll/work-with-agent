@@ -3,7 +3,8 @@ import mark from '@/assets/dovun-mark.svg';
 import { settingsHash } from '@/components/settings/settings-categories.js';
 import { ContextSummary } from './ContextSummary.js';
 import { suggestions, studySuggestions } from '@/lib/assistant-context.js';
-import { Ellipsis, PanelLeft, RotateCcw, SquarePen } from 'lucide-react';
+import { Ellipsis, History, PanelLeft, RotateCcw, SquarePen } from 'lucide-react';
+import { conversationTopic, pendingDecisions } from '@/lib/assistant-focus.js';
 import { NavIconButton } from '@/components/ui/nav-buttons.js';
 import { useTranslation } from 'react-i18next';
 import { useChat } from '@/hooks/useChat.js';
@@ -14,7 +15,8 @@ import { intlLocale } from '../../i18n/index.js';
 import { cn } from '@/lib/utils.js';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.js';
-import { ChatHistoryList, ChatReferencePicker } from './ChatPickers.js';
+import { ChatHistoryList, ChatReferencePicker, useConversationHistory } from './ChatPickers.js';
+import { DecisionLayoutProvider } from './decision-layout.js';
 import { Button } from '@/components/ui/button.js';
 import { MessageList } from './MessageList.js';
 import { useEffect, useRef, useState } from 'react';
@@ -32,6 +34,7 @@ import { useCurrentTopic } from '@/lib/learning-topic.js';
 import { focusedLearningNode } from './learning-focus.js';
 import { LEARNING_NAVIGATE_EVENT } from './learning-events.js';
 import { ConversationShell } from './ConversationShell.js';
+import './assistant-v2.css';
 import { ComposerAttachments, ComposerToolsButton, ContextUsageButton, ConversationSheet, ConversationSheetSection } from './ConversationParts.js';
 
 type ChatPanelProps = {
@@ -99,6 +102,20 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
     window.addEventListener(LEARNING_NAVIGATE_EVENT, go);
     return () => window.removeEventListener(LEARNING_NAVIGATE_EVENT, go);
   }, [mobile, onClose]);
+  // Page hierarchy v2 (work assistant only; the study assistant and Harness keep their headers).
+  // Title: the current conversation's real title from the conversation list, else the identity title.
+  // Meta: the real page context the assistant follows. History moves out of "…" on desktop only.
+  const workV2 = identityId === 'work';
+  const historyTrigger = useRef<HTMLButtonElement>(null);
+  const historyInHeader = workV2 && !mobile;
+  const listEnabled = workV2 && Boolean(chat.conversationId) && messages.length > 0;
+  const conversationList = useConversationHistory('work', listEnabled);
+  const refetchConversations = conversationList.refetch;
+  // A conversation's title is set by the server after a turn; re-read the list when a run ends.
+  useEffect(() => { if (listEnabled && !busy) void refetchConversations(); }, [busy, listEnabled, refetchConversations]);
+  const topic = workV2 && messages.length > 0 ? conversationTopic(conversationList.data?.pages, chat.conversationId) : null;
+  const workMeta = !workV2 ? '' : chat.contextCleared ? t('chatPanel.noReference') : chat.context?.label ? (chat.pinned ? chat.context.label : t('chatPanel.followContext', { label: chat.context.label })) : '';
+  const pending = workV2 ? pendingDecisions(approvals) : [];
   const newTopic = () => { if (chat.switchingBlocked) return; startNew(); setTopicId(''); setInput(t('studyTopic.newPrompt')); };
   const conversationNotice = <>
       {!settings.isLoading && !settings.error && !configured && <p className="shrink-0 px-4 py-2 text-xs text-muted-foreground">{t('chatPanel.configureModel')} <a className="font-medium text-brand-link underline-offset-4 hover:underline" href={`#${settingsHash('model')}`}>{t('chatPanel.configureModelAction')}</a></p>}
@@ -126,7 +143,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
     ...chat.attachments.map(item => ({ key: item.id, label: t(item.unsaved ? 'chatPanel.unsavedAttachment' : 'chatPanel.selectedAttachment', { title: item.title }), removeLabel: t('chatPanel.removeAttachment', { title: item.title }), onRemove: () => chat.removeAttachment(item.id) })),
   ];
   return (
-    <ConversationShell data-testid="ai-assistant" presentation={presentation} scrolled={scrolled}
+    <ConversationShell data-assistant-v2={workV2 ? '' : undefined} data-testid="ai-assistant" presentation={presentation} scrolled={scrolled}
       header={{
         sheetDrag,
         nav: {
@@ -137,16 +154,22 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
           extra: mobile && onOpenNavigation && presentation !== 'side' ? <NavIconButton label={t('app:shell.mainNav')} icon={<PanelLeft />} onClick={onOpenNavigation} /> : undefined,
         },
         title: <>
-          <h2 className="truncate">{t(identityId === 'study' ? 'chatPanel.identityStudy' : 'chatPanel.identityWork')}</h2>
+          {workV2 ? <div className="min-w-0">
+            <h2 className="assistant-v2-title truncate">{topic ?? t('chatPanel.identityWork')}</h2>
+            {workMeta && <p className="assistant-v2-meta truncate" data-testid="assistant-context-meta">{workMeta}</p>}
+          </div> : <h2 className="truncate">{t(identityId === 'study' ? 'chatPanel.identityStudy' : 'chatPanel.identityWork')}</h2>}
           <span className="sr-only" role="status">{busy ? t('status.working') : interrupted ? t('status.interrupted') : settings.isLoading ? t('status.checking') : settings.error ? t('status.unknown') : configured ? t('status.available') : t('status.noModel')}</span>
         </>,
         actions: <>
+          {historyInHeader && <Button ref={historyTrigger} variant="ghost" size="icon-sm" onClick={() => setHistoryOpen(true)} aria-label={t('chatPickers.history')} title={t('chatPickers.history')}><History /></Button>}
           <Button variant="ghost" size="icon-sm" disabled={chat.switchingBlocked} onClick={startNew} aria-label={t('chatPanel.newConversation')} title={t('chatPanel.newConversation')}><SquarePen /></Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button ref={moreTrigger} data-testid="assistant-more-actions" variant="ghost" size="icon-sm" aria-label={t('chatPanel.moreActions')} title={t('chatPanel.moreActions')}><Ellipsis /></Button></DropdownMenuTrigger>
             <DropdownMenuContent data-assistant-floating align="end" className="w-64 max-w-[calc(100vw-2rem)]">
-              <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>{t('chatPickers.history')}</DropdownMenuItem>
-              <DropdownMenuSeparator />
+              {!historyInHeader && <>
+                <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>{t('chatPickers.history')}</DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>}
               {onSwitchIdentity && <DropdownMenuGroup>
                 <DropdownMenuLabel>{t('chatPanel.switchIdentity')}</DropdownMenuLabel>
                 <DropdownMenuItem disabled={chat.switchingBlocked || identityId === 'work'} onSelect={() => onSwitchIdentity('work')}>{t('chatPanel.identityWork')}</DropdownMenuItem>
@@ -168,6 +191,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
       composerAreaProps={{ 'data-testid': 'assistant-context' }}
       composerLead={<>
         <span className="sr-only">{chat.contextCleared ? t('chatPanel.noReference') : chat.context?.label}</span>
+        {workV2 && pending.length > 0 && <p className="assistant-v2-pending" data-testid="assistant-pending-decisions">{t('chatPanel.pendingDecisions', { count: pending.length })}<Button type="button" variant="link" size="bare" onClick={() => window.dispatchEvent(new CustomEvent('dovun-locate-approval', { detail: { approvalId: pending[0].approvalId } }))}>{t('chatPanel.viewPending')}</Button></p>}
         <ComposerAttachments items={pendingItems} />
       </>}
       composer={<ChatComposer input={input} busy={busy} reference={referencedApproval} onChange={setInput} onSend={send} placeholder={messages.length ? t('composer.continuePlaceholder') : t('composer.placeholder')} onStop={() => void chat.stop()} stopping={chat.stopping}
@@ -188,17 +212,17 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
             <div className="flex min-w-0 flex-wrap items-center gap-2"><ChatModelPicker settings={settings.data} disabled={busy} /><WebSearchToggle enabled={chat.webSearchEnabled} busy={busy} onToggle={chat.setWebSearch} /></div>
           </ConversationSheetSection>
         </ConversationSheet>}
-        {historyOpen && <ConversationSheet title={t('chatPickers.history')} onClose={() => setHistoryOpen(false)} returnFocus={moreTrigger}>
+        {historyOpen && <ConversationSheet title={t('chatPickers.history')} onClose={() => setHistoryOpen(false)} returnFocus={historyInHeader ? historyTrigger : moreTrigger}>
           <ChatHistoryList busy={chat.switchingBlocked || action.busy} currentId={chat.conversationId} identityId={identityId} onSelect={(id) => { chat.selectConversation(id); setHistoryOpen(false); }} />
         </ConversationSheet>}
         {usageOpen && <ConversationSheet title={t('usage.title')} showTitle={false} className="assistant-usage-dialog" onClose={() => setUsageOpen(false)} returnFocus={usageTrigger}>
           <ContextUsageDetails stats={chat.contextStats} preview={chat.contextPreview} busy={busy} onNavigate={() => setUsageOpen(false)} />
         </ConversationSheet>}
       </>}>
-      <AssistantInputProvider setInput={setInput}><MessageList emptyState={<>
+      <AssistantInputProvider setInput={setInput}><DecisionLayoutProvider value={workV2}><MessageList emptyState={<>
       <div className="dovun-assistant-welcome"><img src={mark} alt="" /><h3>{t(identityId === 'study' ? 'chatPanel.studyWelcomeTitle' : 'chatPanel.title')}</h3><p>{t(identityId === 'study' ? 'chatPanel.studyGreeting' : 'chatPanel.greeting')}</p></div>
       <Surface tone="sheet" className="dovun-assistant-suggestions workspace-chat-prompts workspace-rows">{(identityId === 'study' ? studySuggestions() : suggestions(chat.context?.page ?? '')).map((item) => <Button key={item} size="sm" variant="row" className="workspace-row h-auto whitespace-normal text-left" onClick={() => setInput(input.trim() ? `${input}\n\n${item}` : item)}>{item}</Button>)}</Surface>
-      </>} messages={messages} activeRunId={chat.activeRunId} approvals={approvals} approvalPending={approve.isPending || reject.isPending} executingApprovalId={executingApprovalId} unknownApprovalIds={unknownApprovalIds} unresolvedApprovalIds={unresolvedApprovalIds} phase={decisionPhase} onApprove={(id) => approve.mutate(id)} onReject={(id) => reject.mutate(id)} onChanged={refreshApprovals} onRepreviewed={showRepreview} sendSeq={sendSeq} notice={conversationNotice} onScrolledChange={setScrolled} history={chat.history} onLoadOlder={chat.loadOlder} historyKey={chat.conversationId} /></AssistantInputProvider>
+      </>} messages={messages} activeRunId={chat.activeRunId} approvals={approvals} approvalPending={approve.isPending || reject.isPending} executingApprovalId={executingApprovalId} unknownApprovalIds={unknownApprovalIds} unresolvedApprovalIds={unresolvedApprovalIds} phase={decisionPhase} onApprove={(id) => approve.mutate(id)} onReject={(id) => reject.mutate(id)} onChanged={refreshApprovals} onRepreviewed={showRepreview} sendSeq={sendSeq} notice={conversationNotice} onScrolledChange={setScrolled} history={chat.history} onLoadOlder={chat.loadOlder} historyKey={chat.conversationId} /></DecisionLayoutProvider></AssistantInputProvider>
     </ConversationShell>
   );
 }

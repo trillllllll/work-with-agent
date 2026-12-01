@@ -169,7 +169,10 @@
     "viewParams_other": "查看 {{count}} 个参数",
     "repreview": "重新预览业务提议",
     "checkImpact": "请在待确认中检查完整影响",
-    "approve": "批准执行"
+    "approve": "批准执行",
+    "needsDecision": "需要你决定",
+    "moreActions": "更多提议操作",
+    "repreviewImpact": "重新预览影响"
   },
   "composer": {
     "adjusting": "正在调整：{{title}}",
@@ -182,6 +185,9 @@
     "continuePlaceholder": "继续聊聊…"
   },
   "chatPanel": {
+    "followContext": "跟随 {{label}}",
+    "pendingDecisions_other": "{{count}} 项待你决定 · ",
+    "viewPending": "查看",
     "saveGroup": "保存会话",
     "inputTools": "输入工具",
     "referenceGroup": "参考与资料",

@@ -155,7 +155,9 @@ test('暗色模式下规划页和专注页使用主题色', async ({ page }, tes
   const darkTone = await page.getByRole('button', { name: /^选择日期/ }).evaluate((node) => getComputedStyle(node).color);
   const darkChannels = darkTone.match(/\d+/g)!.map(Number);
   expect((darkChannels[0] + darkChannels[1] + darkChannels[2]) / 3).toBeGreaterThan(160);
-  await expect(page.getByTestId('plan-page').getByRole('button', { name: '今天', exact: true })).toHaveCSS('color', darkTone);
+  // v2: "Today" is a ghost button in muted text, the same tone as the focus kicker.
+  const mutedTone = await page.locator('.plan-focus-kicker').evaluate((node) => getComputedStyle(node).color);
+  await expect(page.getByTestId('plan-page').getByRole('button', { name: '今天', exact: true })).toHaveCSS('color', mutedTone);
   const lightFills = await page.getByTestId('plan-page').locator('*').evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor).filter((color) => color === 'rgb(255, 255, 255)'));
   expect(lightFills).toEqual([]);
   await page.goto('/#/focus');

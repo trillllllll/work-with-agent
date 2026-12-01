@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button.js';
 import { intlLocale } from '@/i18n/index.js';
 import { cn } from '@/lib/utils.js';
 import { TaskFilterSummary } from './TaskFilterBar.js';
+import type { InboxFocus } from '@/lib/inbox-focus.js';
 
 const plusDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -32,9 +33,11 @@ type Props = {
   onClearFilters?: () => void;
   /** List page in Board layout on a phone: the layout switch lives inside "···" (passed in via filterBar). */
   compactBoard?: boolean;
+  /** Inbox v2 focus counts from real tasks (lib/inbox-focus). Omitted while filters are active. */
+  inbox?: InboxFocus;
 };
 
-export function ListPageHeader({ page, title, scoped, archived, today, detail, briefNotes, filterSummary, layout, onLayout, onOpenKnowledge, onEditTopic, onNewTask, filterBar, onClearFilters, compactBoard = false }: Props) {
+export function ListPageHeader({ page, title, scoped, archived, today, detail, briefNotes, filterSummary, layout, onLayout, onOpenKnowledge, onEditTopic, onNewTask, filterBar, onClearFilters, compactBoard = false, inbox }: Props) {
   const { t } = useTranslation('tasks');
   // List page in Board layout (the approved board redesign). List and Quadrant layouts keep the header below unchanged.
   const listBoard = page === 'board' && layout === 'board' && Boolean(detail);
@@ -44,21 +47,27 @@ export function ListPageHeader({ page, title, scoped, archived, today, detail, b
     <Button variant={layout === 'quadrant' ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('listPageHeader.quadrantLayout')} title={t('listPageHeader.quadrantLayout')} aria-pressed={layout === 'quadrant'} onClick={() => onLayout('quadrant')}><Grid2X2 /></Button>
   </>;
   const summary = filterSummary && onClearFilters ? <TaskFilterSummary summary={filterSummary} onClear={onClearFilters} /> : filterSummary ? <p className="text-xs text-muted-foreground">{filterSummary}</p> : null;
+  // v2 (page-visual-hierarchy-v2, variant "new"): the focus line names the task overdue the longest;
+  // the top right keeps only New task and the "···" menu, which also carries the List/Board switch (see App).
+  // Without an overdue task (or with filters on) the original title and hint stay.
   if (page === 'inbox') return (
-    <header className="dovun-page-header dovun-inbox-header">
+    <header className="dovun-page-header dovun-inbox-header inbox-focus" data-testid="inbox-focus">
       <div className="inbox-title-row">
         <div className="min-w-0">
-          <h1>{title}</h1>
-          <p className="inbox-description">{t('listPageHeader.inboxHint')}</p>
+          {inbox?.overdue ? <>
+            <p className="inbox-focus-kicker">{t('listPageHeader.inboxKicker', { title, count: inbox.total })}</p>
+            <h1>{t('listPageHeader.inboxFocusTitle', { title: inbox.overdue.title })}</h1>
+            <p className="inbox-description">{t('listPageHeader.inboxFocusSub', { days: inbox.overdue.days, count: inbox.overdue.days, today: inbox.today, later: inbox.later })}</p>
+          </> : <>
+            <h1>{title}</h1>
+            <p className="inbox-description">{t('listPageHeader.inboxHint')}</p>
+          </>}
           {summary}
         </div>
-        {filterBar}
-      </div>
-      <div className="inbox-toolbar">
-        <Surface as="div" tone="input" className="inbox-view-switch flex rounded-xl p-1" role="group" aria-label={t('listPageHeader.viewLayout')}>
-          <Button variant={layout === 'list' ? 'secondary' : 'ghost'} size="sm" aria-pressed={layout === 'list'} onClick={() => onLayout('list')}>{t('listPageHeader.listLayout')}</Button>
-          <Button variant={layout === 'board' ? 'secondary' : 'ghost'} size="sm" aria-pressed={layout === 'board'} onClick={() => onLayout('board')}>{t('listPageHeader.boardLayout')}</Button>
-        </Surface>
+        <div className="inbox-focus-actions">
+          {!archived && <Button onClick={onNewTask}><Plus />{t('listPageHeader.newTask')}</Button>}
+          {filterBar}
+        </div>
       </div>
     </header>
   );

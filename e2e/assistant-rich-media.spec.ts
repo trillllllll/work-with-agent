@@ -161,7 +161,7 @@ test('首条请求在到达服务器前断网，刷新后用原编号和原内�
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
 });
 
-test('未确认的离线请求阻止切换历史和跨会话调整，不把新输入当成旧请求重发', async ({ page }) => {
+test('未确认的离线请求阻止切换历史和跨会话调整，不把新输入当成旧请求重发', async ({ page, isMobile }) => {
   const other = await e2eDatabase.conversation.create({ data: {} });
   await e2eDatabase.message.create({ data: { conversationId: other.id, role: 'user', content: '另一段历史对话' } });
   let sends = 0;
@@ -170,7 +170,9 @@ test('未确认的离线请求阻止切换历史和跨会话调整，不把新�
   await page.goto('/#/chat');
   await page.getByLabel('向 AI 提问').fill('尚未到达服务器'); await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.getByText('聊天连接中断，可重试恢复本次请求。', { exact: true })).toBeVisible();
-  await (await assistantMenuItem(page, '历史对话')).click();
+  // v2: the work assistant shows History in the header on desktop; on phones it stays in "…".
+  if (isMobile) await (await assistantMenuItem(page, '历史对话')).click();
+  else await page.getByTestId('ai-assistant').locator('[data-chat-tools-region="header"]').getByRole('button', { name: '历史对话', exact: true }).click();
   await expect(page.getByRole('button', { name: /另一段历史对话/ })).toBeDisabled();
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => localStorage.getItem('dovun.conversationId'))).toBeNull();

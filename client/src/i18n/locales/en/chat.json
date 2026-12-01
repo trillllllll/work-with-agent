@@ -174,7 +174,10 @@
     "viewParams_other": "View {{count}} parameters",
     "repreview": "Preview the proposal again",
     "checkImpact": "Check the full impact in Review queue",
-    "approve": "Approve"
+    "approve": "Approve",
+    "needsDecision": "Needs your decision",
+    "moreActions": "More proposal actions",
+    "repreviewImpact": "Preview the impact again"
   },
   "composer": {
     "adjusting": "Adjusting: {{title}}",
@@ -187,6 +190,10 @@
     "continuePlaceholder": "Continue the conversation…"
   },
   "chatPanel": {
+    "followContext": "Following {{label}}",
+    "pendingDecisions_one": "{{count}} item needs your decision · ",
+    "pendingDecisions_other": "{{count}} items need your decision · ",
+    "viewPending": "View",
     "saveGroup": "Save conversation",
     "inputTools": "Input tools",
     "referenceGroup": "References and materials",

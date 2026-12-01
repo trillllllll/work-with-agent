@@ -1,7 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { completeReorder, completeSiblingIds, menuSiblings, projectTaskDrop, reorderTaskGroup, sortTasks, withSortOrder, type OrderRow } from './task-order.js';
+import { completeReorder, completeSiblingIds, completeSubsetReorder, menuSiblings, mergeSubsetOrder, projectTaskDrop, reorderTaskGroup, sortTasks, withSortOrder, type OrderRow } from './task-order.js';
 
 const group = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+
+describe('mergeSubsetOrder (display groups)', () => {
+  it('rearranges only the group slots; tasks outside the group keep their places', () => {
+    // Persisted roots a b c d e; one group holds b d e and is reordered to e b d.
+    expect(mergeSubsetOrder(['a', 'b', 'c', 'd', 'e'], ['e', 'b', 'd'])).toEqual(['a', 'e', 'c', 'b', 'd']);
+  });
+
+  it('leaves the order unchanged when the group order is unchanged', () => {
+    expect(mergeSubsetOrder(['a', 'b', 'c', 'd'], ['b', 'd'])).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('places a task new to this level right after its predecessor in the group', () => {
+    expect(mergeSubsetOrder(['a', 'b', 'c'], ['b', 'x', 'c'])).toEqual(['a', 'b', 'x', 'c']);
+    expect(mergeSubsetOrder(['a', 'b', 'c'], ['x', 'c'])).toEqual(['a', 'b', 'x', 'c']);
+    expect(mergeSubsetOrder([], ['x'])).toEqual(['x']);
+  });
+
+  it('completeSubsetReorder keeps tasks of other parents out and returns the full root order', () => {
+    const ordered = [{ id: 'a', parentId: null }, { id: 'b', parentId: null }, { id: 'k', parentId: 'a' }, { id: 'c', parentId: null }];
+    expect(completeSubsetReorder(ordered, [ordered[3], ordered[0]], null).map((task) => task.id)).toEqual(['c', 'b', 'a']);
+  });
+});
 
 describe('reorderTaskGroup', () => {
   it('moves an earlier task down onto the later index', () => {

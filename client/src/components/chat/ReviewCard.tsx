@@ -1,7 +1,10 @@
 import { Surface } from '@/components/ui/surface.js';
 import { Button } from '@/components/ui/button.js';
-import { Check, ClipboardList } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Check, ClipboardList, Ellipsis } from 'lucide-react';
+import { Badge } from '@/components/ui/badge.js';
+import { ActionMenu, ActionMenuItem } from '@/components/ui/action-menu.js';
+import { useDecisionLayout } from './decision-layout.js';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Approval } from '@/chat.js';
 import { reviewCardState, reviewStatusCopy } from '@/chat.js';
@@ -77,6 +80,9 @@ export function ReviewCard({ approval, phase = '', unknown = false, unresolved =
   const [busyAction, setBusyAction] = useState('');
   const [localError, setLocalError] = useState('');
   const [requestKey] = useState(() => crypto.randomUUID());
+  const decisionLayout = useDecisionLayout();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const handedOff = useRef(false);
   useEffect(() => { if (!phase) setLocalPhase(''); }, [phase, approval.status]);
   const state = reviewCardState(approval, phase || localPhase, unknown);
   const tone = toneOf(state);
@@ -134,9 +140,13 @@ export function ReviewCard({ approval, phase = '', unknown = false, unresolved =
     {showAll && <div className="mt-3"><div data-testid="approval-impact">{(review?.consequences ?? []).map((line) => <p key={line} className="task-batch-summary">{line}</p>)}</div><p className="task-batch-summary" data-testid="approval-related">{relatedText(true)}</p><ReviewDiff entities={entities} tone={tone} /></div>}
     {localError && <p className="task-batch-alert" role="alert">{localError}</p>}
   </Surface>;
+  // v2 decision layout (work assistant only): badge, one primary button, reject, the rest under "more".
+  const decision = decisionLayout && state === 'pending';
   return (
-    <Surface as="section" tone="card" className="task-batch-card" aria-label={review?.title || t('review.proposal')} data-testid="approval-card" data-approval-id={approval.approvalId} data-state={state}>
-      <div className="review-heading"><span className="review-symbol"><ClipboardList size={18} /></span><div><span className="review-kicker">{approval.reversesApprovalId ? t('review.undoPreview') : skillOnly ? t('review.skillPreview') : t('review.changePreview')}</span><h2 className="task-batch-title" tabIndex={-1}>{review?.title || t('review.proposal')}</h2></div></div>
+    <Surface as="section" tone="card" className="task-batch-card" aria-label={review?.title || t('review.proposal')} data-testid="approval-card" data-approval-id={approval.approvalId} data-state={state} data-decision={decision || undefined}>
+      {decision
+        ? <div className="review-decision-heading"><Badge variant="outline" className="text-warning">{t('approval.needsDecision')}</Badge><h2 className="task-batch-title" tabIndex={-1}>{review?.title || t('review.proposal')}</h2></div>
+        : <div className="review-heading"><span className="review-symbol"><ClipboardList size={18} /></span><div><span className="review-kicker">{approval.reversesApprovalId ? t('review.undoPreview') : skillOnly ? t('review.skillPreview') : t('review.changePreview')}</span><h2 className="task-batch-title" tabIndex={-1}>{review?.title || t('review.proposal')}</h2></div></div>}
       <p className="task-batch-status" data-tone={state === 'rejected' || state === 'superseded' || state === 'capability_removed' ? 'neutral' : state === 'approving' || state === 'rejecting' ? 'pending' : state} role="status">
         <span>{reviewStatusCopy(state, approval, unresolved)}</span>
       </p>
@@ -151,7 +161,7 @@ export function ReviewCard({ approval, phase = '', unknown = false, unresolved =
       {!skillOnly && <ReviewDiff entities={entities} tone={tone} />}
       <p className="task-batch-summary review-note" data-testid="approval-related">{relatedText(false)}</p>
       <Collapsible open={techOpen} onOpenChange={setTechOpen}>
-        <CollapsibleTrigger className="review-tech-trigger">{t('review.technicalDetails')}</CollapsibleTrigger>
+        {!decision && <CollapsibleTrigger className="review-tech-trigger">{t('review.technicalDetails')}</CollapsibleTrigger>}
         <CollapsibleContent>
           <ul className="task-batch-details">
             <li>{t('review.previewHash', { hash: String(approval.previewHash || review?.previewHash) })}</li>
@@ -161,7 +171,20 @@ export function ReviewCard({ approval, phase = '', unknown = false, unresolved =
         </CollapsibleContent>
       </Collapsible>
       {localError && <p className="task-batch-alert" role="alert">{localError}</p>}
-      {state === 'pending' && (
+      {decision && (
+        <div className="task-batch-actions review-decision-actions">
+          <Button variant="default" size="bare" type="button" className="task-batch-primary" disabled={decisionLocked} onClick={confirm}>{skillOnly ? t('review.confirmSave') : t('review.confirm')}</Button>
+          <Button variant="outline" size="bare" type="button" className="task-batch-secondary" disabled={decisionLocked} onClick={cancel}>{t('actions.cancel')}</Button>
+          {/* Adjust focuses the composer and edit opens the skill editor: the menu must not pull focus back to "…". */}
+          <ActionMenu open={menuOpen} onOpenChange={setMenuOpen} onCloseAutoFocus={(event) => { if (handedOff.current) event.preventDefault(); handedOff.current = false; }} trigger={<Button variant="ghost" size="icon" type="button" aria-label={t('approval.moreActions')}><Ellipsis /></Button>}>
+            <ActionMenuItem disabled={decisionLocked} onSelect={() => { handedOff.current = true; adjust(); }}>{t('review.adjust')}</ActionMenuItem>
+            {skillOnly && <ActionMenuItem disabled={decisionLocked || approval.proposalRevision == null} onSelect={() => { handedOff.current = true; editSkill(); }}>{t('review.editInEditor')}</ActionMenuItem>}
+            <ActionMenuItem disabled={decisionLocked} onSelect={() => { handedOff.current = true; void followUp('repreview'); }}>{t('approval.repreviewImpact')}</ActionMenuItem>
+            <ActionMenuItem onSelect={() => setTechOpen((value) => !value)}>{t('review.technicalDetails')}</ActionMenuItem>
+          </ActionMenu>
+        </div>
+      )}
+      {state === 'pending' && !decision && (
         <div className="task-batch-actions">
           <Button variant="outline" size="bare" type="button" className="task-batch-secondary" disabled={decisionLocked} onClick={cancel}>{t('actions.cancel')}</Button>
           <Button variant="outline" size="bare" type="button" className="task-batch-secondary" disabled={decisionLocked} onClick={adjust}>{t('review.adjust')}</Button>

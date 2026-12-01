@@ -581,50 +581,6 @@
   box-shadow: 0 7px 19px rgb(51 64 78 / 0.16);
 }
 
-@media (min-width: 1370px) {
-  :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) {
-    display: grid;
-    grid-template-columns: minmax(205px, 218px) minmax(0, 1fr);
-    grid-template-areas: "date controls" "date calendar";
-    gap: 13px 24px;
-  }
-
-  :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) .plan-header {
-    display: contents;
-  }
-
-  /* Named areas only exist when the wide page grid is active. */
-  :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) .plan-layout {
-    grid-area: calendar;
-  }
-
-  :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) .plan-date-cluster {
-    grid-area: date;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 17px;
-    padding: 13px 0 0;
-  }
-
-  :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) .plan-date-title {
-    max-width: 100%;
-    margin-top: 9px;
-    font-size: clamp(33px, 2.48vw, 38px);
-    line-height: 1.08;
-  }
-
-  :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) .plan-date-actions {
-    width: 100%;
-    padding-top: 12px;
-    border-top: 1px solid #cab998;
-  }
-
-  :root:not(.dark) .dovun-workspace:not(:has(.dovun-work-rail:is([data-task], [data-chat]), .plan-layout[data-tray-open])) .plan-page:has(.plan-layout) .plan-toolbar-row {
-    grid-area: controls;
-    min-height: 55px;
-  }
-}
-
 @media (max-width: 1230px) {
   :root:not(.dark) .plan-header {
     grid-template-columns: minmax(0, 1fr);

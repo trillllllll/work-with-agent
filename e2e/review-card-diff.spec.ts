@@ -79,7 +79,9 @@ test('改计划时间和新建子任务在同一张卡里可辨，确认只改�
   await expect(card.getByTestId('review-counts')).toContainText('修改 1');
   await expect(card.getByRole('status')).toContainText('等待确认');
   await expect(card.getByText('已修改')).toHaveCount(0);
+  // v2 decision row in the work assistant: 确认修改 · 取消 · 更多提议操作 (adjust and re-preview inside).
   await expect(card.locator('.task-batch-actions button')).toHaveCount(3);
+  await expect(card.locator('.task-batch-actions button').first()).toHaveText('确认修改');
   await expectFits(page, card);
   // Preview writes nothing.
   expect(await e2eDatabase.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({ scheduledStart: '2026-10-15T14:00', scheduledEnd: '2026-10-15T15:00' });

@@ -3,7 +3,17 @@ export { expect };
 export type { APIRequestContext, Page } from '@playwright/test';
 
 // Explicit authenticated client fixture. Production authorization remains enabled.
-export const test = base.extend({
+export const test = base.extend<{ planPhoneDay: 'grid' | 'agenda' }>({
+  // The phone day view opens as the v2 agenda list. Specs written against the day time grid keep it
+  // through this option (set once per test, so a switch inside the test survives reloads);
+  // the agenda block in plan-visual-hierarchy.spec uses 'agenda'.
+  planPhoneDay: ['grid', { option: true }],
+  page: async ({ page, planPhoneDay }, use) => {
+    await page.addInitScript((grid) => {
+      if (localStorage.getItem('dovun.plan.phoneDayGrid') === null) localStorage.setItem('dovun.plan.phoneDayGrid', grid);
+    }, planPhoneDay === 'grid' ? 'true' : 'false');
+    await use(page);
+  },
   request: async ({ request }, use) => {
     const wrapped = new Proxy(request, { get(target, property) {
       const original = Reflect.get(target, property);
