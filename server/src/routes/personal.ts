@@ -9,6 +9,11 @@ import { findOriginals, missing, page, timelineFor, turnWithEvidence, visibleGra
 import { chatContext, recover, sendChat } from '../personal/chat.js';
 import { changeFact, factInput, factVersions, readFacts } from '../personal/facts.js';
 import { projects, selectPersonalDirectory, deviceInput, expireReads, requestRead, revokeRead, chooseInput, chooseRead, decisionInput, decideRead } from '../personal/device.js';
+import { previewPersonalContext } from '../personal/context/production.js';
+import { PersonalContextError } from '../personal/context/index.js';
+import { SettingsService } from '../application/settings.js';
+import { choosePersonalRead, decidePersonalRead, projectsV2 } from '../personal/authorization/production.js';
+import { deviceIntent } from '../personal/device-intent.js';
 import { resolvePersonalSource } from '../personal/sources.js';
 
 import { contractVersion, runtimeConflict } from '../personal/runtime/authority.js';
@@ -25,8 +30,8 @@ const chat = z
   .strict();
 export function personalRouter(
   model: Pick<ModelAdapter, 'stream'> = new ModelAdapter(),
-  // TODO(integration): inject the V2 runtime once all worker ports are wired.
   runtime?: PersonalRuntime,
+  clock = () => new Date().toISOString(),
 ) {
   const router = Router();
   const readTurn = (scope: Scope, seq: number, version: 1 | 2) => db.$transaction(async (tx) => {
@@ -83,7 +88,7 @@ export function personalRouter(
   );
   router.get(
     '/originals',
-    handler((id, req) => {
+    handler((id, req, _scope, version) => {
       const { q, from, until, before } = z
         .object({
           q: z.string().trim().max(200).default(''),
@@ -92,18 +97,12 @@ export function personalRouter(
           before: number.optional(),
         })
         .parse(req.query);
-      return findOriginals(id, q, from, until, before);
+      return findOriginals(id, q, from, until, before, version === 2);
     }),
   );
   router.get(
     '/originals/:seq',
-    handler(async (id, req) => {
-      const row = await db.personalTurn.findFirst({
-        where: { timelineId: id, seq: number.parse(req.params.seq) },
-      });
-      if (!row) throw missing();
-      return turnWithEvidence(id, row);
-    }),
+    handler((_id, req, scope, version) => readTurn(scope, number.parse(req.params.seq), version)),
   );
   router.get(
     '/sources/:kind/:id',
@@ -118,10 +117,15 @@ export function personalRouter(
   );
   router.post(
     '/preview',
-    handler(async (id, req, _scope, version) => {
-      if (version === 2) throw runtimeConflict('PERSONAL_V2_PORT_UNAVAILABLE'); // TODO(integration): use the V2 context preview.
+    handler(async (id, req, scope, version) => {
       const input = chat.omit({ requestKey: true }).parse(req.body);
-      const { messages } = await chatContext(id, input.question, input.quote);
+      const window = version === 2 ? await new SettingsService().contextWindow('personal') : null;
+      const { messages } = await (version === 1 ? chatContext(id, input.question, input.quote)
+        : db.$transaction(tx => previewPersonalContext(tx, scope, input.question, clock(), input.quote, window))
+          .catch(error => {
+            if (error instanceof PersonalContextError) throw new DomainError(error.code, error.message, 409);
+            throw error;
+          }));
       return {
         messages: messages.length,
         characters: messages.reduce((n, m) => n + String(m.content).length, 0),
@@ -134,7 +138,12 @@ export function personalRouter(
       const input = chat.parse(req.body);
       if (version === 1) return sendChat(id, input, model);
       const { quote, ...body } = input;
-      const accepted = await runtime!.acceptInput(scope, { ...body, kind: 'chat', quoteSeq: quote });
+      const remembered = !quote && body.question.match(/^(?:请)?(?:记住[：:]|remember:)[ \t]*(.{1,1500})$/is)?.[1].trim();
+      const device = !quote && deviceIntent(body.question);
+      const accepted = await runtime!.acceptInput(scope, remembered
+        ? { ...body, kind: 'fact', fact: { requestKey: body.requestKey, action: 'remember', content: remembered, audiences: [] } }
+        : device ? { ...body, kind: 'device_intent', ...device }
+          : { ...body, kind: 'chat', quoteSeq: quote });
       return readTurn(scope, accepted.turn.seq, version);
     }, true),
   );
@@ -148,19 +157,28 @@ export function personalRouter(
   );
   router.post(
     '/facts',
-    handler((id, req) => changeFact(id, factInput.parse(req.body))),
+    handler(async (id, req, scope, version) => {
+      const fact = factInput.parse(req.body);
+      if (version === 1) return changeFact(id, fact);
+      const question = fact.action === 'retire' ? '移除记忆' : (fact.action === 'remember' ? '记住：' : '更正记忆：') + (fact.content ?? '');
+      const accepted = await runtime!.acceptInput(scope, { kind: 'fact', requestKey: fact.requestKey, question, fact });
+      return readTurn(scope, accepted.turn.seq, version);
+    }, true),
   );
   router.post(
     '/directories/browse',
-    handler((_id, req) => browseDirectory(req.body)),
+    handler(async (_id, req, scope, version) => {
+      if (version === 2) await runtime!.write(scope, async () => {});
+      return browseDirectory(req.body);
+    }, true),
   );
   router.post(
     '/directories/select',
-    handler((id, req) => selectPersonalDirectory(id, req.body)),
+    handler((id, req, scope, version) => selectPersonalDirectory(id, req.body, version === 2 ? scope : undefined), true),
   );
   router.get(
     '/projects',
-    handler((id) => projects(id)),
+    handler((id, _req, scope, version) => version === 1 ? projects(id) : projectsV2(scope, clock())),
   );
   router.post(
     '/reads',
@@ -171,14 +189,37 @@ export function personalRouter(
       return readTurn(scope, accepted.turn.seq, version);
     }, true),
   );
-  router.post(
-    '/reads/:seq/revoke',
-    handler((id, req) => revokeRead(id, number.parse(req.params.seq))),
-  );
-  router.post('/reads/:seq/choose', handler((id, req) =>
-    chooseRead(id, number.parse(req.params.seq), chooseInput.parse(req.body))));
-  router.post('/reads/:seq/decision', handler((id, req) =>
-    decideRead(id, number.parse(req.params.seq), decisionInput.parse(req.body))));
+  const v2Grant = z.object({ approvalId: z.string().min(1), grantRevision: z.number().int().positive() });
+  router.post('/reads/:seq/revoke', handler(async (id, req, scope, version) => {
+    const seq = number.parse(req.params.seq);
+    if (version === 1) return revokeRead(id, seq);
+    // Historical V1 reads retain the original revoke action in a V2 timeline.
+    const legacy = await db.personalDeviceRead.findFirst({ where: { timelineId: id, seq, runtimeTaskId: null } });
+    if (legacy) return revokeRead(id, seq, scope);
+    await decidePersonalRead(runtime!, scope, seq, { ...v2Grant.strict().parse(req.body), decision: 'revoke' }, clock());
+    return readTurn(scope, seq, version);
+  }, true));
+  router.post('/reads/:seq/choose', handler(async (id, req, scope, version) => {
+    const seq = number.parse(req.params.seq);
+    if (version === 1) return chooseRead(id, seq, chooseInput.parse(req.body));
+    const { waitId, ...choice } = z.object({ waitId: z.string().min(1) }).passthrough().parse(req.body);
+    await choosePersonalRead(runtime!, scope, seq, waitId, chooseInput.parse(choice));
+    return readTurn(scope, seq, version);
+  }, true));
+  router.post('/reads/:seq/decision', handler(async (id, req, scope, version) => {
+    const seq = number.parse(req.params.seq);
+    if (version === 1) return decideRead(id, seq, decisionInput.parse(req.body));
+    const { approve, ...grant } = v2Grant.extend({ approve: z.boolean() }).strict().parse(req.body);
+    await decidePersonalRead(runtime!, scope, seq, { ...grant, decision: approve ? 'approve' : 'deny' }, clock());
+    return readTurn(scope, seq, version);
+  }, true));
+  router.post('/reads/:seq/finish', handler(async (_id, req, scope, version) => {
+    if (version !== 2) throw runtimeConflict('PERSONAL_CONTRACT_MISMATCH');
+    const seq = number.parse(req.params.seq);
+    const { expectedRevision } = z.object({ expectedRevision: z.number().int().positive() }).strict().parse(req.body);
+    await runtime!.closeReconciliation(scope, seq, expectedRevision);
+    return readTurn(scope, seq, version);
+  }, true));
   router.get('/turns/:seq', handler((_id, req, scope, version) =>
     readTurn(scope, number.parse(req.params.seq), version),
   ));

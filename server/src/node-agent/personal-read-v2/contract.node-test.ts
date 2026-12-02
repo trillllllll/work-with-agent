@@ -607,3 +607,58 @@ test('malformed admission, unreadable journal and mismatched redelivery fail clo
   assert.deepEqual(await handlePersonalReadJob(wrongJob, mismatch.ports), unknown);
   assert.equal(mismatch.beginCount(), 1);
 });
+
+test('filesystem journal preserves one fixed read across a lost report and restart', async t => {
+  const { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { personalReadFiles } = await import('./journal.js');
+  const { executePersonalRead } = await import('../personal-read.js');
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'dovun-read-journal-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const root = join(directory, 'fixture-project');
+  await mkdir(join(root, '.git'), { recursive: true });
+  await writeFile(join(root, '.git', 'HEAD'), 'ref: refs/heads/fixture/read-only\n');
+  await writeFile(join(root, 'notes.md'), 'xxxabcdEF');
+  assert.equal(await executePersonalRead(root, { kind: 'branch' }, [directory]), 'fixture/read-only');
+  const text = { kind: 'text', path: 'notes.md', offset: 3, length: 4 } as const;
+  const job = { id: 'fixture-file-job', kind: 'personal_read', payload: personalReadJobPayload(offer().grant),
+    leaseToken: 'synthetic-local-lease' };
+  let reads = 0;
+  let begins = 0;
+  let loseResult = true;
+  const reports: unknown[] = [];
+  const transport: PersonalReadPorts['transport'] = {
+    async begin() { begins++; return { admissionId: 'fixture-admission', root, selection: text, expiresAt: at(60) }; },
+    async status() { return { state: 'succeeded', receiptId: job.id }; },
+    async report(_id, report) {
+      reports.push(report);
+      if (loseResult) throw new Error('Synthetic response lost after commit');
+      return { state: 'succeeded', receiptId: job.id };
+    },
+  };
+  const ports = (files = personalReadFiles(directory)): PersonalReadPorts => ({
+    ...files, negotiated: true, now: () => at(1), transport, sharedRoots: async () => [directory],
+    async read(...args) { reads++; return executePersonalRead(args[0], args[1], args[2]); },
+  });
+  const first = personalReadFiles(directory);
+  await handlePersonalReadJob(job, ports(first));
+  assert.equal((await first.journal.load(job.id))?.stage, 'pending_report');
+  assert.equal(reads, 1);
+  loseResult = false;
+  const restarted = personalReadFiles(directory);
+  assert.deepEqual(await restarted.pending(), [job.id]);
+  assert.deepEqual(await resumePersonalRead(job.id, ports(restarted)), { state: 'succeeded', receiptId: job.id });
+  assert.equal(begins, 1);
+  assert.equal(reads, 1);
+  assert.deepEqual(reports[0], reports[1]);
+  assert.equal((reports[0] as ReadResultReport).result.outcome.kind, 'ok');
+  assert.deepEqual((reports[0] as ReadResultReport).result.outcome, { kind: 'ok', value: 'abcd' });
+  assert.deepEqual(await restarted.pending(), []);
+  const log = join(directory, 'jobs', 'personal-read-v2', job.id);
+  for (const filename of await readdir(log)) {
+    assert.ok(filename.endsWith('.json'));
+    const body = await readFile(join(log, filename), 'utf8');
+    assert.ok(!body.includes('abcd') && !body.includes(job.leaseToken));
+  }
+});

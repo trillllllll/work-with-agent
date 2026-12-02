@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from 'react';
+import { useId, useRef, useState, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { intlLocale } from '@/i18n/index.js';
@@ -17,6 +17,7 @@ export function PersonalSchedules({ line, close, returnFocus }: {
   returnFocus: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation('chat');
+  const repeatId = useId();
   const p = (key: string) => t('personal.schedule.' + key);
   const [firstAt, setFirstAt] = useState('');
   const [kind, setKind] = useState<ScheduleIntent['kind']>('remind');
@@ -87,15 +88,15 @@ export function PersonalSchedules({ line, close, returnFocus }: {
             <Input disabled={busy} type="datetime-local" value={firstAt} onChange={(event) => setFirstAt(event.target.value)} />
             <span className="text-xs text-muted-foreground">{t('personal.schedule.inZone', { timeZone })}</span>
           </label>
-          <label className="grid gap-1">
-            {p('repeat')}
-            <NativeSelect disabled={busy} value={unit} onChange={(event) => setUnit(event.target.value as typeof unit)}>
+          <div className="grid gap-1">
+            <label htmlFor={repeatId}>{p('repeat')}</label>
+            <NativeSelect id={repeatId} disabled={busy} value={unit} onChange={(event) => setUnit(event.target.value as typeof unit)}>
               <option value="">{p('once')}</option>
               <option value="day">{p('day')}</option>
               <option value="week">{p('week')}</option>
               <option value="month">{p('month')}</option>
             </NativeSelect>
-          </label>
+          </div>
           {unit && <label className="grid gap-1">
             {p('step')}
             <Input disabled={busy} type="number" min={1} max={365} value={Number.isFinite(step) ? step : ''} onChange={(event) => setStep(event.target.valueAsNumber)} />

@@ -49,7 +49,7 @@ export default defineConfig({
       url: `http://127.0.0.1:${mockPort}/health`,
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { MOCK_OPENAI_PORT: mockPort },
+      env: { MOCK_OPENAI_PORT: mockPort, MOCK_OPENAI_PERSONAL_CAPTURE: process.env.DOVUN_E2E_PERSONAL_V2 === '1' ? '1' : '0' },
     },
     {
       command: 'node e2e/prepare-db.mjs && node --import ./e2e/mock-kimi-code.mjs --import tsx server/src/index.ts',

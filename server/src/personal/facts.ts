@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type PersonalTurn } from '@prisma/client';
 import type { ModelMessage } from '../agent.js';
 import { personalStore as db } from '../infrastructure/prisma.js';
 import { DomainError } from '../domain/task.js';
@@ -20,101 +20,105 @@ export const factInput = z
   })
   .strict();
 export async function changeFact(timelineId: string, input: z.infer<typeof factInput>, original?: string) {
-  const { action, audiences, memoryId, revision } = input;
-  if ((action !== 'retire' && !input.content) || (action !== 'remember' && (!memoryId || !revision))) {
-    throw new DomainError('INVALID_REQUEST', '请提供记忆内容和当前版本', 400);
-  }
   const question =
     original ??
-    (action === 'retire' ? '移除记忆' : (action === 'remember' ? '记住：' : '更正记忆：') + input.content);
+    (input.action === 'retire' ? '移除记忆' : (input.action === 'remember' ? '记住：' : '更正记忆：') + input.content);
   return db.$transaction(async (tx) => {
     const { row, fresh } = await acceptTurn(tx, timelineId, input.requestKey, 'memory', question, input);
     if (!fresh) return publicTurn(row);
     const stamp = now();
-    if (
-      input.sourceSeq &&
-      !(await tx.personalTurn.findFirst({
-        where: { timelineId, seq: input.sourceSeq, kind: 'chat', status: 'completed' },
-        select: { seq: true },
-      }))
-    )
-      throw missing();
-    const sharedWith = action === 'retire' ? [] : audiences;
-    const evidence = JSON.stringify([
-      {
-        type: 'personal_turn',
-        seq: input.sourceSeq ?? row.seq,
-        receipt: row.seq,
-        audiences: sharedWith,
-      },
-    ]);
-    const grants = { work: sharedWith.includes('work'), study: sharedWith.includes('study') };
-    let fact;
-    let previousContent = '';
-    if (action === 'remember') {
-      fact = await tx.memory.create({
-        data: {
-          identityId: 'personal',
-          kind: 'fact',
-          title: input.content!.slice(0, 80),
-          content: input.content!,
-          origin: 'manual',
-          evidence,
-          createdAt: stamp,
-          updatedAt: stamp,
-        },
-      });
-      await tx.personalFactAccess.create({
-        data: { memoryId: fact.id, timelineId, sourceSeq: row.seq, ...grants },
-      });
-    } else {
-      const access = await tx.personalFactAccess.findFirst({ where: { memoryId, timelineId } });
-      if (!access) throw missing();
-      previousContent = (await tx.memory.findUniqueOrThrow({ where: { id: access.memoryId } })).content;
-      const result = await tx.memory.updateMany({
-        where: { id: memoryId, identityId: 'personal', revision, status: 'active' },
-        data: {
-          ...(action === 'retire'
-            ? { status: 'retired' }
-            : { content: input.content!, title: input.content!.slice(0, 80) }),
-          evidence,
-          updatedAt: stamp,
-          revision: { increment: 1 },
-        },
-      });
-      if (!result.count) throw new DomainError('VERSION_CONFLICT', '记忆已变更，请刷新后再操作', 409);
-      fact = await tx.memory.findUniqueOrThrow({ where: { id: memoryId } });
-      await tx.personalFactAccess.update({ where: { memoryId }, data: { ...grants, sourceSeq: row.seq } });
-    }
-    const {
-      id,
-      identityId: _identity,
-      topicId: _topic,
-      createdAt: _at,
-      updatedAt: _updated,
-      ...fields
-    } = fact;
-    await tx.memoryVersion.create({ data: { ...fields, memoryId: id, reason: action, createdAt: stamp } });
-    if (action !== 'remember') {
-      await tx.personalTimeline.update({ where: { id: timelineId }, data: { contextAfterSeq: row.seq } });
-      await tx.$executeRaw`DELETE FROM PersonalTopicState WHERE timelineId=${timelineId}
-        AND (instr(summary,${previousContent}) > 0 OR EXISTS (
-          SELECT 1 FROM json_each(factsJson) WHERE value=${id}
-        ))`;
-    }
-    const answer =
-      action === 'retire'
-        ? '已退役，历史版本保留。'
-        : '已保存 · v' + fact.revision + ' · ' + (audiences.join(', ') || '个人私有');
-    return publicTurn(
-      await tx.personalTurn.update({
-        where: { seq: row.seq },
-        data: { answer, status: 'completed', updatedAt: stamp },
-      }),
-    );
+    const answer = await applyFact(tx, row, input, stamp);
+    return publicTurn(await tx.personalTurn.update({
+      where: { seq: row.seq },
+      data: { answer, status: 'completed', updatedAt: stamp },
+    }));
   });
 }
 
+export async function applyFact(tx: Prisma.TransactionClient, row: PersonalTurn, input: z.infer<typeof factInput>, stamp: string) {
+  const { action, audiences, memoryId, revision } = input;
+  const { timelineId } = row;
+  if ((action !== 'retire' && !input.content) || (action !== 'remember' && (!memoryId || !revision))) {
+    throw new DomainError('INVALID_REQUEST', '请提供记忆内容和当前版本', 400);
+  }
+  if (
+    input.sourceSeq &&
+    !(await tx.personalTurn.findFirst({
+      where: { timelineId, seq: input.sourceSeq, kind: 'chat', status: 'completed' },
+      select: { seq: true },
+    }))
+  )
+    throw missing();
+  const sharedWith = action === 'retire' ? [] : audiences;
+  const evidence = JSON.stringify([
+    {
+      type: 'personal_turn',
+      seq: input.sourceSeq ?? row.seq,
+      receipt: row.seq,
+      audiences: sharedWith,
+    },
+  ]);
+  const grants = { work: sharedWith.includes('work'), study: sharedWith.includes('study') };
+  let fact;
+  let previousContent = '';
+  if (action === 'remember') {
+    fact = await tx.memory.create({
+      data: {
+        identityId: 'personal',
+        kind: 'fact',
+        title: input.content!.slice(0, 80),
+        content: input.content!,
+        origin: 'manual',
+        evidence,
+        createdAt: stamp,
+        updatedAt: stamp,
+      },
+    });
+    await tx.personalFactAccess.create({
+      data: { memoryId: fact.id, timelineId, sourceSeq: row.seq, ...grants },
+    });
+  } else {
+    const access = await tx.personalFactAccess.findFirst({ where: { memoryId, timelineId } });
+    if (!access) throw missing();
+    previousContent = (await tx.memory.findUniqueOrThrow({ where: { id: access.memoryId } })).content;
+    const result = await tx.memory.updateMany({
+      where: { id: memoryId, identityId: 'personal', revision, status: 'active' },
+      data: {
+        ...(action === 'retire'
+          ? { status: 'retired' }
+          : { content: input.content!, title: input.content!.slice(0, 80) }),
+        evidence,
+        updatedAt: stamp,
+        revision: { increment: 1 },
+      },
+    });
+    if (!result.count) throw new DomainError('VERSION_CONFLICT', '记忆已变更，请刷新后再操作', 409);
+    fact = await tx.memory.findUniqueOrThrow({ where: { id: memoryId } });
+    await tx.personalFactAccess.update({ where: { memoryId }, data: { ...grants, sourceSeq: row.seq } });
+  }
+  const {
+    id,
+    identityId: _identity,
+    topicId: _topic,
+    createdAt: _at,
+    updatedAt: _updated,
+    ...fields
+  } = fact;
+  await tx.memoryVersion.create({ data: { ...fields, memoryId: id, reason: action, createdAt: stamp } });
+  if (action !== 'remember') {
+    await tx.personalTimeline.updateMany({
+      where: { id: timelineId, contextAfterSeq: { lt: row.seq } },
+      data: { contextAfterSeq: row.seq },
+    });
+    await tx.$executeRaw`DELETE FROM PersonalTopicState WHERE timelineId=${timelineId}
+      AND (instr(summary,${previousContent}) > 0 OR EXISTS (
+        SELECT 1 FROM json_each(factsJson) WHERE value=${id}
+      ))`;
+  }
+  return action === 'retire'
+    ? '已退役，历史版本保留。'
+    : '已保存 · v' + fact.revision + ' · ' + (audiences.join(', ') || '个人私有');
+}
 export async function readFacts(
   timelineId: string,
   audience: 'personal' | 'work' | 'study',

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from './fixtures.js';
 import { e2eDatabase as db, resetE2eDatabase } from './database.js';
+import { enableV2 } from '../server/src/personal/runtime/authority.js';
+import { PERSONAL_READ_V2 } from '../server/src/personal/authorization/rules.js';
 import { PERSONAL_READ } from '../server/src/node-agent/personal-read.js';
 import type { ActivityState, Schedule, ScheduleInput, Turn } from '../client/src/components/personal/personal-contract.js';
 
@@ -573,4 +575,81 @@ test.describe('Always-on DTO', () => {
     expect(mock.pointReads).toHaveLength(0);
     await mock.attach('旧接口兼容');
   });
+});
+
+
+legacyTest('V2 正式入口保留跨话题原话并把 Mac 回执送回原消息', async ({ page, request }) => {
+  test.skip(process.env.DOVUN_E2E_PERSONAL_V2 !== '1', 'V2 fixture must be enabled explicitly');
+  const timeline = (await (await request.get(api + '/api/personal')).json()).data;
+  const line = await db.personalTimeline.findUniqueOrThrow({ where: { id: timeline.timelineId } });
+  await enableV2(db, { ownerId: line.ownerId, workspaceId: line.workspaceId, timelineId: line.id },
+    () => 'coordinator', new Date().toISOString());
+  const marker = randomUUID();
+  const capture = 'http://127.0.0.1:' + (process.env.E2E_MOCK_PORT ?? '4010') + '/personal-capture/' + marker;
+  expect((await request.post(capture)).ok()).toBe(true);
+  try {
+    if ((page.viewportSize()?.width ?? 1200) < 1024) await page.setViewportSize({ width: 390, height: 844 });
+    await enter(page);
+    const alpha = `[personal-e2e:${marker}] 样例甲编号为甲七`;
+    const beta = '换个话题，样例乙的纸张颜色是蓝色';
+    const current = `[personal-e2e:${marker}] 甲七刚才指什么`;
+    for (const text of [alpha, beta, current]) {
+      await expect((await sendTurn(page, text)).getByText('Mock 模型回复。', { exact: true })).toBeVisible();
+    }
+    const calls = await (await request.get(capture)).json();
+    const final = calls.find((call: { messages: { content: string }[] }) => call.messages.at(-1)?.content === current);
+    expect(final.tools).toEqual([]);
+    expect(final.messages.at(-1)).toEqual({ role: 'user', content: current });
+    const history = final.messages.slice(1, -1).map((message: { content: string }) => JSON.parse(message.content));
+    expect(history.flatMap((row: { parts: Array<{ role?: string; text: string }> }) =>
+      row.parts.filter(part => part.role === 'user').map(part => part.text))).toEqual([alpha, beta]);
+
+    const pairing = await request.post(api + '/api/nodes', { data: { name: '合成 Mac' } });
+    expect(pairing.ok()).toBe(true);
+    const { data: node } = await pairing.json();
+    const root = '/synthetic/fixture';
+    await db.personalProjectDirectory.create({
+      data: { nodeId: node.node.id, timelineId: line.id, path: root, name: 'Fixture' },
+    });
+    const headers = { Authorization: 'Node ' + node.token, 'X-Dovun-Personal-Read': PERSONAL_READ_V2 };
+    const pulse = async () => {
+      const res = await request.post(api + '/api/v1/node/lease', { headers, data: {
+        max: 1, activeJobIds: [], capabilities: {
+          protocol: 2, personalRead: PERSONAL_READ_V2, allowedRoots: [root], platform: 'darwin', providers: [],
+        },
+      } });
+      expect(res.ok()).toBe(true);
+      return (await res.json()).data.jobs;
+    };
+    expect(await pulse()).toEqual([]);
+    const read = await sendTurn(page, '请查 Fixture 当前 Git 分支');
+    await expect(read.getByText('合成 Mac', { exact: false }).first()).toBeVisible();
+    const approve = read.getByRole('button', { name: /批准|允许/ });
+    await expect(approve).toBeEnabled();
+    await approve.press('Enter');
+    let leased: Awaited<ReturnType<typeof pulse>> = [];
+    await expect.poll(async () => { leased = await pulse(); return leased.length; }).toBe(1);
+    const job = leased[0];
+    const other = await sendTurn(page, '另一个合成话题');
+    await expect(other.getByText('Mock 模型回复。', { exact: true })).toBeVisible();
+    const path = api + '/api/v1/node/jobs/' + job.id;
+    const begin = await request.post(path + '/personal-read/begin', { headers, data: {
+      leaseToken: job.leaseToken, dispatchKey: job.payload.dispatchKey, grantRevision: job.payload.grantRevision,
+    } });
+    expect(begin.ok()).toBe(true);
+    const { data: grant } = await begin.json();
+    const receipt = await request.post(path + '/result', { headers, data: {
+      leaseToken: job.leaseToken, ok: true, result: { version: 2, dispatchKey: job.payload.dispatchKey, grantRevision: job.payload.grantRevision, admissionId: grant.admissionId,
+        outcome: { kind: 'ok', value: 'fixture/mobile' } },
+    } });
+    expect(receipt.ok()).toBe(true);
+    await expect(read.getByTestId('personal-read-receipt')).toHaveText('fixture/mobile');
+    await expect(other.getByTestId('personal-read-receipt')).toHaveCount(0);
+    await page.reload();
+    await expect(read.getByTestId('personal-read-receipt')).toHaveText('fixture/mobile');
+    await read.getByRole('button', { name: '撤销读取授权', exact: true }).click();
+    await expect(read.getByTestId('personal-read-receipt')).toHaveCount(0);
+  } finally {
+    await request.delete(capture);
+  }
 });

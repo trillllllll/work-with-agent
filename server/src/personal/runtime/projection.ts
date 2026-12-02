@@ -28,13 +28,13 @@ function legacyStatus(state: PersonalActivity['state']) {
   return state === 'cancelled' ? 'revoked' : state;
 }
 
-export async function ensureOrigin(tx: Prisma.TransactionClient, cp: CheckpointV1, question: string, now: string) {
+export async function ensureOrigin(tx: Prisma.TransactionClient, cp: CheckpointV1, question: string, now: string, kind: 'device' | 'schedule' = 'schedule') {
   if (cp.originSeq !== null) return cp.originSeq;
   if (cp.goalRef.kind !== 'schedule') throw runtimeConflict();
   const row = await tx.personalTurn.create({
     data: {
       timelineId: cp.scope.timelineId, requestKey: stableKey(['schedule', cp.taskId]), inputHash: inputDigest(cp.goalRef),
-      runtimeTaskId: cp.taskId, kind: 'schedule', question, topic: '', status: 'running', createdAt: now, updatedAt: now,
+      runtimeTaskId: cp.taskId, kind, question, topic: '', status: 'running', createdAt: now, updatedAt: now,
     },
   });
   return row.seq;
@@ -56,7 +56,7 @@ export async function projectTurn(
   if (updated.count !== 1) throw runtimeConflict();
 }
 
-export async function clearReadProjection(tx: Prisma.TransactionClient, cp: CheckpointV1, now: string) {
+export async function clearReadProjection(tx: Prisma.TransactionClient, cp: Pick<CheckpointV1, 'scope' | 'originSeq'>, now: string) {
   if (cp.originSeq === null) return;
   const { timelineId } = cp.scope;
   const dependent = await tx.$queryRaw<{ seq: number }[]>`

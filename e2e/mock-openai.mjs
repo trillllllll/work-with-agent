@@ -553,6 +553,11 @@ document.getElementById('probe-out').textContent=JSON.stringify({html:html,scrip
     return stream(res, [{ choices: [{ delta: { content: reply }, finish_reason: 'stop' }] }]);
   }
   if (latestUser.includes('画一张坏图')) return stream(res, [{ choices: [{ delta: { content: '```mermaid\nnot-a-diagram\n```' }, finish_reason: 'stop' }] }]);
+  if (captureEnabled && messages[0]?.content?.includes('定时检查仅依据已提供的资料判断')) {
+    const result = String(messages.at(-1)?.content).includes('合成需要提醒')
+      ? { kind: 'notify', text: '合成检查通知' } : { kind: 'silent' };
+    return stream(res, [{ choices: [{ delta: { content: JSON.stringify(result) }, finish_reason: 'stop' }] }]);
+  }
   return stream(res, [{ choices: [{ delta: { content: messages.some((item) => item.role === 'tool') ? '当前任务已读取完成。' : 'Mock 模型回复。' }, finish_reason: 'stop' }] }]);
 };
 

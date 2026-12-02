@@ -1,3 +1,5 @@
+import { personalIntegration, personalWorkerScopes } from './personal/runtime/integration.js';
+import { startPersonalWorker } from './personal/runtime/worker.js';
 import { coordinatorWork } from './application/coordinator-work.js';
 import './shared/runtime-bootstrap.js';
 import { registerDataWriter } from './shared/data-guard.js';
@@ -73,19 +75,21 @@ async function start() {
   const stopOrchestrations = replica ? () => {} : startOrchestrationScheduler();
   const stopReviews = replica ? () => {} : startReviewScheduler(reviewService);
   const stopReminders = replica ? () => {} : startReminderScheduler();
-  // TODO(personal V2 integration): wire the context and device adapters into
-  // startPersonalWorker, and stop it on sync-bound and server close below.
+  const stopPersonal = replica ? () => {} : startPersonalWorker({
+    ...personalIntegration, scopes: personalWorkerScopes,
+    onError: code => console.error('Personal assistant worker:', code),
+  });
   const stopAutoMemory = replica ? () => {} : startAutoMemoryScheduler(autoMemory);
   if (!replica) void coordinatorWork(() => recoverInterruptedUploads());
   const stopLibrary = replica ? () => {} : startLibraryWorker();
   const stopPractice = replica ? () => {} : startPracticeWorker();
-  const bound = () => { replica = true; stopOrchestrations(); stopReviews(); stopReminders(); stopAutoMemory(); stopLibrary(); stopPractice(); agent.stopScheduler(); };
+  const bound = () => { replica = true; stopOrchestrations(); stopReviews(); stopReminders(); stopPersonal(); stopAutoMemory(); stopLibrary(); stopPractice(); agent.stopScheduler(); };
   workspaceEvents.on('sync-bound', bound);
   const { startSnapshotScheduler } = await import('./application/snapshots.js');
   const stopSnapshots = startSnapshotScheduler();
   const { startReplicaSync } = await import('./application/sync-replica.js');
   const stopSync = startReplicaSync();
-  server.on('close', () => { workspaceEvents.off('sync-bound', bound); clearInterval(timer); stopOrchestrations(); stopReviews(); stopReminders(); stopAutoMemory(); stopLibrary(); stopPractice(); stopSnapshots(); stopSync(); agent.stopScheduler(); });
+  server.on('close', () => { workspaceEvents.off('sync-bound', bound); clearInterval(timer); stopOrchestrations(); stopReviews(); stopReminders(); stopPersonal(); stopAutoMemory(); stopLibrary(); stopPractice(); stopSnapshots(); stopSync(); agent.stopScheduler(); });
 }
 
 start().catch((error) => {

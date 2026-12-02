@@ -3,6 +3,7 @@ import type { PersonalInbox, PersonalRuntimeTask, Prisma, PrismaClient } from '@
 import { z } from 'zod';
 import { DomainError } from '../../domain/task.js';
 import { selectionSchema } from '../../node-agent/personal-read.js';
+import { applyFact, factInput } from '../facts.js';
 import { indexText } from '../store.js';
 import { sourcesStillCurrent } from '../sources.js';
 import {
@@ -28,18 +29,12 @@ export type RuntimePorts = {
   role: ExecutionRole;
   clock?: { now(): string };
   leaseMs?: number;
+  onTick?(tx: Tx, scope: Scope, now: string): Promise<void>;
   maxAttempts?: number;
-  // TODO(integration): wire authorization/current receipt and connection checks.
   validateDeviceEvent?(tx: Tx, event: DeviceEvent, checkpoint: CheckpointV1, now: string): Promise<boolean>;
-  // TODO(integration): use the same transaction for grant creation, dispatch,
-  // explicit fact writes, and any other durable outcome effects.
   applyOutcome?(tx: Tx, work: ClaimedWork, next: CheckpointV1, outcome: AdvanceOutcome, now: string): Promise<void>;
-  // TODO(integration): recheck an already-online node at wait creation using its
-  // stored connection epoch. Heartbeats must use the same SQLite authority.
   connectionEpoch?(tx: Tx, scope: Scope, nodeId: string, now: string): Promise<number | undefined>;
-  // TODO(integration): include V2 evidence, source ACLs and grant expiry
-  // when producing the first visible receipt projection.
-  validateSources?(tx: Tx, checkpoint: CheckpointV1, refs: PersonalSourceRef[], now: string): Promise<boolean>;
+  validateSources?(tx: Tx, work: ClaimedWork, checkpoint: CheckpointV1, refs: PersonalSourceRef[], now: string): Promise<boolean>;
 };
 
 const positive = z.number().int().positive();
@@ -47,6 +42,8 @@ const operationId = z.string().min(1).max(128);
 const inputBase = { requestKey: operationId, question: z.string().trim().min(1).max(8000) };
 const inputSchema = z.discriminatedUnion('kind', [
   z.object({ ...inputBase, kind: z.literal('chat'), quoteSeq: positive.optional() }).strict(),
+  z.object({ ...inputBase, kind: z.literal('device_intent'), project: z.string().min(1).max(96), selection: selectionSchema }).strict(),
+  z.object({ ...inputBase, kind: z.literal('fact'), fact: factInput }).strict(),
   z.object({
     ...inputBase, kind: z.literal('read'), nodeId: operationId, locationId: operationId,
     projectPath: z.string().min(1).max(4096), selection: selectionSchema,
@@ -75,7 +72,7 @@ export class PersonalRuntime {
     this.maxAttempts = positive.parse(ports.maxAttempts ?? 3);
   }
 
-  private write<T>(scope: Scope, operation: (tx: Tx) => Promise<T>) {
+  write<T>(scope: Scope, operation: (tx: Tx) => Promise<T>) {
     return this.db.$transaction(async tx => {
       await assertRuntimeWrite(tx, scope, this.ports.role);
       const result = await operation(tx);
@@ -106,14 +103,14 @@ export class PersonalRuntime {
       const turn = await tx.personalTurn.create({
         data: {
           timelineId: scope.timelineId, runtimeTaskId: taskId, requestKey, inputHash: hash, question, topic: '',
-          kind: details.kind === 'chat' ? 'chat' : 'device', status: 'queued', createdAt: now, updatedAt: now,
+          kind: details.kind === 'fact' ? 'memory' : details.kind === 'chat' ? 'chat' : 'device', status: 'queued', createdAt: now, updatedAt: now,
         },
       });
-      if (details.kind === 'chat') await indexText(tx, turn, question);
+      if (details.kind !== 'fact') await indexText(tx, turn, question);
       const event = await insertEvent(tx, scope, {
         kind: 'chat.accepted', payload: { originSeq: turn.seq, requestKey, quoteSeq }, producer: 'owner', producerId: scope.ownerId,
       }, taskId, now, hash);
-      const stage = details.kind === 'read' ? 'discover' : 'respond';
+      const stage = turn.kind === 'device' ? 'discover' : 'respond';
       await createTask(tx, event, initialCheckpoint(scope, taskId, event.id, { kind: 'turn', seq: turn.seq }, stage),
         details.kind, JSON.stringify(details));
       return { turn, eventId: event.id, taskId, replay: false };
@@ -127,25 +124,54 @@ export class PersonalRuntime {
     commit: (tx: Tx, checkpoint: CheckpointV1, now: string) => Promise<void>,
     businessInputHash?: string,
   ) {
+    return this.write(scope, tx => this.acceptEventInTransaction(tx, scope, event, commit, businessInputHash));
+  }
+
+  async acceptEventInTransaction(
+    tx: Tx, scope: Scope, event: Followup,
+    commit: (tx: Tx, checkpoint: CheckpointV1, now: string) => Promise<void>,
+    businessInputHash?: string,
+  ) {
+    const now = this.now();
+    const task = await tx.personalRuntimeTask.findFirst({ where: { ...scope, id: event.payload.taskId } });
+    const cp = task && persistedCheckpoint(task);
+    if (!cp || ('originSeq' in event.payload && event.payload.originSeq !== cp.originSeq)) throw runtimeMissing();
+    if (event.kind === 'device.receipt' && !businessInputHash) throw runtimeConflict('PERSONAL_RECEIPT_HASH_REQUIRED');
+    const hash = inputDigest([event.payload, event.producer, event.producerId, businessInputHash ?? null]);
+    const prior = await existingEvent(tx, scope, eventKey(event), hash);
+    if (prior) {
+      if (prior.taskId !== task.id) throw runtimeConflict('IDEMPOTENCY_CONFLICT');
+      return { eventId: prior.id, replay: true };
+    }
+    const stored = await insertEvent(tx, scope, event, task.id, now, hash);
+    const decoded = decodeEvent(stored)!;
+    const lateReceipt = event.kind === 'device.receipt' && task.reasonCode === 'RECONCILIATION_CLOSED' &&
+      cp.action?.jobId === event.payload.jobId && cp.action.dispatchKey === event.payload.dispatchKey;
+    if (!matchesWait(decoded, cp) && !altersGrant(decoded, cp) && !lateReceipt) throw runtimeConflict();
+    if (event.kind === 'device.choice' && cp.wait && now >= cp.wait.deadlineAt) throw runtimeConflict();
+    await commit(tx, cp, now);
+    if (event.kind === 'approval.changed' && event.payload.decision === 'revoke') await clearReadProjection(tx, cp, now);
+    return { eventId: stored.id, replay: false };
+  }
+
+  closeReconciliation(scope: Scope, seq: number, expectedRevision: number) {
     return this.write(scope, async tx => {
-      const now = this.now();
-      const task = await tx.personalRuntimeTask.findFirst({ where: { ...scope, id: event.payload.taskId } });
+      const task = await tx.personalRuntimeTask.findFirst({ where: { ...scope, originSeq: seq } });
       const cp = task && persistedCheckpoint(task);
-      if (!cp || ('originSeq' in event.payload && event.payload.originSeq !== cp.originSeq)) throw runtimeMissing();
-      if (event.kind === 'device.receipt' && !businessInputHash) throw runtimeConflict('PERSONAL_RECEIPT_HASH_REQUIRED');
-      const hash = inputDigest([event.payload, event.producer, event.producerId, businessInputHash ?? null]);
-      const prior = await existingEvent(tx, scope, eventKey(event), hash);
-      if (prior) {
-        if (prior.taskId !== task.id) throw runtimeConflict('IDEMPOTENCY_CONFLICT');
-        return { eventId: prior.id, replay: true };
+      if (!task || !cp) throw runtimeMissing();
+      if (task.state === 'cancelled' && task.reasonCode === 'RECONCILIATION_CLOSED' && task.activityRevision === expectedRevision + 1) return;
+      if (task.state !== 'reconciling' || cp.wait?.kind !== 'reconciliation' || task.activityRevision !== expectedRevision || task.leaseEventId) {
+        throw runtimeConflict();
       }
-      const stored = await insertEvent(tx, scope, event, task.id, now, hash);
-      const decoded = decodeEvent(stored)!;
-      if (!matchesWait(decoded, cp) && !altersGrant(decoded, cp)) throw runtimeConflict();
-      if (event.kind === 'device.choice' && cp.wait && now >= cp.wait.deadlineAt) throw runtimeConflict();
-      await commit(tx, cp, now);
-      if (event.kind === 'approval.changed' && event.payload.decision === 'revoke') await clearReadProjection(tx, cp, now);
-      return { eventId: stored.id, replay: false };
+      const now = this.now();
+      const revision = cp.revision + 1;
+      const updated = await tx.personalRuntimeTask.update({ where: { id: task.id }, data: {
+        state: 'cancelled', reasonCode: 'RECONCILIATION_CLOSED', revision, activityRevision: { increment: 1 },
+        waitId: null, waitDeadlineAt: null, timeoutEventRevision: null,
+        checkpointJson: JSON.stringify({ ...cp, revision, wait: null }),
+      } });
+      if (cp.action?.jobId) await tx.nodeJob.updateMany({ where: { id: cp.action.jobId, kind: 'personal_read' }, data: { resultJson: null } });
+      await projectTurn(tx, updated, now);
     });
   }
 
@@ -199,6 +225,7 @@ export class PersonalRuntime {
   tick(scope: Scope) {
     return this.write(scope, async tx => {
       const now = this.now();
+      await this.ports.onTick?.(tx, scope, now);
       const due = await tickSchedules(tx, scope, now);
       const waits = await tx.personalRuntimeTask.findMany({
         where: { ...scope, state: { in: activeTaskStates }, waitDeadlineAt: { lte: now }, timeoutEventRevision: null },
@@ -389,7 +416,7 @@ export class PersonalRuntime {
       const goal = work.checkpoint.goalRef;
       if (goal.kind === 'schedule') {
         const intent = await currentScheduleIntent(tx, work.checkpoint);
-        if (!intent) throw runtimeConflict('PERSONAL_SCHEDULE_CANCELLED');
+        if (!intent && !work.checkpoint.action?.jobId) throw runtimeConflict('PERSONAL_SCHEDULE_CANCELLED');
         return { work, intent } as const;
       }
       const turn = await tx.personalTurn.findFirstOrThrow({ where: { timelineId: scope.timelineId, seq: goal.seq } });
@@ -428,7 +455,7 @@ export class PersonalRuntime {
       if (work.checkpoint.originSeq !== null) return work.checkpoint;
       const intent = await currentScheduleIntent(tx, work.checkpoint);
       if (!intent) throw runtimeConflict('PERSONAL_SCHEDULE_CANCELLED');
-      const originSeq = await ensureOrigin(tx, work.checkpoint, intent.kind === 'check' ? intent.question : intent.text, now);
+      const originSeq = await ensureOrigin(tx, work.checkpoint, intent.kind === 'check' ? intent.question : intent.text, now, 'device');
       const checkpoint = { ...work.checkpoint, originSeq };
       await tx.personalRuntimeTask.update({
         where: { id: taskId }, data: { originSeq, checkpointJson: JSON.stringify(checkpoint) },
@@ -455,7 +482,12 @@ export class PersonalRuntime {
 
       const output = outcome.output;
       if (revoking && output) throw runtimeConflict('PERSONAL_OUTPUT_INVALID');
-      const reply = output?.kind === 'reply' || output?.kind === 'notify' ? output : undefined;
+      let reply = output?.kind === 'reply' || output?.kind === 'notify' ? output : undefined;
+      if (task.inputKind === 'fact' && outcome.state === 'completed' && cp.originSeq !== null) {
+        const row = await tx.personalTurn.findFirstOrThrow({ where: { timelineId: scope.timelineId, seq: cp.originSeq, runtimeTaskId: taskId } });
+        const input = factInput.parse(JSON.parse(task.inputJson).fact);
+        reply = { kind: 'reply', text: await applyFact(tx, row, input, now), sourceRefs: [] };
+      }
       if (reply && (!reply.text.trim() || reply.text.length > 48_000 || outcome.state !== 'completed')) throw runtimeConflict('PERSONAL_OUTPUT_INVALID');
       if (output?.kind === 'silent' && outcome.state !== 'completed') throw runtimeConflict('PERSONAL_OUTPUT_INVALID');
       if (['waiting', 'reconciling'].includes(outcome.state) !== Boolean(outcome.wait) ||
@@ -496,13 +528,13 @@ export class PersonalRuntime {
         ...cp, originSeq, revision, action, stage: outcome.nextStage, sourceRefs: refs,
         wait: outcome.wait ? { ...outcome.wait, checkpointRevision: revision } : null,
       });
-      if (reply) {
+      if (reply && task.inputKind !== 'fact' && intent?.kind !== 'remind') {
         if (work.event.kind === 'device.receipt' && (!this.ports.validateSources ||
           !await this.ports.validateDeviceEvent?.(tx, work.event, cp, now))) {
           throw runtimeConflict('PERSONAL_SOURCE_CHANGED');
         }
         const valid = this.ports.validateSources
-          ? await this.ports.validateSources(tx, next, refs, now)
+          ? await this.ports.validateSources(tx, work, next, refs, now)
           : await sourcesStillCurrent(tx, scope.timelineId, refs);
         if (!valid) throw runtimeConflict('PERSONAL_SOURCE_CHANGED');
       }
@@ -522,6 +554,10 @@ export class PersonalRuntime {
         data: { status: 'committed', finishedAt: now, waitId: cp.wait?.waitId, waitResolution: resolution },
       });
       await projectTurn(tx, updated, now, reply ? { text: reply.text, sourceRefs: refs } : undefined);
+      if (reply && task.inputKind === 'chat' && originSeq !== null && refs.every(ref => ref.kind === 'conversation')) {
+        const row = await tx.personalTurn.findUniqueOrThrow({ where: { seq: originSeq } });
+        await indexText(tx, row, reply.text);
+      }
       if (next.wait?.kind === 'device_online' && this.ports.connectionEpoch) {
         const { nodeId, connectionEpoch } = next.wait.match;
         const currentEpoch = await this.ports.connectionEpoch(tx, scope, nodeId, now);

@@ -1,3 +1,6 @@
+import { PERSONAL_READ_V2 } from '../personal/authorization/rules.js';
+import { handlePersonalReadJob, resumePersonalRead, type PersonalReadPorts } from './personal-read-v2/index.js';
+import { personalReadFiles } from './personal-read-v2/journal.js';
 import { personalTaskSchema, executePersonalRead, PERSONAL_READ } from './personal-read.js';
 import { runtimeEnv } from '../shared/runtime-env.js';
 /**
@@ -59,6 +62,8 @@ function durationMs(createdAt: string | null, endedAt: string | null): number | 
 export class NodeAgent {
   private active = new Map<string, Promise<void>>();
   private stopped = false;
+  private readonly readFiles: ReturnType<typeof personalReadFiles>;
+  private readonly readControllers = new Map<string, AbortController>();
   private providers: Awaited<ReturnType<typeof localProviders>> | null = null;
   private zcode: Promise<boolean> | null = null;
   private opencode: Promise<boolean> | null = null;
@@ -81,6 +86,7 @@ export class NodeAgent {
   private readonly harnesses = new Map<string, HarnessController>();
   private readonly readingHarnesses = new Set<string>();
   constructor(private readonly config: NodeConfig, private readonly http: typeof fetch = fetch, private readonly hooks: NodeAgentHooks = {}) {
+    this.readFiles = personalReadFiles(config.dataDir);
     if (!config.roots.length) throw new Error('至少需要一个允许的目录（--roots）');
     // The runner supervisor keeps its control files under DOVUN_RUNNER_DIR; give it this node's own data directory.
      process.env.DOVUN_RUNNER_DIR = resolve(config.dataDir, 'runner');
@@ -110,13 +116,13 @@ export class NodeAgent {
     const text = this.summary(error);
     this.lastError = text || null;
   }
-  private async api(path: string, body: unknown, harnessWaitMs = 0) {
+  private async api(path: string, body: unknown, harnessWaitMs = 0, personalReadResult = false) {
     let response: Response;
     try {
       response = await this.http(`${this.config.server.replace(/\/$/, '')}/api/v1/node${path}`, {
         method: 'POST', headers: {
           'Content-Type': 'application/json', Authorization: `Node ${this.config.token}`,
-          ...(path === '/lease' ? { 'X-Dovun-Node-Features': HARNESS_FEATURE, 'X-Dovun-Directory-Browser': DIRECTORY_FEATURE, 'X-Dovun-Personal-Read': PERSONAL_READ,
+          ...(path === '/lease' ? { 'X-Dovun-Node-Features': HARNESS_FEATURE, 'X-Dovun-Directory-Browser': DIRECTORY_FEATURE, 'X-Dovun-Personal-Read': this.personalReadFeature(),
             'X-Dovun-Harness-Timeline': HARNESS_TIMELINE_FEATURE, 'X-Dovun-Harness-Library': HARNESS_LIBRARY_FEATURE,
             'X-Dovun-Harness-Settings': HARNESS_SETTINGS_FEATURE, 'X-Dovun-Harness-OpenCode-Settings': HARNESS_OPENCODE_SETTINGS_FEATURE, 'X-Dovun-Harness-Model-Selection': HARNESS_MODEL_SELECTION_FEATURE, 'X-Dovun-Harness-Workspace': HARNESS_WORKSPACE_FEATURE,
             'X-Dovun-Harness-Large-Images': HARNESS_LARGE_IMAGES_FEATURE,
@@ -134,7 +140,7 @@ export class NodeAgent {
             ...(harnessWaitMs > 0 ? { 'X-Dovun-Harness-Wait-Ms': String(harnessWaitMs) } : {}) } : {}),
         },
         body: JSON.stringify(body),
-        ...(/^\/(harness-sessions|harness-library|directories|personal-reads)\//.test(path) ? { signal: AbortSignal.timeout(8_000) } : {}),
+        ...(/^\/(harness-sessions|harness-library|directories|personal-reads)\//.test(path) || /^\/jobs\/[^/]+\/personal-read\//.test(path) || personalReadResult ? { signal: AbortSignal.timeout(8_000) } : {}),
       });
     } catch (error) {
       this.rememberError(error);
@@ -240,8 +246,9 @@ export class NodeAgent {
         if (this.serverAccepts.has(HARNESS_ZCODE_CREATE_FEATURE)) body.harnessZCodeCreate = HARNESS_ZCODE_CREATE_FEATURE;
       }
     }
-    if (this.serverAccepts.has(PERSONAL_READ)) {
-      body.personalRead = PERSONAL_READ;
+    const readFeature = this.personalReadFeature();
+    if (this.serverAccepts.has(readFeature)) {
+      body.personalRead = readFeature;
       // Directory selections use canonical paths. Report roots in the same
       // form so the offer can check membership without a device-side read.
       const roots = await Promise.all(this.config.roots.map((root) => realpath(root).catch(() => null)));
@@ -252,6 +259,36 @@ export class NodeAgent {
     const logPath = runtimeEnv('NODE_LOG')?.trim() || null;
     return { ...body, managedBy: runtimeEnv('NODE_MANAGED') === 'desktop' ? 'desktop' : 'cli', logPath: logPath ? logPath.slice(0, 4096) : null, lastError: this.lastError, startedAt: this.startedAt };
   }
+  private personalReadFeature() {
+    return process.platform === 'darwin' && this.serverAccepts.has(PERSONAL_READ_V2) ? PERSONAL_READ_V2 : PERSONAL_READ;
+  }
+
+  private runPersonalRead(id: string, job?: LeasedJob) {
+    if (this.active.has(id) || this.personalReadFeature() !== PERSONAL_READ_V2) return;
+    const controller = new AbortController();
+    this.readControllers.set(id, controller);
+    const path = '/jobs/' + encodeURIComponent(id);
+    const ports: PersonalReadPorts = {
+      ...this.readFiles, negotiated: true, now: () => new Date().toISOString(), signal: controller.signal,
+      transport: {
+        begin: (_id, input) => this.api(path + '/personal-read/begin', input),
+        status: (_id, input) => this.api(path + '/personal-read/status', input),
+        report: (_id, input) => this.api(path + '/result', input, 0, true),
+      },
+      sharedRoots: async () => {
+        await this.refreshSharedRoots();
+        return (await Promise.all(this.config.roots.map(root => realpath(root).catch(() => null))))
+          .filter((root): root is string => root !== null);
+      },
+      read: executePersonalRead,
+    };
+    const result = job ? handlePersonalReadJob(job, ports) : resumePersonalRead(id, ports);
+    this.active.set(id, result.then(() => {}).finally(() => {
+      this.readControllers.delete(id);
+      this.active.delete(id);
+    }));
+  }
+
   private async freeBytes() {
     try { await mkdir(this.config.dataDir, { recursive: true }); const stats = await statfs(this.config.dataDir); return stats.bavail * stats.bsize; } catch { return null; }
   }
@@ -260,7 +297,7 @@ export class NodeAgent {
   /** Resume jobs from the local journal after a restart: finish observing, then re-send the same report. Abandoned jobs are never reported again. */
   async resume() {
     for (const entry of await this.journals()) {
-      if (!this.open(entry)) continue;
+      if (!this.open(entry) || entry.job.kind === 'personal_read') continue;
       if (!this.active.has(entry.job.id)) this.active.set(entry.job.id, this.execute(entry).finally(() => this.active.delete(entry.job.id)));
     }
   }
@@ -303,11 +340,22 @@ export class NodeAgent {
         }
       }
     }
-    for (const id of lease.cancel) { await (await this.runner()).requestCancel(id).catch(() => undefined); }
+    for (const id of lease.cancel) {
+      const read = this.readControllers.get(id);
+      if (read) read.abort();
+      else await (await this.runner()).requestCancel(id).catch(() => undefined);
+    }
     for (const job of lease.jobs) {
+      if (job.kind === 'personal_read') {
+        if (capabilities.personalRead === PERSONAL_READ_V2) this.runPersonalRead(job.id, job);
+        continue;
+      }
       const entry: Journal = { job, state: 'running' };
       await this.saveJournal(entry);
       this.active.set(job.id, this.execute(entry).finally(() => this.active.delete(job.id)));
+    }
+    if (capabilities.personalRead === PERSONAL_READ_V2 && this.serverAccepts.has(PERSONAL_READ_V2)) {
+      for (const id of await this.readFiles.pending()) this.runPersonalRead(id);
     }
     if (capabilities.directoryBrowser && this.serverAccepts.has(DIRECTORY_FEATURE) && Array.isArray(lease.directoryRequests)) {
       for (const raw of lease.directoryRequests.slice(0, 12)) {
@@ -417,6 +465,7 @@ export class NodeAgent {
   /** Stop pulling, cancel unfinished runs, and mark their journals abandoned so they are never reported again. */
   private async quiesce() {
     this.stopped = true;
+    for (const controller of this.readControllers.values()) controller.abort();
     await Promise.all([this.harness?.close(), ...[...this.harnesses.values()].map((controller) => controller.close())]);
     const runner = await this.runnerApi();
     const waiting: string[] = [];

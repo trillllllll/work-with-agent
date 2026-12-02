@@ -91,7 +91,8 @@ export function decodeEvent(row: PersonalInbox): InboxEvent | undefined {
   try {
     const payload = payloads[kind as EventKind].parse(JSON.parse(row.payloadJson));
     const event = { version, id, kind, scope: { ownerId, workspaceId, timelineId }, key, inputHash, producer, producerId, acceptedAt, availableAt, payload } as InboxEvent;
-    if (event.kind === 'approval.changed' && producer !== 'owner' && event.payload.decision !== 'expire') return;
+    if (event.kind === 'approval.changed' && producer !== 'owner' &&
+      (producerId !== event.payload.taskId || !['expire', 'revoke'].includes(event.payload.decision))) return;
     if (event.kind === 'schedule.due' && event.payload.scheduleId !== producerId) return;
     if (event.kind === 'wait.timeout' && event.payload.taskId !== producerId) return;
     if (event.kind === 'device.reconnected' && event.payload.nodeId !== producerId) return;

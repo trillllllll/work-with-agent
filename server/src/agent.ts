@@ -198,6 +198,16 @@ export class ModelAdapter {
     yield* this.streamConfig(config, messages, signal, includeTools, tools, identityId, trace);
   }
 
+  async personalTurn() {
+    const identityId = 'personal';
+    const config = await this.settings.credentials(identityId);
+    if (!config) throw modelError('未配置模型服务，请先在设置页填写接口地址、API Key 和模型名称', 'MODEL_NOT_CONFIGURED');
+    assertGenericModelTarget(config.baseUrl, config.apiKey);
+    // Pack against the same profile that will receive this payload, even if settings change during a run.
+    const stream: ModelStream = (messages, signal) => this.streamConfig(config, messages, signal, false, [], identityId);
+    return { contextWindow: config.contextWindow ?? null, stream };
+  }
+
   async subscriptionTurn(profileId: string, live: AbortSignal) {
     const profile = await this.settings.subscriptionProfile(profileId);
     const stream: ModelStream = (messages, signal, includeTools = true, tools, identityId, trace) => {

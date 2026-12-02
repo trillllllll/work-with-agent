@@ -98,8 +98,9 @@ export function PersonalTurnRow({
             </p>
           </div>
         )}
+        {hasReceipt && row.readResult && row.readResult !== row.answer && <p>{row.answer}</p>}
         {hasReceipt && <div data-testid="personal-read-receipt"
-          className="whitespace-pre-wrap break-words font-mono text-sm">{row.answer}</div>}
+          className="whitespace-pre-wrap break-words font-mono text-sm">{row.readResult ?? row.answer}</div>}
         {reason && <p role="status">{reason}</p>}
         {statusKey && (!reason || !['cancelled', 'failed'].includes(state)) && reason !== p(statusKey) && (
           <p role="status">{p(statusKey)}</p>
@@ -116,6 +117,10 @@ export function PersonalTurnRow({
         {suggestRemember && row.suggestRemember && (
           <Button variant="ghost" className="min-h-11" onClick={() => onRemember(row)}>{p('remember')}</Button>
         )}
+        {v2 && state === 'reconciling' && (
+          <Button variant="ghost" className="min-h-11" disabled={readOnly || acting}
+            onClick={() => actOnRead(row, { step: 'finish' })}>{p('finishReconciliation')}</Button>
+        )}
         {canRevoke(row) && (
           <>
             {canQuote(row) && <Button variant="ghost" className="min-h-11" onClick={() => onQuote(row)}>{p('quote')}</Button>}
@@ -125,7 +130,7 @@ export function PersonalTurnRow({
           </>
         )}
       </ConversationMessage>
-      {state === 'awaiting_approval' && grant?.approvalId && (
+      {state === 'awaiting_approval' && grant?.approvalId && (!v2 || !grant.status || grant.status === 'offered' || grant.status === 'awaiting_approval') && (
         <DecisionLayoutProvider value>
           <ApprovalCard
             key={grant.approvalId + ':' + (grant.grantRevision ?? '')}

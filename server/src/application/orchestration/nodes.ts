@@ -2,6 +2,8 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import type { AgentNode, NodeJob, Prisma } from '@prisma/client';
+import { PERSONAL_READ_V2 } from '../../personal/authorization/rules.js';
+import type { createReadNodeAdapter } from '../../personal/authorization/production.js';
 import { z } from 'zod';
 import { prisma } from '../../infrastructure/prisma.js';
 import { DomainError } from '../../domain/task.js';
@@ -249,22 +251,23 @@ export class NodeService {
     return { ok: true };
   }
   /** Heartbeat + capability report + lease. Also renews the leases of jobs the node still runs. */
-  async lease(node: AgentNode, raw: unknown): Promise<{ jobs: LeasedJob[]; cancel: string[]; accepts: string[]; nodeId: string }> {
+  async lease(node: AgentNode, raw: unknown, v2?: { adapter: ReturnType<typeof createReadNodeAdapter>; advertised: boolean; requested: boolean }): Promise<{ jobs: LeasedJob[]; cancel: string[]; accepts: string[]; nodeId: string }> {
     const input = leaseRequestSchema.parse(raw);
-    const at = now();
-    const expires = new Date(Date.now() + JOB_LEASE_MS).toISOString();
+    const at = v2?.adapter.clock() ?? now();
+    const expires = new Date(Date.parse(at) + JOB_LEASE_MS).toISOString();
+    const capable = !!v2?.requested && input.capabilities.platform === 'darwin' && input.capabilities.personalRead === PERSONAL_READ_V2;
+    const capabilities = { ...input.capabilities };
+    if (capabilities.personalRead === PERSONAL_READ_V2 && !capable) delete capabilities.personalRead;
     return prisma.$transaction(async (tx) => {
-      // TODO(integration): negotiate V2 and use its coordinator/admission
-      // adapter. The generic lease and report paths cannot recover V2 work.
       const current = await tx.agentNode.findUnique({ where: { id: node.id } });
       if (!current || current.tokenHash !== node.tokenHash || current.deletedAt || current.status !== 'active') {
         throw new DomainError('NODE_REVOKED', '电脑已断开', 401);
       }
-      await tx.agentNode.update({
+      const heartbeat = await tx.agentNode.update({
         where: { id: node.id },
         data: {
-          lastSeenAt: at, platform: input.capabilities.platform, version: input.capabilities.version,
-          capabilitiesJson: JSON.stringify(input.capabilities), updatedAt: at,
+          lastSeenAt: at, platform: capabilities.platform, version: capabilities.version,
+          capabilitiesJson: JSON.stringify(capabilities), updatedAt: at,
           ...(!isOnline(current, Date.parse(at)) ? { connectionEpoch: { increment: 1 } } : {}),
         },
       });
@@ -283,7 +286,14 @@ export class NodeService {
           if (changed.count) jobs.push({ id: job.id, kind: job.kind as JobKind, phase: job.phase, leaseToken, payload: JSON.parse(job.payloadJson) });
         }
       }
-      return { jobs, cancel, accepts: [...NODE_RESULT_FEATURES], nodeId: node.id };
+      const personal = await v2?.adapter.lease(tx, heartbeat, {
+        advertised: v2.advertised, capable, slots: slots - jobs.length, activeJobIds: input.activeJobIds,
+      }, at);
+      if (personal) {
+        jobs.push(...personal.jobs);
+        cancel.push(...personal.cancel);
+      }
+      return { jobs, cancel, accepts: [...NODE_RESULT_FEATURES, ...(personal ? [PERSONAL_READ_V2] : [])], nodeId: node.id };
     });
   }
   async progress(node: AgentNode, id: string, raw: unknown) {

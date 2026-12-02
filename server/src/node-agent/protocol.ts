@@ -1,4 +1,5 @@
 /** Wire contract between the WWA server and a local executor (wwa-node). Shared by both sides. */
+import { PERSONAL_READ_V2 } from '../personal/authorization/rules.js';
 import { z } from 'zod';
 import { HARNESS_ADVANCED_PERMISSIONS_FEATURE, HARNESS_DSH_FEATURE, HARNESS_DSH_SETTINGS_FEATURE, HARNESS_FEATURE, HARNESS_LIBRARY_FEATURE, HARNESS_MESSAGE_ORIGIN_FEATURE, HARNESS_ORGANIZATION_FEATURE, HARNESS_PERMISSIONS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_OPENCODE_SETTINGS_FEATURE, HARNESS_LARGE_IMAGES_FEATURE, HARNESS_WORKSPACE_FEATURE, HARNESS_ZCODE_CREATE_FEATURE, HARNESS_ZCODE_LIVE_FEATURE, harnessKind } from './harness-protocol.js';
 import { DIRECTORY_FEATURE } from './directory-protocol.js';
@@ -143,7 +144,7 @@ export const pullRequestResultSchema = z.object({ url: z.string().max(2000), exi
 
 const providerCapabilitySchema = z.object({ provider: providerSchema, available: z.boolean(), version: z.string().max(200).default(''), path: z.string().max(4096).default('') }).strict();
 export const capabilitiesSchema = z.object({
-  personalRead: z.literal('personal_project_read_v1').optional(),
+  personalRead: z.enum(['personal_project_read_v1', PERSONAL_READ_V2]).optional(),
   directoryBrowser: z.literal(DIRECTORY_FEATURE).optional(),
   harnessSessions: z.literal(HARNESS_FEATURE).optional(),
   harnessLibrary: z.literal(HARNESS_LIBRARY_FEATURE).optional(),
@@ -182,4 +183,4 @@ export type NodeCapabilities = Omit<z.input<typeof capabilitiesSchema>, 'provide
 export const leaseRequestSchema = z.object({ capabilities: capabilitiesSchema, activeJobIds: z.array(z.string().min(1).max(100)).max(50).default([]), max: z.number().int().min(0).max(4).default(1) }).strict();
 export const progressRequestSchema = z.object({ leaseToken: z.string().min(16).max(200), message: z.string().min(1).max(10_000) }).strict();
 export const reportRequestSchema = z.object({ leaseToken: z.string().min(16).max(200), ok: z.boolean(), result: z.unknown().optional(), error: z.string().max(20_000).optional() }).strict();
-export type LeasedJob = { id: string; kind: JobKind; phase: string; leaseToken: string; payload: unknown };
+export type LeasedJob = { id: string; kind: JobKind | 'personal_read'; phase: string; leaseToken: string; payload: unknown };

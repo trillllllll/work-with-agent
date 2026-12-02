@@ -1,4 +1,7 @@
-import { contractVersion } from './runtime/authority.js';
+import { assertRuntimeWrite, contractVersion } from './runtime/authority.js';
+import { clearReadProjection } from './runtime/projection.js';
+import type { Scope } from './runtime/contracts.js';
+import { workspaceExecutionRole } from './runtime/worker.js';
 import type { AgentNode, Prisma } from '@prisma/client';
 import { posix, win32 } from 'node:path';
 import { z } from 'zod';
@@ -21,9 +24,10 @@ export const deviceInput = z
     question: z.string().trim().min(1).max(2000),
   })
   .strict();
-export function selectPersonalDirectory(timelineId: string, raw: unknown) {
+export function selectPersonalDirectory(timelineId: string, raw: unknown, scope?: Scope) {
   return selectDirectory(raw, async (tx, nodeId, directory) => {
     if ((await currentOwnerTimeline(tx))?.id !== timelineId) throw missing();
+    if (scope) await assertRuntimeWrite(tx, scope, workspaceExecutionRole);
     const key = { timelineId, nodeId, path: directory.path };
     return tx.personalProjectDirectory.upsert({
       where: { timelineId_nodeId_path: key },
@@ -321,13 +325,15 @@ export async function finishRead(node: AgentNode, id: string, result: z.infer<ty
   });
   return {};
 }
-export async function revokeRead(timelineId: string, seq: number) {
+export async function revokeRead(timelineId: string, seq: number, scope?: Scope) {
   await db.$transaction(async (tx) => {
+    if (scope) await assertRuntimeWrite(tx, scope, workspaceExecutionRole);
     const updated = await tx.personalDeviceRead.updateMany({
-      where: { timelineId, seq },
+      where: { timelineId, seq, runtimeTaskId: null },
       data: { status: 'revoked' },
     });
     if (!updated.count) throw missing();
+    if (scope) await clearReadProjection(tx, { scope, originSeq: seq }, now());
     await tx.personalTurn.update({
       where: { seq },
       data: { status: 'revoked', answer: '', error: '已撤销', updatedAt: now() },

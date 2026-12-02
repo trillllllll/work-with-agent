@@ -1,3 +1,6 @@
+import type { createReadNodeAdapter } from '../personal/authorization/production.js';
+import { personalStore } from '../infrastructure/prisma.js';
+import { PERSONAL_READ_V2 } from '../personal/authorization/rules.js';
 import { nextRead, beginRead, finishRead, reportSchema } from '../personal/device.js';
 import { PERSONAL_READ } from '../node-agent/personal-read.js';
 import { Router, type Request, type Response, type NextFunction } from 'express';
@@ -93,7 +96,7 @@ export function createOrchestrationRouter() {
 }
 
 /** Local executors authenticate with `Authorization: Node <token>`; mounted before the owner/connection identity middleware. */
-export function createNodeRouter() {
+export function createNodeRouter(personal?: ReturnType<typeof createReadNodeAdapter>) {
   const router = Router();
   router.use(nodeMiddleware);
   router.post('/lease', route(async (req, res) => {
@@ -111,13 +114,16 @@ export function createNodeRouter() {
     }
     // A command committed during this lease invalidates the cursor for the next request.
     const cursor = wakeAfter ? harnessWakeCursor() : undefined;
-    const response = await nodes.lease(node, req.body);
-    if (req.get('X-Dovun-Personal-Read') === PERSONAL_READ) {
+    const feature = req.get('X-Dovun-Personal-Read');
+    const response = await nodes.lease(node, req.body, personal && {
+      adapter: personal, advertised: feature === PERSONAL_READ || feature === PERSONAL_READ_V2, requested: feature === PERSONAL_READ_V2,
+    });
+    if (feature === PERSONAL_READ) {
       response.accepts.push(PERSONAL_READ);
       if (req.body.capabilities.personalRead === PERSONAL_READ) Object.assign(response, { personalRead: await nextRead(node) });
     }
     if (req.get('X-Dovun-Node-Features') !== HARNESS_FEATURE) {
-      if (req.get('X-Dovun-Personal-Read') === PERSONAL_READ && req.get('X-Dovun-Directory-Browser') === DIRECTORY_FEATURE) {
+      if ((feature === PERSONAL_READ || response.accepts.includes(PERSONAL_READ_V2)) && req.get('X-Dovun-Directory-Browser') === DIRECTORY_FEATURE) {
         response.accepts.push(DIRECTORY_FEATURE);
         if (req.body.capabilities.directoryBrowser === DIRECTORY_FEATURE) return {...response, directoryRequests:pendingDirectories(node)};
       }
@@ -163,6 +169,15 @@ export function createNodeRouter() {
   router.post('/harness-library/:id', route(async (req) => reportHarnessRead(getNode(req), String(req.params.id), req.body)));
   router.post('/harness-sessions/:id/sync', route((req) => syncHarness(getNode(req), String(req.params.id), req.body)));
   router.post('/jobs/:id/progress', route((req) => nodes.progress(getNode(req), String(req.params.id), req.body)));
-  router.post('/jobs/:id/result', route((req) => nodes.report(getNode(req), String(req.params.id), req.body)));
+  if (personal) {
+    router.post('/jobs/:id/personal-read/begin', route(req => personal.begin(getNode(req), String(req.params.id), req.body)));
+    router.post('/jobs/:id/personal-read/status', route(req => personal.status(getNode(req), String(req.params.id), req.body)));
+  }
+  router.post('/jobs/:id/result', route(async req => {
+    const id = String(req.params.id);
+    const node = getNode(req);
+    const job = personal && await personalStore.nodeJob.findFirst({ where: { id, nodeId: node.id, kind: 'personal_read' }, select: { id: true } });
+    return job ? personal.report(node, id, req.body) : nodes.report(node, id, req.body);
+  }));
   return router;
 }

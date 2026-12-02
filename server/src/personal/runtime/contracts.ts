@@ -1,3 +1,6 @@
+import type { z } from 'zod';
+import type { factInput } from '../facts.js';
+import type { ReadCandidate as DeviceCandidate } from '../authorization/grants.js';
 import type { ModelMessage } from '../../agent.js';
 import type { RecurrenceRule } from '../../domain/recurrence.js';
 import type { PersonalSourceRef } from '../sources.js';
@@ -83,6 +86,7 @@ export type AdvanceOutcome = {
   output?: Output;
   reasonCode?: string;
   sourceRefs?: PersonalSourceRef[];
+  deviceOptions?: { candidates: DeviceCandidate[]; selection: Selection };
 };
 export type PersonalActivity = {
   state: 'queued' | 'running' | 'choosing' | 'awaiting_approval' | 'waiting_device'
@@ -95,6 +99,8 @@ export type PersonalActivity = {
 
 export type PersonalInput = { requestKey: string; question: string } & (
   | { kind: 'chat'; quoteSeq?: number }
+  | { kind: 'device_intent'; project: string; selection: Selection }
+  | { kind: 'fact'; fact: z.infer<typeof factInput> }
   | { kind: 'read'; nodeId: string; locationId: string; projectPath: string; selection: Selection }
 );
 export type ScheduleIntent = { kind: 'remind'; text: string } | { kind: 'check'; question: string };

@@ -197,7 +197,11 @@ export async function findOriginals(
   from?: string,
   until?: string,
   before?: number,
+  includeDevice = false,
 ) {
+  const originals = includeDevice
+    ? Prisma.sql`kind IN ('chat','device') AND status IN ('completed','failed','revoked')`
+    : Prisma.sql`kind='chat' AND status IN ('completed','failed')`;
   const upper = before ?? Number.MAX_SAFE_INTEGER;
   if (!q) {
     // The cursor is the last displayed row, including its timestamp when clocks tie.
@@ -206,7 +210,7 @@ export async function findOriginals(
       : null;
     if (before && !cursor) throw missing();
     const rows = await db.$queryRaw<PersonalTurn[]>`
-      SELECT * FROM PersonalTurn WHERE timelineId=${timelineId} AND kind='chat' AND status IN ('completed','failed')
+      SELECT * FROM PersonalTurn WHERE timelineId=${timelineId} AND ${originals}
       AND createdAt>=${from ?? ''} AND createdAt<${until ?? '9999'}
       AND (createdAt,seq)<(${cursor?.createdAt ?? '9999'},${upper})
       ORDER BY createdAt DESC,seq DESC LIMIT 21`;
@@ -226,7 +230,7 @@ export async function findOriginals(
   if (!window.length) return { rows: [], before: null };
   const rows = await db.$queryRaw<PersonalTurn[]>`
     SELECT * FROM PersonalTurn NOT INDEXED WHERE seq IN (${Prisma.join(window.map((x) => x.seq))})
-    AND timelineId=${timelineId} AND kind='chat' AND status IN ('completed','failed') AND createdAt>=${from ?? ''} AND createdAt<${until ?? '9999'} ORDER BY seq DESC`;
+    AND timelineId=${timelineId} AND ${originals} AND createdAt>=${from ?? ''} AND createdAt<${until ?? '9999'} ORDER BY seq DESC`;
   const needle = q.toLowerCase();
   const exact = (await visibleOriginals(timelineId, rows)).filter((row, index) => {
     const answer = rows[index].runtimeTaskId ? row.answer : rows[index].answer;
@@ -258,7 +262,7 @@ export async function visibleGrants(timelineId: string, rows: PersonalTurn[], re
   const grants = seqs.length
     ? await read.personalDeviceRead.findMany({
         where: { timelineId, seq: { in: seqs } },
-        select: { id: true, seq: true, selection: true, status: true, projectRoot: true, expiresAt: true },
+        select: { id: true, seq: true, selection: true, status: true, projectRoot: true, expiresAt: true, runtimeTaskId: true, grantRevision: true },
       })
     : [];
   return new Map(
@@ -267,7 +271,8 @@ export async function visibleGrants(timelineId: string, rows: PersonalTurn[], re
       {
         ...JSON.parse(row.selection) as { operation: Selection; nodeName: string; projectName: string },
         status: row.status,
-        ...(row.status === 'awaiting_approval'
+        ...(row.runtimeTaskId ? { approvalId: row.id, grantRevision: row.grantRevision, projectRoot: row.projectRoot, expiresAt: row.expiresAt }
+          : row.status === 'awaiting_approval'
           ? { approvalId: row.id, projectRoot: row.projectRoot, expiresAt: row.expiresAt }
           : {}),
       },

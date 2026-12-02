@@ -30,6 +30,7 @@ export type Turn = {
   seq: number;
   question: string;
   answer: string;
+  readResult?: string;
   error: string;
   createdAt: string;
   kind: string;
@@ -114,11 +115,13 @@ export function deadlinePassed(deadline?: string, now = Date.now()) {
 export type ReadAction =
   | { step: 'choose'; choice: { nodeId: string; locationId: string } | { cancel: true } }
   | { step: 'decision'; approve: boolean }
-  | { step: 'revoke' };
+  | { step: 'revoke' }
+  | { step: 'finish' };
 
 export function readActionBody(row: Turn, action: ReadAction, v2: boolean, now = Date.now()) {
   const { grant, activity } = row;
   const state = turnState(row);
+  if (action.step === 'finish') return v2 && state === 'reconciling' && activity ? { expectedRevision: activity.revision } : null;
   if (action.step !== 'revoke' && deadlinePassed(readDeadline(row), now)) return null;
   if (action.step === 'choose') {
     if (state !== 'choosing' || (v2 && !activity?.waitId)) return null;
@@ -126,7 +129,7 @@ export function readActionBody(row: Turn, action: ReadAction, v2: boolean, now =
   }
   if (action.step === 'decision' && (state !== 'awaiting_approval' || !grant?.approvalId)) return null;
   if (action.step === 'revoke' && (!canRevoke(row) || (state !== 'completed' && deadlinePassed(readDeadline(row), now)))) return null;
-  if (!v2) return action.step === 'revoke' ? {} : { approvalId: grant!.approvalId, approve: action.approve };
+  if (!v2 || !activity) return action.step === 'revoke' ? {} : { approvalId: grant!.approvalId, approve: action.approve };
   if (!grant?.approvalId || !Number.isInteger(grant.grantRevision)) return null;
   const ref = { approvalId: grant.approvalId, grantRevision: grant.grantRevision };
   return action.step === 'revoke' ? ref : { ...ref, approve: action.approve };
@@ -135,6 +138,14 @@ export function readActionBody(row: Turn, action: ReadAction, v2: boolean, now =
 export const approvalReasonKeys: Readonly<Record<string, string>> = {
   PERSONAL_APPROVAL_EXPIRED: 'approvalExpired', PERSONAL_CHOICE_EXPIRED: 'choiceExpired',
   APPROVAL_EXPIRED: 'approvalExpired', CHOICE_EXPIRED: 'choiceExpired',
+  GRANT_EXPIRED: 'approvalExpired', GRANT_DENIED: 'denied', GRANT_REVOKED: 'revoked',
+  CHOICE_CANCELLED: 'choiceCancelled', DEVICE_OFFLINE: 'waitingDevice', RESULT_UNKNOWN: 'reconciling',
+  RECONCILIATION_CLOSED: 'reconciliationClosed',
+  NO_PAIRING: 'noPairedComputer', NO_ELIGIBLE_LOCATION: 'noReadLocation',
+  PAIRING_CHANGED: 'readScopeChanged', LOCATION_CHANGED: 'readScopeChanged', SHARED_ROOT_CHANGED: 'readScopeChanged',
+  UNSAFE_RESULT: 'unsafeReadResult',
+  PERSONAL_CONTEXT_TOO_LARGE: 'contextTooLarge', PERSONAL_CONTEXT_QUOTE_UNAVAILABLE: 'quoteUnavailable',
+  PERSONAL_SOURCE_CHANGED: 'sourceChanged', PERSONAL_CONTEXT_CHANGED: 'sourceChanged',
   APPROVAL_DENIED: 'denied', APPROVAL_REVOKED: 'revoked',
   PERSONAL_APPROVAL_DENIED: 'denied', PERSONAL_APPROVAL_REVOKED: 'revoked',
 };

@@ -1,3 +1,4 @@
+import { personalIntegration } from './personal/runtime/integration.js';
 import { personalRouter } from './routes/personal.js';
 import { imageSearchSettings, saveImageSearchKey } from './application/image-search-settings.js';
 import { saveDeepseekKey, webSearchSettings } from './application/deepseek-settings.js';
@@ -69,7 +70,7 @@ registerLearningCommands();
 registerPracticeCommands();
 app.use('/api/v1', securityRouter);
 // Local executors (wwa-node) use their own token; they never get owner or MCP access.
-app.use('/api/v1/node', createNodeRouter());
+app.use('/api/v1/node', createNodeRouter(personalIntegration.node));
 app.use('/api/v1/sync', createSyncRouter());
 app.use('/api/v1', identityMiddleware);
 app.get('/api/v1/identity', (req, res) => { res.json({ data: { actor: getActor(req) }, error: null }); });
@@ -84,7 +85,7 @@ app.use('/api/v1/reviews', createReviewsRouter(reviewService));
 app.use('/api', identityMiddleware, ownerMiddleware, legacyMutationMiddleware);
 app.use('/api/plugins', pluginRouter);
 app.use('/api/v1/learning', createLearningPracticeRouter());
-app.use('/api/personal', personalRouter());
+app.use('/api/personal', personalRouter(undefined, personalIntegration.runtime, personalIntegration.clock));
 app.use('/api', createOrchestrationRouter());
 
 const queryText = (value: unknown) => typeof value === 'string' ? value : undefined;
