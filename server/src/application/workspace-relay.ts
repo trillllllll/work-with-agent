@@ -24,7 +24,7 @@ const personalFamily = /^\/api\/personal(?:\/|$)/i;
 const pluginFamily = /^\/api\/plugins(?:\/|$)/i;
 // Match Express casing for personal, plugin and reply-style routes at both ends of the relay.
 function isOwnerRoute(path: string) {
-  return ownerFamilies.test(path) || personalFamily.test(path) || pluginFamily.test(path) || /^\/api\/settings\/reply-style(?:\/|$)/i.test(path);
+  return ownerFamilies.test(path) || personalFamily.test(path) || pluginFamily.test(path) || /^\/api\/settings\/reply-style(?:\/(?:work|study))?\/?$/i.test(path);
 }
 const taskExtras = /^\/api\/tasks\/[^/]+\/(?:images(?:\/[^/]+)?|ai-history|activity|topic-history)$/;
 const scopedFamilies = /^\/api\/v1\/(?:tasks|topics|tags|changes|commands|proposals|knowledge|library|learning|handoffs|runs|runners|artifacts|plan|identity|tools)(?:\/|$)|^\/api\/v1\/trash\/tasks(?:\/|$)/;

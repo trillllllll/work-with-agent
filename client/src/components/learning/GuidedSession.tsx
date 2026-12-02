@@ -97,7 +97,8 @@ export function GuidedSession({ scope, sessionId, lease, onBack, onAskAssistant 
           if (onAskAssistant?.() !== false)
             askAssistant({ kind: 'draft', title: contextLabel(unit.nodeTitle), learningMapId: unit.session.mapId, text: unit.nodeTitle, unsaved: false }, { prompt: t('figurePrompt') });
         }}>{t('suggestFigure')}</Button></p>}
-    {map.data?.figure && <LearningFigureViewer svg={map.data.figure.svg} nodes={flattenTree(map.data.tree)} label={t('map')} selectedId={unit.nodeId} mastery={false} revealSelection inlineMaxHeight={290}/>}</Surface></div>}
+    {map.data?.figure && <LearningFigureViewer scope={scope} mapId={unit.session.mapId} revision={map.data.figure.revision}
+      svg={map.data.figure.svg} nodes={flattenTree(map.data.tree)} label={t('map')} selectedId={unit.nodeId} mastery={false} revealSelection inlineMaxHeight={290}/>}</Surface></div>}
   {item?.selectionReason === 'guided_reused_training' && unit.phase === 'question' && <p className="text-xs text-muted-foreground">{t('reusedQuestion')}</p>}
     {unit.jobError && <p role="alert">{unit.jobError}</p>}
   {item && unit.phase !== 'lesson' && <PracticeAnswerPanel key={item.id + item.draft.activeAttemptId} guided budgetReached={unit.budgetReached} excluded={unit.feedback?.exclusion} scope={scope} lease={lease} item={item} readOnly={stopped} onPendingChange={setPendingAnswer} operationBusy={op.blocked} refresh={refresh} onAsk={ask} onRegrade={id => { setRegrade(id); setReason(''); }} onEvent={type => op.execute('/practice/items/' + item.id + '/events', { type, activeAttemptId: item.draft.activeAttemptId })} onRetry={async (carry) => { if (carry !== undefined)

@@ -2,8 +2,7 @@ import { personalRouter } from './routes/personal.js';
 import { imageSearchSettings, saveImageSearchKey } from './application/image-search-settings.js';
 import { saveDeepseekKey, webSearchSettings } from './application/deepseek-settings.js';
 import { htmlBlockSettings, saveHtmlBlockSettings } from './application/html-block-settings.js';
-import { replyStyleSettings, saveReplyStyle } from './application/reply-style-settings.js';
-import { assistantIdentityIds } from './agent/identities.js';
+import { replyStyleIdentities, replyStyleSettings, saveReplyStyle } from './application/reply-style-settings.js';
 import { reminderSettings, saveReminderSettings } from './application/reminder-settings.js';
 import { pushConfig, sendTestPush, subscribePush, unsubscribePush } from './application/push-subscriptions.js';
 import { resolveAssistantSource } from './agent/assistant-sources.js';
@@ -306,7 +305,7 @@ app.patch('/api/settings/web-search', schema(z.object({ apiKey: z.string().trim(
 app.delete('/api/settings/web-search', async (_req, res, next) => { try { send(res, await saveDeepseekKey('')); } catch (error) { next(error); } });
 app.get('/api/settings/html-blocks', async (_req, res, next) => { try { send(res, await htmlBlockSettings()); } catch (error) { next(error); } });
 const replyStyleBody = z.object({ replyStyle: z.string().trim().max(1000) }).strict();
-for (const identityId of assistantIdentityIds) {
+for (const identityId of replyStyleIdentities) {
   const path = `/api/settings/reply-style/${identityId}`;
   // The original endpoint keeps its response shape and addresses Work only.
   const paths = identityId === 'work' ? [path, '/api/settings/reply-style'] : path;

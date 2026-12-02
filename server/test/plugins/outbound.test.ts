@@ -136,6 +136,34 @@ describe('owner API → outbound Streamable HTTP → independent projects', () =
     expect(remote.calls.at(-1)?.token).toBe('Bearer synthetic-B');
     expect(remote.versions.has('2025-11-25')).toBe(true);
   });
+  it('rejects a guessed personal grant and excludes a previously stored one from discovery and execution', async () => {
+    const connectionId = await connect();
+    const policy = (await discover(connectionId)).tools.find((tool: any) => tool.name === 'search_files');
+    const requestId = randomUUID();
+    const response = await request('/connections/' + connectionId + '/grants', 'POST', {
+      requestId, fingerprint: policy.fingerprint, tool: 'search_files', args: { query: 'fixture' },
+      title: 'Personal fixture', subject: 'personal', share: false,
+    });
+    expect(response.status).toBe(403);
+    expect(await prisma.pluginGrant.findUnique({ where: { id: requestId } })).toBeNull();
+
+    const id = await grant(connectionId, 'search_files', { query: 'fixture' });
+    const receipt = await run(id);
+    await prisma.pluginGrant.update({ where: { id }, data: { subject: 'personal' } });
+    const conversation = await prisma.conversation.create({ data: { identityId: 'personal' } });
+    const workspace = await prisma.syncWorkspace.findUniqueOrThrow({ where: { id: 'workspace' } });
+    const { assistantGrants, invoke } = await import('../../src/plugins/service.js');
+    const callsBefore = remote.calls.length;
+    expect(await assistantGrants('personal', conversation.id, workspace.workspaceId)).toEqual([]);
+    await expect(invoke(id, 'personal', randomUUID())).rejects.toMatchObject({ code: 'PLUGIN_DENIED' });
+    const catalog = await ok('/');
+    expect(catalog.subjects).toEqual(['workbench', 'work', 'study']);
+    expect(catalog.grants.map((g: { id: string }) => g.id)).not.toContain(id);
+    expect(catalog.calls.map((c: { id: string }) => c.id)).not.toContain(receipt.id);
+    expect((await ok('/connections/' + connectionId + '/calls')).items).toEqual([]);
+    expect((await request('/calls/' + receipt.id)).status).toBe(403);
+    expect(remote.calls).toHaveLength(callsBefore);
+  });
   it('sends only literal filename searches to built-in Drive and requires a separate content grant', async () => {
     const id = await connect('google-drive', 'default');
     const approved = await grant(id, 'search_files', { query: 'Quarterly' });

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { GuidedSession } from './GuidedSession.js';
 import { GuidedReference } from './GuidedReference.js';
+import * as figureMemory from './learning-figure-memory.js';
 import { learningKey } from '@/lib/learning-api.js';
 import type { GuidedUnitView } from '../../../../server/src/domain/guided-learning.js';
 const scope = 'synthetic', id = 'guided-pulsar', mapId = 'topic';
@@ -30,6 +31,16 @@ describe('native guided study view', () => {
     const html = renderToStaticMarkup(<QueryClientProvider client={cached(lesson)}><GuidedSession scope={scope} sessionId={id} lease={lease} onBack={() => { }}/></QueryClientProvider>);
     expect(html).toContain('先区分已投递与已确认。');
     expect(html).not.toContain('data-testid="practice-question"');
+  });
+  it('opens both lesson viewports with the current workspace, map and artwork revision', () => {
+    const client = cached({ ...unit, phase: 'lesson' });
+    client.setQueryData(['learning-map', mapId, scope], { tree: [], figure: { svg: '<svg viewBox="0 0 20 20"/>', revision: 7 } });
+    const memory = vi.spyOn(figureMemory, 'learningFigureMemory');
+    try {
+      renderToStaticMarkup(<QueryClientProvider client={client}><GuidedSession scope={scope} sessionId={id} lease={lease} onBack={() => { }}/></QueryClientProvider>);
+      expect(memory).toHaveBeenCalledWith(scope, mapId, 7, 'inline');
+      expect(memory).toHaveBeenCalledWith(scope, mapId, 7, 'fullscreen');
+    } finally { memory.mockRestore(); }
   });
   it('keeps only material about the active knowledge point folded before submission', () => {
     const render = (nodeId: string) => renderToStaticMarkup(<QueryClientProvider client={cached(unit)}>

@@ -6,7 +6,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { z } from 'zod';
 import { prisma } from '../infrastructure/prisma.js';
 import { DomainError } from '../domain/task.js';
-import { isAssistantIdentityId } from '../agent/identities.js';
+import { isPluginSubject, pluginSubjects } from '../domain/plugin-subjects.js';
 import { syncWorkspaceIdentity } from '../application/sync-log.js';
 import { binding, catalog, denied, digest, outboundArguments, resourceTool, type Policy } from './catalog.js';
 import { withRemote } from './remote.js';
@@ -143,7 +143,7 @@ export async function discover(connectionId: string) {
 }
 export async function grantAction(id: string, input: unknown) {
   const g = selection.parse(input);
-  if (g.subject !== 'workbench' && !isAssistantIdentityId(g.subject)) denied();
+  if (!isPluginSubject(g.subject)) denied();
   if (g.subject === 'workbench' && g.share) denied();
   return session(id, async (a, client, tools, version) => {
     const p = a.def.tools[g.tool];
@@ -213,18 +213,19 @@ async function grantFor(id: string, subject?: string) {
   const grant = await prisma.pluginGrant.findFirst({
     where: { id, active: true, subject, connection: { active: true, workspaceId: await workspace() } },
   });
-  if (!grant) denied();
+  if (!grant || !isPluginSubject(grant.subject)) denied();
   await accountFor(grant.connectionId);
   return grant;
 }
 export async function dashboard() {
   const workspaceId = await workspace();
+  const grantScope = { connection: { workspaceId }, subject: { in: [...pluginSubjects] } };
   const accounts = await prisma.pluginConnection.findMany({
     where: { workspaceId },
     select: { id: true, provider: true, account: true, active: true },
   });
   const grants = await prisma.pluginGrant.findMany({
-    where: { connection: { workspaceId } },
+    where: grantScope,
     select: {
       id: true,
       title: true,
@@ -237,12 +238,13 @@ export async function dashboard() {
     },
   });
   const calls = await prisma.pluginInvocation.findMany({
-    where: { grant: { connection: { workspaceId } } },
+    where: { grant: grantScope },
     orderBy: { createdAt: 'desc' },
     take: 100,
     select: { id: true, grantId: true, status: true, createdAt: true, messageId: true },
   });
   return {
+    subjects: pluginSubjects,
     definitions: catalog().map((d) => ({
       id: d.id,
       label: d.label,
@@ -255,7 +257,7 @@ export async function dashboard() {
   };
 }
 export async function callHistory(connectionId: string, cursor?: string) {
-  const scope = { grant: { connectionId, connection: { workspaceId: await workspace() } } };
+  const scope = { grant: { connectionId, connection: { workspaceId: await workspace() }, subject: { in: [...pluginSubjects] } } };
   if (cursor && !(await prisma.pluginInvocation.findFirst({ where: { ...scope, id: cursor } }))) denied();
   const rows = await prisma.pluginInvocation.findMany({
     where: scope,
@@ -276,7 +278,7 @@ export async function assistantGrants(
   conversationId: string,
   authorizedWorkspace: string,
 ) {
-  if (!isAssistantIdentityId(identity) || authorizedWorkspace !== (await pluginWorkspaceId())) return [];
+  if (!isPluginSubject(identity) || identity === 'workbench' || authorizedWorkspace !== (await pluginWorkspaceId())) return [];
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, identityId: identity },
     select: { id: true },
@@ -333,6 +335,7 @@ export async function invoke(
   ownerPreview = false,
   choice = 0,
 ) {
+  if (!isPluginSubject(subject)) denied();
   const g = await grantFor(grantId, subject);
   const account = await accountFor(g.connectionId);
   const policy = account.def.tools[g.tool];

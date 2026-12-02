@@ -42,12 +42,15 @@ async function interact(stage: 'start' | 'reopen') {
     );
     el.value = value;
     el.dispatchEvent(new Event('change', { bubbles: true }));
+    return el;
   };
   await choose('服务和账号', 'cad/a');
   if (stage === 'start') {
     (await button('启用连接')).click();
     (await button('发现工具')).click();
     await choose('选择工具', 'build');
+    const subjects = Array.from((await choose('允许使用', 'workbench')).options, option => option.value);
+    if (subjects.join(',') !== 'workbench,work,study') throw new Error('Unexpected plugin subjects: ' + subjects.join(','));
     const input = await wait(() => document.querySelector<HTMLInputElement>('input[aria-label=shape]'));
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'box');
     input.dispatchEvent(new Event('input', { bubbles: true }));

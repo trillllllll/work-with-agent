@@ -287,6 +287,7 @@ describe('hub admission and unpaired behavior', () => {
     expect((await save('', 'old desktop')).status).toBe(200);
     expect(await localSettings()).toMatchObject({ replyStyle: 'old desktop', studyReplyStyle: '' });
     expect((await save('/study', 'study only')).status).toBe(200);
+    expect((await save('/Personal', 'unexpected')).status).toBe(403);
     const read = await supertest(app).get(path + '/work').set('Authorization', `Bearer ${device.token}`).set('X-Dovun-Workspace-Id', workspaceId);
     expect(read.body.data.replyStyle).toBe('old desktop');
     expect(await localSettings()).toMatchObject({ replyStyle: 'old desktop', studyReplyStyle: 'study only' });

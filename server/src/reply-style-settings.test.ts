@@ -65,6 +65,18 @@ describe('assistant reply style', () => {
     expect((await request(app).get(path)).body.data.replyStyle).toBe('');
   });
 
+  it('rejects a guessed personal style without changing Work or Study', async () => {
+    await saveReplyStyle('work', 'work fixture');
+    await saveReplyStyle('study', 'study fixture');
+    const path = '/api/settings/reply-style/personal';
+    expect((await request(app).get(path)).status).toBe(404);
+    expect((await request(app).patch(path).send({ replyStyle: 'unexpected' })).status).toBe(404);
+    await expect(replyStyleSettings('personal')).rejects.toMatchObject({ code: 'INVALID_IDENTITY' });
+    await expect(saveReplyStyle('personal', 'unexpected')).rejects.toMatchObject({ code: 'INVALID_IDENTITY' });
+    expect((await replyStyleSettings('work')).replyStyle).toBe('work fixture');
+    expect((await replyStyleSettings('study')).replyStyle).toBe('study fixture');
+  });
+
   it('previews and continues each existing thread with only its current style', async () => {
     const prompts: string[] = [];
     const agent = new AgentService({ stream: async function* (messages: ModelMessage[]) {

@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { assistantIdentityIds } from '../agent/identities.js';
 import {
   callHistory,
   dashboard,
@@ -21,9 +20,7 @@ pluginRouter.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
-pluginRouter.get('/', async (_req, res) =>
-  res.json({ data: { ...(await dashboard()), subjects: ['workbench', ...assistantIdentityIds] } }),
-);
+pluginRouter.get('/', async (_req, res) => res.json({ data: await dashboard() }));
 pluginRouter.post('/connections', async (req, res) => {
   const { provider, account } = z.object({ provider: z.string(), account: z.string() }).strict().parse(req.body);
   res.json({ data: await register(provider, account) });

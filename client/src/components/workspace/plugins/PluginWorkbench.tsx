@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/components/dialogs/ConfirmDialog.js';
 import { api } from '@/lib/api.js';
 import { json } from '@/lib/platform.js';
 import { PluginReceipt, type Receipt } from './PluginReceipt.js';
+import { isPluginSubject } from '../../../../../server/src/domain/plugin-subjects.js';
 
 type Tool = {
   name: string;
@@ -86,7 +87,7 @@ export function PluginWorkbench() {
     ) ?? [];
   const selected = options.find((o) => o.id === selection) ?? options[0];
   const current = state?.accounts.find((a) => a.provider === selected?.provider && a.account === selected?.account);
-  const grants = state?.grants.filter((g) => g.connectionId === current?.id) ?? [];
+  const grants = state?.grants.filter((g) => g.connectionId === current?.id && isPluginSubject(g.subject)) ?? [];
   const loadPage = async () => {
     if (!current) return;
     try {
@@ -183,7 +184,7 @@ export function PluginWorkbench() {
           key={current.id + discovery.tools.map((x) => x.fingerprint).join(',')}
           tools={discovery.tools}
           version={discovery.version}
-          subjects={state.subjects}
+          subjects={state.subjects.filter(isPluginSubject)}
           busy={busy}
           saveError={error}
           save={(body) => act(() => api(root + '/connections/' + current.id + '/grants', post(body)))}
@@ -231,8 +232,8 @@ export function PluginWorkbench() {
         ))}
       {(history && history.id === current?.id
         ? history.items
-        : state?.calls.filter((c) => grants.some((g) => g.id === c.grantId))
-      )?.map((c) => (
+        : state?.calls
+      )?.filter((c) => grants.some((g) => g.id === c.grantId)).map((c) => (
         <Button
           key={c.id}
           variant="row"
