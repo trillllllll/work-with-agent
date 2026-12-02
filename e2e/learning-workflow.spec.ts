@@ -412,13 +412,14 @@ test('A05 A07 A31: asking the study assistant retains the third draft and record
   expect(graded.summary.assistedCorrect).toBe(1);
 });
 
-test('A04 A27: switching identities restores each draft and references without carrying work context into study', async ({ page, request, isMobile }) => {
+test('A04 A27: switching identities restores each draft and references without carrying work context into study', async ({ page, request }) => {
   const seeded = await seed(request), materialTitle = `工作参考 ${randomUUID().slice(0, 8)}`;
   await write(request, '/api/v1/commands', { requestId: randomUUID(), commands: [{ kind: 'material.create', input: { topicId: null, kind: 'text', title: materialTitle, content: '工作资料不应自动带给学习助手。' } }] });
   await page.goto('/#/inbox');
   await page.getByRole('button', { name: '打开 AI 助手', exact: true }).click();
   const panel = page.getByTestId('ai-assistant');
   const composer = panel.getByRole('textbox', { name: '向 AI 提问', exact: true });
+  const studyAttachment = panel.getByTestId('assistant-context').getByRole('button', { name: `移除 ${seeded.nodeTitle}`, exact: true });
   await expect(panel.getByRole('heading', { name: '工作助手', exact: true, level: 2 })).toBeVisible();
   const workDraft = '这是一份尚未发送的工作草稿，需要回来继续。';
   await composer.fill(workDraft);
@@ -428,41 +429,37 @@ test('A04 A27: switching identities restores each draft and references without c
   await page.getByRole('button', { name: materialTitle, exact: true }).click();
   await expect(page.getByTestId('assistant-context-trigger')).toContainText('1');
   await page.keyboard.press('Escape');
-  await (await assistantHeaderAction(page, isMobile ? '返回当前页面' : '关闭聊天')).click();
+  await (await assistantHeaderAction(page, '关闭聊天')).click();
+  await expect(panel).toBeHidden();
   await page.evaluate(hash => { location.hash = hash; }, `/learning?map=${seeded.mapId}&node=${seeded.nodeId}`);
   await expect(page.getByTestId('learning-workspace')).toBeVisible();
   await page.getByRole('button', { name: '讲解一下', exact: true }).click();
   await expect(panel.getByRole('heading', { name: '学习助手', exact: true })).toBeVisible();
   await expect(composer).toHaveValue(/关键概念/);
-  await panel.getByTestId('assistant-input-tools').click();
-  await expect(page.getByRole('button', { name: `移除 ${seeded.nodeTitle}`, exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(studyAttachment).toBeVisible();
   const studyDraft = '这是未发送的学习草稿，引用当前知识点。';
   await composer.fill(studyDraft);
   await page.reload();
   await page.getByRole('button', { name: '打开 AI 助手', exact: true }).click();
   await expect(composer).toHaveValue(studyDraft);
-  await panel.getByTestId('assistant-input-tools').click();
-  await expect(page.getByRole('button', { name: `移除 ${seeded.nodeTitle}`, exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(studyAttachment).toBeVisible();
   await panel.getByTestId('assistant-more-actions').click();
   await page.getByRole('menuitem', { name: '工作助手', exact: true }).click();
   await expect(composer).toHaveValue(workDraft);
+  await expect(studyAttachment).toHaveCount(0);
   await panel.getByTestId('assistant-input-tools').click();
   await expect(page.getByTestId('assistant-context-trigger')).toContainText('1');
-  await expect(page.getByRole('button', { name: `移除 ${seeded.nodeTitle}`, exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await panel.getByTestId('assistant-more-actions').click();
   await page.getByRole('menuitem', { name: '学习助手', exact: true }).click();
   await expect(composer).toHaveValue(studyDraft);
-  await panel.getByTestId('assistant-input-tools').click();
-  await expect(page.getByRole('button', { name: `移除 ${seeded.nodeTitle}`, exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(studyAttachment).toBeVisible();
   const sent = page.waitForRequest(request => request.url().endsWith('/api/chat') && request.method() === 'POST');
   await panel.getByRole('button', { name: '发送', exact: true }).click();
   const body = (await sent).postDataJSON();
   expect(body.identityId).toBe('study');
   expect(body.context.selectedMaterialIds).toEqual([]);
+  expect(body.context.attachments).toHaveLength(1);
   expect(body.context.attachments[0]).toMatchObject({ learningNodeId: seeded.nodeId, learningIntent: 'explain' });
   await expect(panel.getByText('可以先回看当前题目的考点，再比较你的思路；这是一条学习辅导验收回复。', { exact: true })).toBeVisible({ timeout: 20_000 });
   await composer.fill('接着追问，还未发送。');
@@ -472,7 +469,7 @@ test('A04 A27: switching identities restores each draft and references without c
   await panel.getByTestId('assistant-more-actions').click();
   await page.getByRole('menuitem', { name: '学习助手', exact: true }).click();
   await expect(composer).toHaveValue('接着追问，还未发送。');
-  await expect(panel.getByText(studyDraft, { exact: true })).toBeVisible();
+  await expect(panel.locator('[data-role="user"]').getByText(studyDraft, { exact: true })).toBeVisible();
 });
 
 test('A27: an unknown chat submission prevents identity switching and keeps its recovery snapshot', async ({ page }) => {
@@ -493,7 +490,7 @@ test('A27: an unknown chat submission prevents identity switching and keeps its 
   const retried = page.waitForRequest(request => request.url().endsWith('/api/chat') && request.method() === 'POST');
   await panel.getByRole('button', { name: '重试', exact: true }).click();
   expect((await retried).postDataJSON()).toEqual(original);
-  await expect(panel.getByText(message, { exact: true })).toBeVisible();
+  await expect(panel.locator('[data-role="user"]').getByText(message, { exact: true })).toBeVisible();
   await expect(panel.getByText('可以先回看当前题目的考点，再比较你的思路；这是一条学习辅导验收回复。', { exact: true })).toBeVisible({ timeout: 20_000 });
 });
 
