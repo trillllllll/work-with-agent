@@ -8,6 +8,7 @@ import { resolveAssistantSource } from './agent/assistant-sources.js';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cors from 'cors';
 import { z } from 'zod';
+import { isReplicaRequest } from './application/replica-identity.js';
 import { SettingsService } from './application/settings.js';
 import { clearManual, cliSettings, discoverCli, discoverClis, isCliProvider, saveManual } from './runner/cli-commands.js';
 import { TopicService, TaskService, TagService, ChangeService } from './application/workspace.js';
@@ -261,7 +262,7 @@ app.delete('/api/settings/cli/:provider', async (req, res, next) => {
     send(res, await clearManual(provider));
   } catch (error) { next(error); }
 });
-const settingsBody = z.object({ baseUrl: z.string().trim().min(1), model: z.string().trim().min(1), apiKey: z.string().optional(), contextWindow: z.number().int().min(0).nullable().optional() });app.patch('/api/settings', schema(settingsBody), async (req, res, next) => {
+const settingsBody = z.object({ source: z.literal('api').optional(), baseUrl: z.string().trim().min(1), model: z.string().trim().min(1), apiKey: z.string().optional(), contextWindow: z.number().int().min(0).nullable().optional() });app.patch('/api/settings', schema(settingsBody), async (req, res, next) => {
   try { send(res, { ...await settings.save(req.body, (config) => agent.testConnection(config)), cli: await cliSettings() }); } catch (error) { next(error); }
 });
 // 上下文上限先问供应商的 /models；读不到时前端保留手填。只读不写，也不回传 Key。
@@ -269,8 +270,8 @@ const contextWindowProbeBody = z.object({ baseUrl: z.string().trim().max(2000).o
 app.post('/api/settings/context-window/probe', schema(contextWindowProbeBody), async (req, res, next) => {
   try { send(res, await settings.probeContextWindow(req.body)); } catch (error) { next(error); }
 });
-// 多套模型配置档案：一套 = 名称 + 接口地址 + Key + 模型 + 上下文；「使用中」的一套同步写回 openai_* 列。
-const profileBody = z.object({ name: z.string().trim().min(1).max(60), baseUrl: z.string().trim().min(1), model: z.string().trim().min(1), apiKey: z.string().optional(), contextWindow: z.number().int().min(0).nullable().optional() }).strict();
+// Only generic default profiles are materialized into the legacy openai_* columns.
+const profileBody = z.object({ source: z.enum(['api', 'kimi-code']).optional(), name: z.string().trim().min(1).max(60), baseUrl: z.string().trim().min(1), model: z.string().trim().min(1), apiKey: z.string().optional(), contextWindow: z.number().int().min(0).nullable().optional() }).strict();
 const profileUpdateBody = profileBody.partial();
 app.post('/api/settings/profiles', schema(profileBody), async (req, res, next) => {
   try { send(res, await settings.saveProfile(req.body, (config) => agent.testConnection(config))); } catch (error) { next(error); }
@@ -336,7 +337,9 @@ app.post('/api/push/test', async (_req, res, next) => {
   try { send(res, await sendTestPush('测试推送', 'Dovun 推送通道已就绪。')); } catch (error) { next(error); }
 });
 
+const subscriptionProfileId = z.string().min(1).max(80).optional();
 const chatBody = z.object({
+  subscriptionProfileId,
   conversationId: z.string().min(1).optional(),
   identityId: z.enum(['work', 'study']).optional(),
   message: z.string().trim().min(1),
@@ -353,6 +356,7 @@ const sse = (res: Response, event: string, data: unknown) => {
   if (!res.destroyed && !res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(translatePayload(data, res.locals.locale))}\n\n`);
 };
 const contextPreviewBody = z.object({
+  subscriptionProfileId,
   learningMapId: z.string().min(1).max(200).nullable().optional(),
   conversationId: z.string().min(1).optional(),
   identityId: z.enum(['work', 'study']).optional(),
@@ -368,9 +372,15 @@ app.post('/api/chat', schema(chatBody), async (req, res) => {
   res.status(200).set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   res.flushHeaders?.();
   let closed = false;
-  res.on('close', () => { if (!res.writableEnded) closed = true; });
+  const live = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) { closed = true; live.abort(); } });
   try {
-    for await (const event of agent.chatStream(req.body)) {
+    const { subscriptionProfileId, ...input } = req.body;
+    if (subscriptionProfileId && isReplicaRequest(req)) {
+      throw Object.assign(new Error('请直接登录工作区，在助手中使用个人套餐'), { code: 'KIMI_INTERACTIVE_ONLY' });
+    }
+    const selection = subscriptionProfileId ? { profileId: subscriptionProfileId, signal: live.signal } : undefined;
+    for await (const event of agent.chatStream(input, selection)) {
       if (closed) return;
       sse(res, event.type, event);
     }

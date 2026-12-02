@@ -1,13 +1,14 @@
+import { assertGenericModelTarget, assertKimiCodeProfile, type ModelSource } from '../domain/kimi-code.js';
 import { randomUUID } from 'node:crypto';
 import { defaultMobileNavigationJson } from '../domain/mobile-navigation.js';
 import { prisma } from '../infrastructure/prisma.js';
 import { localize } from '../i18n/index.js';
 import { fetchModelCatalog, probeModelWindow, type ModelCatalog, type ModelWindowProbe } from './model-window.js';
 
-export type ModelConfig = { baseUrl: string; apiKey: string; model: string; contextWindow?: number | null };
+export type ModelConfig = { source?: ModelSource; baseUrl: string; apiKey: string; model: string; contextWindow?: number | null };
 /** One saved provider config in `model_profiles_json`; the API key stays server-side like the legacy row. */
-export type StoredModelProfile = { id: string; name: string; baseUrl: string; apiKey: string; model: string; contextWindow: number | null };
-export type PublicModelProfile = { id: string; name: string; baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null };
+export type StoredModelProfile = { source?: ModelSource; id: string; name: string; baseUrl: string; apiKey: string; model: string; contextWindow: number | null };
+export type PublicModelProfile = { source?: ModelSource; id: string; name: string; baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null };
 export type PublicSettings = { baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null; profiles: PublicModelProfile[]; activeProfileId: string };
 /** 0 / empty means unknown. Kept within a plausible model-window range. */
 export const CONTEXT_WINDOW_MIN = 1024;
@@ -66,6 +67,7 @@ export class SettingsService {
     const apiKey = await this.credentialsStore.read();
     if (!setting?.openaiBaseUrl || !apiKey || !setting.openaiModel) return null;
     const base = { baseUrl: setting.openaiBaseUrl, apiKey, model: setting.openaiModel, contextWindow: windowOrNull(setting.openaiContextWindow) };
+    assertGenericModelTarget(base.baseUrl, base.apiKey);
     if (!identityId || identityId === 'work') return base;
     const overrides = readAssistantIdentityJson(setting.assistantIdentityJson)[identityId];
     if (!overrides) return base;
@@ -73,7 +75,15 @@ export class SettingsService {
     // A different model must not inherit the global model's window.
     const contextWindow = windowOrNull(overrides.contextWindow) ?? (model === base.model ? base.contextWindow : null);
     const config = { baseUrl: overrides.baseUrl?.trim() || base.baseUrl, apiKey: overrides.apiKey?.trim() || base.apiKey, model, contextWindow };
+    assertGenericModelTarget(config.baseUrl, config.apiKey);
     return config.baseUrl && config.apiKey && config.model ? config : base;
+  }
+  async subscriptionProfile(id: string) {
+    const { profiles } = await this.ensureProfiles();
+    const profile = profiles.find(item => item.id === id && item.source === 'kimi-code');
+    if (!profile) throw badRequest('所选 Kimi Code 套餐配置不可用，请重新选择');
+    assertKimiCodeProfile(profile);
+    return profile;
   }
   /** Window for the model a given identity actually calls; null when unknown. */
   async contextWindow(identityId?: string) { return (await this.credentials(identityId))?.contextWindow ?? null; }
@@ -89,19 +99,28 @@ export class SettingsService {
     const apiKey = input.apiKey?.trim() || await this.credentialsStore.read() || '';
     if (!baseUrl || !model) throw badRequest('请先填写接口地址和模型名称');
     if (!apiKey) throw badRequest('请先填写 API Key');
+    assertGenericModelTarget(baseUrl, apiKey);
     return probeModelWindow({ baseUrl, apiKey, model });
   }
   private validateWindow(value: number | null | undefined) { if (value === undefined) return undefined; if (value === null || value === 0) return 0; if (!windowOrNull(value)) throw badRequest(`上下文上限须为 ${CONTEXT_WINDOW_MIN} 到 ${CONTEXT_WINDOW_MAX} 之间的整数，留空表示未知`); return value; }
   private validateProfileName(value: string) { const name = value.trim(); if (!name || name.length > 60) throw badRequest('配置名称不能为空且不能超过 60 个字符'); return name; }
   private newProfileId() { return `p_${randomUUID()}`; }
-  private toPublicProfile(profile: StoredModelProfile): PublicModelProfile { return { id: profile.id, name: profile.name, baseUrl: profile.baseUrl, model: profile.model, contextWindow: profile.contextWindow, apiKeyConfigured: Boolean(profile.apiKey), apiKeyMasked: this.mask(profile.apiKey) }; }
-  private resolveActiveId(profiles: StoredModelProfile[], activeId: string) { return profiles.some((profile) => profile.id === activeId) ? activeId : profiles[0]?.id ?? ''; }
+  private toPublicProfile(profile: StoredModelProfile): PublicModelProfile { return { ...(profile.source ? { source: profile.source } : {}), id: profile.id, name: profile.name, baseUrl: profile.baseUrl, model: profile.model, contextWindow: profile.contextWindow, apiKeyConfigured: Boolean(profile.apiKey), apiKeyMasked: this.mask(profile.apiKey) }; }
+  private resolveActiveId(profiles: StoredModelProfile[], activeId: string) {
+    const defaults = profiles.filter(profile => !profile.source || profile.source === 'api');
+    return defaults.find(profile => profile.id === activeId)?.id ?? defaults[0]?.id ?? '';
+  }
   private async persistProfiles(profiles: StoredModelProfile[], activeProfileId: string) {
-    const data = { modelProfilesJson: JSON.stringify(profiles), activeModelProfileId: activeProfileId, updatedAt: now() };
+    const data = {
+      modelProfilesJson: JSON.stringify(profiles), activeModelProfileId: activeProfileId, updatedAt: now(),
+      ...(!activeProfileId ? { openaiBaseUrl: '', openaiModel: '', openaiApiKey: '', openaiContextWindow: 0 } : {}),
+    };
     await prisma.appSetting.upsert({ where: { id: this.id }, create: { mobileNavigationJson: defaultMobileNavigationJson, id: this.id, createdAt: now(), ...data }, update: data });
   }
   /** 把使用中的档案写回旧 openai_* 列，credentials()/contextWindow() 等既有读方零改动。 */
   private async materializeProfile(profile: StoredModelProfile) {
+    if (profile.source && profile.source !== 'api') throw badRequest('套餐配置只能在发送消息时选择');
+    assertGenericModelTarget(profile.baseUrl, profile.apiKey);
     await prisma.appSetting.upsert({
       where: { id: this.id },
       create: { mobileNavigationJson: defaultMobileNavigationJson, id: this.id, openaiBaseUrl: profile.baseUrl, openaiApiKey: profile.apiKey, openaiModel: profile.model, openaiContextWindow: profile.contextWindow ?? 0, createdAt: now(), updatedAt: now() },
@@ -124,23 +143,33 @@ export class SettingsService {
       throw Object.assign(error instanceof Error ? error : new Error('模型连接测试失败'), { status: 502, code: 'SETTINGS_CONNECTION_FAILED' });
     }
   }
-  /** 保存一套配置：先测试后写入；更新时 Key 留空保持原值；首条档案自动成为使用中。 */
-  async saveProfile(input: { profileId?: string; name?: string; baseUrl: string; model: string; apiKey?: string; contextWindow?: number | null }, testConnection: (config: ModelConfig) => Promise<void>) {
+  /** 通用配置先测试；套餐只校验格式，不占用额度，也不写入默认凭据。 */
+  async saveProfile(input: { source?: ModelSource; profileId?: string; name?: string; baseUrl: string; model: string; apiKey?: string; contextWindow?: number | null }, testConnection: (config: ModelConfig) => Promise<void>) {
     const { profiles, activeProfileId } = await this.ensureProfiles();
     const existing = input.profileId ? profiles.find((profile) => profile.id === input.profileId) : undefined;
     if (input.profileId && !existing) throw badRequest('配置不存在或已被删除');
     const name = input.name !== undefined ? this.validateProfileName(input.name) : existing?.name ?? '默认配置';
     // 部分更新（如卡片上只换模型）：缺省字段沿用已存值；新建必须给全。
-    const baseUrl = input.baseUrl !== undefined || !existing ? this.normalizeBaseUrl(input.baseUrl ?? '') : existing.baseUrl;
+    const source = input.source ?? existing?.source ?? 'api';
+    if (source !== 'api' && source !== 'kimi-code') throw badRequest('不支持此模型配置来源');
+    if (existing && source !== (existing.source ?? 'api')) throw badRequest('修改来源请新建配置');
+    const draftUrl = input.baseUrl ?? existing?.baseUrl ?? '';
+    const baseUrl = source === 'kimi-code' ? draftUrl : this.normalizeBaseUrl(draftUrl);
     const model = input.model !== undefined || !existing ? this.validateModel(input.model ?? '') : existing.model;
     const apiKey = input.apiKey?.trim() || existing?.apiKey || '';
     if (!apiKey) throw badRequest('首次配置必须提供 API Key');
     this.validateKey(apiKey);
     const contextWindow = input.contextWindow === undefined ? existing?.contextWindow ?? null : windowOrNull(this.validateWindow(input.contextWindow)) ?? null;
-    await this.testOrThrow(testConnection, { baseUrl, apiKey, model });
-    const next: StoredModelProfile = { id: existing?.id ?? this.newProfileId(), name, baseUrl, apiKey, model, contextWindow };
+    const next: StoredModelProfile = { ...(source === 'kimi-code' ? { source } : {}), id: existing?.id ?? this.newProfileId(), name, baseUrl, apiKey, model, contextWindow };
+    if (source === 'kimi-code') {
+      if (existing && baseUrl !== existing.baseUrl && !input.apiKey?.trim()) throw badRequest('更换地区时请重新填写该地区的套餐密钥');
+      assertKimiCodeProfile(next);
+    } else {
+      assertGenericModelTarget(baseUrl, apiKey);
+      await this.testOrThrow(testConnection, { baseUrl, apiKey, model });
+    }
     const nextProfiles = existing ? profiles.map((profile) => (profile.id === next.id ? next : profile)) : [...profiles, next];
-    const nextActive = nextProfiles.some((profile) => profile.id === activeProfileId) ? activeProfileId : nextProfiles[0].id;
+    const nextActive = this.resolveActiveId(nextProfiles, activeProfileId);
     await this.persistProfiles(nextProfiles, nextActive);
     if (next.id === nextActive) await this.materializeProfile(next);
     return this.getPublic();
@@ -148,17 +177,22 @@ export class SettingsService {
   async deleteProfile(profileId: string) {
     const { profiles, activeProfileId } = await this.ensureProfiles();
     if (!profiles.some((profile) => profile.id === profileId)) throw badRequest('配置不存在或已被删除');
-    if (profiles.length <= 1) throw badRequest('至少保留一套配置');
+    if (profiles.length === 1 && profileId === activeProfileId) throw badRequest('至少保留一套配置');
     const nextProfiles = profiles.filter((profile) => profile.id !== profileId);
-    const nextActive = activeProfileId === profileId ? nextProfiles[0].id : activeProfileId;
+    const nextActive = this.resolveActiveId(nextProfiles, activeProfileId);
+    const replacement = activeProfileId === profileId ? nextProfiles.find(p => p.id === nextActive) : undefined;
+    if (replacement) assertGenericModelTarget(replacement.baseUrl, replacement.apiKey);
     await this.persistProfiles(nextProfiles, nextActive);
-    if (activeProfileId === profileId) await this.materializeProfile(nextProfiles[0]);
+    if (replacement) await this.materializeProfile(replacement);
+    else if (profileId === activeProfileId) await this.credentialsStore.clear();
     return this.getPublic();
   }
   async activateProfile(profileId: string) {
     const { profiles } = await this.ensureProfiles();
     const profile = profiles.find((item) => item.id === profileId);
     if (!profile) throw badRequest('配置不存在或已被删除');
+    if (profile.source && profile.source !== 'api') throw badRequest('套餐配置只能在发送消息时选择');
+    assertGenericModelTarget(profile.baseUrl, profile.apiKey);
     await this.persistProfiles(profiles, profile.id);
     await this.materializeProfile(profile);
     return this.getPublic();
@@ -176,17 +210,20 @@ export class SettingsService {
   /** 服务端代理供应商的 GET /models：显式 Key > 指定档案 Key > 使用中档案 Key。 */
   async fetchModelCatalog(input: { baseUrl?: string; apiKey?: string; profileId?: string } = {}): Promise<ModelCatalog> {
     const { profiles, activeProfileId } = await this.ensureProfiles();
-    const active = profiles.find((profile) => profile.id === (input.profileId || activeProfileId)) ?? profiles[0];
+    const active = profiles.find((profile) => profile.id === (input.profileId || activeProfileId));
+    if (input.profileId && !active) throw badRequest('配置不存在或已被删除');
+    if (active?.source === 'kimi-code') throw badRequest('套餐模型 ID 请按会员权益手动填写');
     const baseUrl = input.baseUrl?.trim() ? this.normalizeBaseUrl(input.baseUrl) : active?.baseUrl ?? '';
     if (!baseUrl) throw badRequest('请先填写接口地址');
     const apiKey = input.apiKey?.trim() || profiles.find((profile) => profile.id === input.profileId)?.apiKey || active?.apiKey || '';
     if (!apiKey) throw badRequest('请先填写 API Key');
+    assertGenericModelTarget(baseUrl, apiKey);
     return fetchModelCatalog({ baseUrl, apiKey });
   }
   /** 旧客户端的整份保存：写进「使用中」的档案；全新库则建立默认档案。 */
   async save(input: { baseUrl: string; model: string; apiKey?: string; contextWindow?: number | null }, testConnection: (config: ModelConfig) => Promise<void>) {
-    const { profiles, activeProfileId } = await this.ensureProfiles();
-    return profiles.length ? this.saveProfile({ profileId: activeProfileId, baseUrl: input.baseUrl, model: input.model, apiKey: input.apiKey, contextWindow: input.contextWindow }, testConnection) : this.saveProfile({ name: '默认配置', ...input }, testConnection);
+    const { activeProfileId } = await this.ensureProfiles();
+    return activeProfileId ? this.saveProfile({ profileId: activeProfileId, baseUrl: input.baseUrl, model: input.model, apiKey: input.apiKey, contextWindow: input.contextWindow }, testConnection) : this.saveProfile({ name: '默认配置', ...input }, testConnection);
   }
   async clearApiKey() {
     const { profiles, activeProfileId } = await this.ensureProfiles();

@@ -84,7 +84,7 @@ export function useSettingsCategoryHints(): Record<SettingsCategory, string> {
 
   return {
     model: join([
-      data ? (configured ? data.model : t('layout.hints.noModel')) : null,
+      data ? (configured ? data.model : data.profiles?.some(p => p.source === 'kimi-code') ? t('modelSettings.subscription') : t('layout.hints.noModel')) : null,
       imageSearch.data ? (imageSearch.data.configured ? t('layout.hints.imageSearchOn') : t('layout.hints.imageSearchOff')) : null,
       webSearch.data ? (webSearch.data.configured ? t('layout.hints.webSearchOn') : t('layout.hints.webSearchOff')) : null,
     ]),

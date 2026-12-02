@@ -1,8 +1,7 @@
 import { prisma } from '../infrastructure/prisma.js';
 
 /**
- * Private chain-of-thought retained only for the official DeepSeek thinking +
- * tools replay contract. It is stored outside `messages.parts_json` so normal
+ * Private chain-of-thought retained for supported thinking-model tool calls. It is stored outside `messages.parts_json` so normal
  * message snapshots, APIs and exports never contain it.
  *
  * A record is scoped by route, model and assistant identity. The adapter only

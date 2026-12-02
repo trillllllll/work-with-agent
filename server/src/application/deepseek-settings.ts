@@ -1,3 +1,4 @@
+import { assertGenericModelTarget } from '../domain/kimi-code.js';
 import { defaultMobileNavigationJson } from '../domain/mobile-navigation.js';
 import { prisma } from '../infrastructure/prisma.js';
 
@@ -10,6 +11,7 @@ async function modelFallbackKey(): Promise<string> {
   try {
     const setting = await prisma.appSetting.findUnique({ where: { id: 'default' }, select: { openaiBaseUrl: true, openaiApiKey: true } });
     if (!setting?.openaiApiKey) return '';
+    assertGenericModelTarget(setting.openaiBaseUrl, setting.openaiApiKey);
     const host = new URL(setting.openaiBaseUrl.trim()).host;
     return host === 'api.deepseek.com' ? setting.openaiApiKey : '';
   } catch { return ''; }
@@ -19,10 +21,9 @@ export type WebSearchSettings = { provider: 'deepseek'; configured: boolean; key
 
 export async function deepseekKey(): Promise<string> {
   const env = envKey();
-  if (env) return env;
-  const stored = await prisma.appSetting.findUnique({ where: { id: 'default' }, select: { deepseekApiKey: true } });
-  if (stored?.deepseekApiKey) return stored.deepseekApiKey;
-  return modelFallbackKey();
+  const key = env || (await prisma.appSetting.findUnique({ where: { id: 'default' }, select: { deepseekApiKey: true } }))?.deepseekApiKey || await modelFallbackKey();
+  assertGenericModelTarget('https://api.deepseek.com', key);
+  return key;
 }
 
 export async function webSearchSettings(): Promise<WebSearchSettings> {
@@ -36,6 +37,7 @@ export async function webSearchSettings(): Promise<WebSearchSettings> {
 
 export async function saveDeepseekKey(value: string) {
   if (envKey()) throw Object.assign(new Error('联网搜索密钥由环境变量管理，请修改对应配置'), { status: 409 });
+  assertGenericModelTarget('https://api.deepseek.com', value);
   const timestamp = new Date().toISOString();
   await prisma.appSetting.upsert({ where: { id: 'default' }, create: { mobileNavigationJson: defaultMobileNavigationJson, id: 'default', deepseekApiKey: value.trim(), createdAt: timestamp, updatedAt: timestamp }, update: { deepseekApiKey: value.trim(), updatedAt: timestamp } });
   return webSearchSettings();

@@ -138,14 +138,19 @@ function toUpstream(message: ModelMessage, includeReasoning: boolean): ModelMess
  */
 export function prepareReplayForUpstream(
   messages: ModelMessage[],
-  options: { includeTools: boolean; baseUrl: string; model?: string; identityId?: string },
+  options: { includeTools: boolean; baseUrl: string; model?: string; identityId?: string; subscriptionScope?: string },
 ) {
-  const route = options.includeTools ? officialReasoningRoute(options.baseUrl) : undefined;
+  const route = options.includeTools ? options.subscriptionScope ?? officialReasoningRoute(options.baseUrl) : undefined;
   const scope: ReasoningReplayScope | undefined = route && options.model && options.identityId
     ? { route, model: options.model, identityId: options.identityId }
     : undefined;
   if (!scope) return { messages: messages.map(message => toUpstream(message, false)) };
   const replay = prepareToolReplay(messages, scope);
+  // Kimi's thinking models require the original reasoning on tool calls.
+  // https://www.kimi.com/code/docs/en/kimi-code/error-reference.html
+  if (options.subscriptionScope && replay.disableThinking) {
+    throw Object.assign(new Error('Kimi Code 工具回合缺少原始推理记录，请重新发送消息'), { code: 'KIMI_TOOL_PROTOCOL' });
+  }
   return {
     messages: replay.messages.map(message => toUpstream(message, hasReplayableReasoning(message, scope))),
     ...(replay.disableThinking ? { thinking: { type: 'disabled' as const } } : {}),

@@ -77,6 +77,8 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     inputRef.current = typeof action === 'function' ? (action as (current: string) => string)(inputRef.current) : action;
     return setInputState(action);
   }) as typeof setInputState;
+  // null requires a new model choice for a recovered subscription draft.
+  const [subscriptionProfileId, setSubscriptionProfileId] = useState<string | null>(restoredComposer.snapshot?.refusedRequest?.needsModelChoice ? null : '');
   const [sendSeq, setSendSeq] = useState(0);
   const [conversationId, setConversationId] = useState<string>(() => restoredComposer.snapshot?.conversationId ?? chatStorage.get('conversationId') ?? '');
   // The topic this study conversation is bound to (server-owned). A new conversation starts on the current topic.
@@ -118,7 +120,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
   const [unresolvedApprovalIds, setUnresolvedApprovalIds] = useState<string[]>([]);
   const [pausedRun, setPausedRun] = useState<{ id: string; reason: string } | null>(null);
   const [referencedApproval, setReferencedApproval] = useState<{ id: string; title: string } | null>(restoredComposer.snapshot?.referencedApproval??null);
-  const refusedRequest = useRef<{ message: string; context: NonNullable<ChatMessage['context']>; reference: typeof referencedApproval } | null>(restoredComposer.snapshot?.refusedRequest??null);
+  const refusedRequest = useRef<ChatComposerSnapshot['refusedRequest']>(restoredComposer.snapshot?.refusedRequest??null);
   const library = useLibrarySnapshot();
   const [pinnedContext, setPinnedContext] = useState<ChatContextV3 | null>(restoredComposer.snapshot?.pinnedContext??null);
   const [attachments, setAttachments] = useState<ChatAttachment[]>(restoredComposer.snapshot?.attachments??[]);
@@ -205,6 +207,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     // Restore synchronously. A following askAssistant event appends to this identity's
     // composer and cannot be erased later by an asynchronous history response.
     loadGeneration.current++;newConversationRef.current='';seenEvents.current.clear();snapshotWatermarks.current={};
+    setSubscriptionProfileId(saved?.refusedRequest?.needsModelChoice ? null : '');
     conversationRef.current=nextConversationId;setConversationId(conversationRef.current);
     setInput(saved?.input??'');attachmentsRef.current=saved?.attachments??[];setAttachments(attachmentsRef.current);setPinnedContext(saved?.pinnedContext??null);setReferencedApproval(saved?.referencedApproval??null);
     // Each identity keeps its own loaded pages; another conversation's rows never carry over.
@@ -523,8 +526,8 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
   const previewSeq = useRef(0);
   // Keyed on the newest message so loading older pages does not re-estimate the next send.
   const tail = messages.length ? messages[messages.length - 1] : undefined;
-  const previewKey = JSON.stringify([input, conversationId, identityId, webSearchEnabled, referencedApproval?.id ?? null, tail?.id ? `${tail.id}:${tail.status ?? ''}` : messages.length, context ?? null]);
-  const previewScope = JSON.stringify([editorRuntime?.scopeKey, identityId, conversationId]);
+  const previewKey = JSON.stringify([subscriptionProfileId, input, conversationId, identityId, webSearchEnabled, referencedApproval?.id ?? null, tail?.id ? `${tail.id}:${tail.status ?? ''}` : messages.length, context ?? null]);
+  const previewScope = JSON.stringify([editorRuntime?.scopeKey, identityId, conversationId, subscriptionProfileId]);
   const contextPreview = busy ? submittedPreview : draftPreview?.scope === previewScope ? draftPreview.stats : null;
   useEffect(() => {
     const seq = ++previewSeq.current;
@@ -534,7 +537,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     let expiry: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
       expiry = setTimeout(() => controller.abort(), 15_000);
-      const body = { conversationId: conversationRef.current || undefined, identityId: identityIdRef.current, message: inputRef.current, learningMapId: identityIdRef.current === 'study' && !conversationRef.current ? readCurrentTopic(instanceScope.current) || undefined : undefined, webSearchEnabled: webSearchEnabledRef.current, context: buildRequestContext(referencedApproval) };
+      const body = { subscriptionProfileId: subscriptionProfileId || undefined, conversationId: conversationRef.current || undefined, identityId: identityIdRef.current, message: inputRef.current, learningMapId: identityIdRef.current === 'study' && !conversationRef.current ? readCurrentTopic(instanceScope.current) || undefined : undefined, webSearchEnabled: webSearchEnabledRef.current, context: buildRequestContext(referencedApproval) };
       api<ContextUsage>('/api/chat/context-preview', { method: 'POST', body: JSON.stringify(body), signal: controller.signal })
         .then((stats) => { if (!controller.signal.aborted && seq === previewSeq.current) setDraftPreview({ scope: previewScope, key: previewKey, stats }); })
         .catch(() => { if (seq === previewSeq.current) setDraftPreview(null); })
@@ -550,10 +553,11 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     const reference = referencedApproval;
     if (!scopeCurrent() || !message || busyRef.current || mutatingRef.current) return;
     if (pendingRequestKey.current) { setInterrupted(true); onErrorRef.current(tRef.current('errors.pendingRequest')); return; }
+    if (subscriptionProfileId === null) { onErrorRef.current(tRef.current('settings:modelSettings.reselectModel')); return; }
     const requestKey = crypto.randomUUID();
     const requestContext = buildRequestContext(reference);
     const startingTopic = !conversationRef.current && identityIdRef.current === 'study' ? readCurrentTopic(instanceScope.current) : '';
-    const requestBody = { conversationId: conversationRef.current || undefined, identityId: identityIdRef.current, message, requestKey, context: requestContext, ...(startingTopic ? { learningMapId: startingTopic } : {}) };
+    const requestBody = { subscriptionProfileId: subscriptionProfileId || undefined, conversationId: conversationRef.current || undefined, identityId: identityIdRef.current, message, requestKey, context: requestContext, ...(startingTopic ? { learningMapId: startingTopic } : {}) };
     // Store the exact body before sending. Replays must retain both the key and its original context.
     const storedBody = JSON.stringify(requestBody);
     try {
@@ -601,6 +605,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
       }
       clearPendingRequest();
       if (accepted && !receivedError) {
+        setSubscriptionProfileId('');
         const sentIds = new Set(requestContext.schemaVersion === 3 ? requestContext.attachments.map((item) => item.id) : []);
         setAttachments((current) => current.filter((item) => !sentIds.has(item.id)));
         setReferencedApproval((current) => current?.id === reference?.id ? null : current);
@@ -622,6 +627,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
           await trackRun(runId, lastSeq);
           await reloadConversation(conversationRef.current, true);
           clearPendingRequest();
+          setSubscriptionProfileId('');
           setInterrupted(false);
           const sentIds = new Set(requestContext.schemaVersion === 3 ? requestContext.attachments.map((item) => item.id) : []);
           setAttachments((current) => current.filter((item) => !sentIds.has(item.id)));
@@ -637,7 +643,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
           return next;
         });
         if (rejected) {
-          refusedRequest.current = { message, context: requestContext, reference };
+          refusedRequest.current = { message, context: requestContext, reference, ...(subscriptionProfileId ? { needsModelChoice: true } : {}) };
           // The server explicitly refused the request (pending state already cleared), so the
           // original is known-unsent: restore it for an immediate resend. With a newer draft
           // typed meanwhile, keep the optimistic message in the thread instead as the original's
@@ -783,6 +789,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     if (busyRef.current || mutatingRef.current || id === conversationRef.current) return;
     if (pendingRequestKey.current) { onErrorRef.current(tRef.current('errors.retryBeforeSwitch')); return; }
     topicSelectionGeneration.current++;
+    setSubscriptionProfileId('');
     // Keep the current composer draft and explicit references when browsing history.
     refusedRequest.current=null;
     activeRunId.current = '';
@@ -827,6 +834,11 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     try { body = JSON.parse(pendingRequestBody.current); }
     catch { throw new Error(tRef.current('errors.requestMissingLocally')); }
     if (!body || body.requestKey !== key || typeof body.message !== 'string' || !body.context || typeof body.context !== 'object') throw new Error(tRef.current('errors.requestIncomplete'));
+    if (body.subscriptionProfileId) {
+      setSubscriptionProfileId(null);
+      clearPendingRequest();
+      throw new Error(tRef.current('settings:modelSettings.resendSubscription'));
+    }
     // A POST may never have reached the server. Its unique request key makes this exact replay idempotent.
     let runId = ''; let rejection = '';
     try {
@@ -864,7 +876,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
           // A later reconnect may also learn that the original never entered the run queue.
           try {
             const body = JSON.parse(originalBody);
-            refusedRequest.current = { message: body.message, context: body.context, reference: referencedApproval };
+            refusedRequest.current = { message: body.message, context: body.context, reference: referencedApproval, ...(body.subscriptionProfileId ? { needsModelChoice: true } : {}) };
             if (!inputRef.current.trim()) setInput(body.message);
           } catch { /* Keep the explicit error if the saved request is malformed. */ }
         }
@@ -917,6 +929,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     if(pendingRequestKey.current||unknownApprovalIds.length||unresolvedApprovalIds.length){onErrorRef.current(tRef.current('errors.retryBeforeSwitch'));return;}
     activeRunId.current = '';
     refusedRequest.current = null;
+    setSubscriptionProfileId('');
     clearPendingRequest();
     loadGeneration.current++;
     topicSelectionGeneration.current++;
@@ -941,5 +954,5 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
   };
 
   startNewRef.current = startNew;
-  return { draftStorageFailed, hasLegacyPending:chatStorage.hasLegacyPending(), legacyPendingMessage:chatStorage.legacyPending(), activeRunId: busy ? activeRunId.current : undefined, contextStats, contextPreview, stop, stopping, switchIdentity, switchingBlocked, selectConversation, addMaterial, context, pinned: Boolean(pinnedContext) && !contextCleared, contextCleared, pinContext, clearContext, attachments, removeAttachment: (id: string) => setAttachments((current) => current.filter((item) => item.id !== id)), conversationId, conversationTopic, selectTopic, selectedTopicId, messages, approvals, history: historyView, loadOlder, busy, interrupted, input, setInput, sendSeq, send, retry, startNew, resume, refreshApprovals, approve, reject, executingApprovalId, decisionPhase, unknownApprovalIds, unresolvedApprovalIds, pausedRun, referencedApproval, clearReference: () => setReferencedApproval(null), showRepreview, webSearchEnabled, setWebSearch };
+  return { subscriptionProfileId, setSubscriptionProfileId, draftStorageFailed, hasLegacyPending:chatStorage.hasLegacyPending(), legacyPendingMessage:chatStorage.legacyPending(), activeRunId: busy ? activeRunId.current : undefined, contextStats, contextPreview, stop, stopping, switchIdentity, switchingBlocked, selectConversation, addMaterial, context, pinned: Boolean(pinnedContext) && !contextCleared, contextCleared, pinContext, clearContext, attachments, removeAttachment: (id: string) => setAttachments((current) => current.filter((item) => item.id !== id)), conversationId, conversationTopic, selectTopic, selectedTopicId, messages, approvals, history: historyView, loadOlder, busy, interrupted, input, setInput, sendSeq, send, retry, startNew, resume, refreshApprovals, approve, reject, executingApprovalId, decisionPhase, unknownApprovalIds, unresolvedApprovalIds, pausedRun, referencedApproval, clearReference: () => setReferencedApproval(null), showRepreview, webSearchEnabled, setWebSearch };
 }

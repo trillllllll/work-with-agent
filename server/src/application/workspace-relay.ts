@@ -119,6 +119,10 @@ export async function relayBoundWorkspace(req: Request, res: Response, next: Nex
   try {
     if (!bearer) { await requireOwner(req); ownerAuthenticated = true; }
     if (modelSettings === 'unsupported') throw new DomainError('MODEL_SETTINGS_ROUTE_UNSUPPORTED', '配对后的模型设置只支持已开放的云端操作', 405);
+    // Older hubs may ignore an unknown chat field and use their metered default.
+    if (req.method === 'POST' && /^\/api\/chat\/?$/i.test(path) && req.body?.subscriptionProfileId) {
+      throw new DomainError('KIMI_INTERACTIVE_ONLY', '请直接登录工作区，在助手中使用个人套餐', 409);
+    }
     const sendsBody = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     const writing = sendsBody && !isReadOnlyRelayPost(req.method, path);
     const requiresTaskSync = writing && !bearer && modelSettings !== 'hub'

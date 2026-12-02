@@ -3,6 +3,18 @@ import {createChatStorage, type ChatComposerSnapshot} from './chat-storage.js';
 class MemoryStorage implements Storage{private rows=new Map<string,string>();get length(){return this.rows.size;}clear(){this.rows.clear();}getItem(key:string){return this.rows.get(key)??null;}key(index:number){return [...this.rows.keys()][index]??null;}removeItem(key:string){this.rows.delete(key);}setItem(key:string,value:string){this.rows.set(key,value);}}
 const composer=(input:string):ChatComposerSnapshot=>({schemaVersion:1,conversationId:`conversation-${input}`,input,attachments:[{id:`attachment-${input}`,kind:'draft',title:input,text:`reference-${input}`,unsaved:true}],pinnedContext:null,referencedApproval:null,webSearchEnabled:false,webSearchPending:false,refusedRequest:null});
 describe('workspace chat storage',()=>{
+  it('restores the model-choice requirement for an unsent subscription draft', () => {
+    const storage = new MemoryStorage();
+    const draft = composer('Synthetic recovered draft');
+    draft.refusedRequest = {
+      message: draft.input, reference: null, needsModelChoice: true,
+      context: { schemaVersion: 2, page: 'chat', scope: { kind: 'all' }, taskId: null, materialId: null,
+        selectedTaskIds: [], taskFilter: null, timeZone: 'UTC', referencedApprovalId: null },
+    };
+    createChatStorage('synthetic', storage).writeComposer('work', draft);
+    const restored = createChatStorage('synthetic', storage).readComposer('work');
+    expect(restored.snapshot?.refusedRequest).toEqual(draft.refusedRequest);
+  });
   it('keeps rendering possible with unavailable storage but refuses an undurable send snapshot',()=>{
     const storage=new MemoryStorage();storage.getItem=()=>{throw new Error('Storage disabled');};
     const chat=createChatStorage('a',storage);

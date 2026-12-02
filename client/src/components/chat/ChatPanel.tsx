@@ -57,7 +57,8 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
   const { t } = useTranslation('chat');
   const action = usePlatformAction();
   const settings = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/api/settings') });
-  const configured = Boolean(settings.data?.model && settings.data?.baseUrl && settings.data?.apiKeyConfigured);
+  const selectedSubscription = settings.data?.profiles?.find(p => p.id === chat.subscriptionProfileId && p.source === 'kimi-code');
+  const configured = chat.subscriptionProfileId === null ? false : chat.subscriptionProfileId ? Boolean(selectedSubscription) : Boolean(settings.data?.model && settings.data?.baseUrl && settings.data?.apiKeyConfigured);
   const [drafting, setDrafting] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [inputToolsOpen, setInputToolsOpen] = useState(false);
@@ -118,7 +119,8 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
   const pending = workV2 ? pendingDecisions(approvals) : [];
   const newTopic = () => { if (chat.switchingBlocked) return; startNew(); setTopicId(''); setInput(t('studyTopic.newPrompt')); };
   const conversationNotice = <>
-      {!settings.isLoading && !settings.error && !configured && <p className="shrink-0 px-4 py-2 text-xs text-muted-foreground">{t('chatPanel.configureModel')} <a className="font-medium text-brand-link underline-offset-4 hover:underline" href={`#${settingsHash('model')}`}>{t('chatPanel.configureModelAction')}</a></p>}
+      {chat.subscriptionProfileId === null && <p className="shrink-0 px-4 py-2 text-xs text-muted-foreground">{t('settings:modelSettings.reselectModel')}</p>}
+      {chat.subscriptionProfileId !== null && !settings.isLoading && !settings.error && !configured && <p className="shrink-0 px-4 py-2 text-xs text-muted-foreground">{settings.data?.profiles?.some(p => p.source === 'kimi-code') ? t('settings:modelSettings.selectHint') : t('chatPanel.configureModel')} <a className="font-medium text-brand-link underline-offset-4 hover:underline" href={`#${settingsHash('model')}`}>{t('chatPanel.configureModelAction')}</a></p>}
       {chat.draftStorageFailed&&<p role="alert" className="mx-3 shrink-0 rounded-lg border border-destructive/30 p-3 text-xs text-destructive">{t('errors.draftStorageFailed')}</p>}
       {chat.hasLegacyPending&&<p role="status" className="mx-3 shrink-0 rounded-lg border p-3 text-xs text-muted-foreground">{t('chatPanel.legacyPendingHint')}</p>}
       {pausedRun && ['new_user_message', 'interrupted', 'round_limit'].includes(pausedRun.reason) && (
@@ -192,7 +194,8 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
       composerLead={<>
         <span className="sr-only">{chat.contextCleared ? t('chatPanel.noReference') : chat.context?.label}</span>
         {workV2 && pending.length > 0 && <p className="assistant-v2-pending" data-testid="assistant-pending-decisions">{t('chatPanel.pendingDecisions', { count: pending.length })}<Button type="button" variant="link" size="bare" onClick={() => window.dispatchEvent(new CustomEvent('dovun-locate-approval', { detail: { approvalId: pending[0].approvalId } }))}>{t('chatPanel.viewPending')}</Button></p>}
-        <ComposerAttachments items={pendingItems} />
+        {chat.subscriptionProfileId && <p className="px-3 text-xs text-muted-foreground">{t('settings:modelSettings.nextTurn', { name: selectedSubscription?.name ?? t('settings:modelSettings.selectionMissing') })}</p>}
+      <ComposerAttachments items={pendingItems} />
       </>}
       composer={<ChatComposer input={input} busy={busy} reference={referencedApproval} onChange={setInput} onSend={send} placeholder={messages.length ? t('composer.continuePlaceholder') : t('composer.placeholder')} onStop={() => void chat.stop()} stopping={chat.stopping}
         tools={<ComposerToolsButton ref={toolsTrigger} testId="assistant-input-tools" open={inputToolsOpen} indicator={materialCount > 0} title={chat.contextCleared ? t('chatPanel.noReference') : chat.context?.label} onClick={() => setInputToolsOpen(true)} />}
@@ -209,7 +212,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
             </div>
           </ConversationSheetSection>
           <ConversationSheetSection label={t('chatPanel.generationGroup')}>
-            <div className="flex min-w-0 flex-wrap items-center gap-2"><ChatModelPicker settings={settings.data} disabled={busy} /><WebSearchToggle enabled={chat.webSearchEnabled} busy={busy} onToggle={chat.setWebSearch} /></div>
+            <div className="flex min-w-0 flex-wrap items-center gap-2"><ChatModelPicker settings={settings.data} disabled={busy} subscriptionProfileId={chat.subscriptionProfileId} onSubscriptionPick={chat.setSubscriptionProfileId} /><WebSearchToggle enabled={chat.webSearchEnabled} busy={busy} onToggle={chat.setWebSearch} /></div>
           </ConversationSheetSection>
         </ConversationSheet>}
         {historyOpen && <ConversationSheet title={t('chatPickers.history')} onClose={() => setHistoryOpen(false)} returnFocus={historyInHeader ? historyTrigger : moreTrigger}>
