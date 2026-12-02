@@ -29,8 +29,8 @@ export async function appendAutoMemoryAssistant(userMessageId: string, assistant
   await prisma.autoMemoryTurn.update({ where: { id: turn.id }, data: { assistantMessageIds: JSON.stringify(ids) } });
 }
 
-export async function completeAutoMemoryTurn(userMessageId: string, completedAt: string) {
-  await prisma.autoMemoryTurn.updateMany({ where: { id: userMessageId, status: 'collecting' }, data: { status: DIRECT_TURN_COMPLETE, completedAt } });
+export async function completeAutoMemoryTurn(userMessageId: string, completedAt: string, tx: Db | typeof prisma = prisma) {
+  await tx.autoMemoryTurn.updateMany({ where: { id: userMessageId, status: 'collecting' }, data: { status: DIRECT_TURN_COMPLETE, completedAt } });
 }
 
 export async function failAutoMemoryTurn(userMessageId: string, completedAt: string) {

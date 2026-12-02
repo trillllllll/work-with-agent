@@ -1,6 +1,6 @@
 import { chatAttachment, chatContextV2, chatContextV3, type ChatAttachment, type ChatContextV2, type ChatContextV3 } from '../../../server/src/domain/chat-context.js';
 
-export type ChatComposerSnapshot={schemaVersion:1;conversationId:string;input:string;attachments:ChatAttachment[];pinnedContext:ChatContextV3|null;referencedApproval:{id:string;title:string}|null;webSearchEnabled:boolean;webSearchPending:boolean;refusedRequest:{message:string;context:ChatContextV2|ChatContextV3;reference:{id:string;title:string}|null}|null};
+export type ChatComposerSnapshot={schemaVersion:1;conversationId:string;input:string;attachments:ChatAttachment[];pinnedContext:ChatContextV3|null;referencedApproval:{id:string;title:string}|null;webSearchEnabled:boolean;webSearchPending:boolean;refusedRequest:{needsModelChoice?:true;message:string;context:ChatContextV2|ChatContextV3;reference:{id:string;title:string}|null}|null};
 export type ComposerRestore={snapshot:ChatComposerSnapshot|null;incomplete:boolean;unavailable:boolean};
 const object=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
 const reference=(value:unknown)=>object(value)&&typeof value.id==='string'&&typeof value.title==='string'?{id:value.id,title:value.title}:null;
@@ -12,7 +12,7 @@ export function validateChatComposer(value:unknown):ComposerRestore{
   if(!Array.isArray(value.attachments))incomplete=true;
   const pinned=restoredContext(value.pinnedContext);if(value.pinnedContext&&pinned?.schemaVersion!==3)incomplete=true;
   let refused:ChatComposerSnapshot['refusedRequest']=null;
-  if(object(value.refusedRequest)){const context=restoredContext(value.refusedRequest.context);if(typeof value.refusedRequest.message==='string'&&context)refused={message:value.refusedRequest.message,context,reference:reference(value.refusedRequest.reference)};else incomplete=true;}
+  if(object(value.refusedRequest)){const context=restoredContext(value.refusedRequest.context);if(typeof value.refusedRequest.message==='string'&&context)refused={...(value.refusedRequest.needsModelChoice===true?{needsModelChoice:true}:{}),message:value.refusedRequest.message,context,reference:reference(value.refusedRequest.reference)};else incomplete=true;}
   return {snapshot:{schemaVersion:1,conversationId:typeof value.conversationId==='string'?value.conversationId:'',input:value.input,attachments,pinnedContext:pinned?.schemaVersion===3?pinned:null,referencedApproval:reference(value.referencedApproval),webSearchEnabled:value.webSearchEnabled===true,webSearchPending:value.webSearchPending===true,refusedRequest:refused},incomplete,unavailable:false};
 }
 

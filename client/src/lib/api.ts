@@ -44,7 +44,7 @@ export type TaskActivityChange =
 export type TaskActivityEvent = { id: string; at: string; actor: { kind: 'user' | 'agent'; name: string }; action: 'create' | 'update' | 'delete' | 'restore' | 'undo'; changes: TaskActivityChange[] };
 export type CliCommandSetting = { command: string; source: 'manual' | 'auto' | 'none'; version: string; checkedAt: string; manualCommand: string; autoCommand: string; discoveredCommand: string; discoveredVersion: string; applied: boolean; message: string };
 /** 一套已保存的模型配置档案；Key 只以掩码出现，原始值留在服务端。 */
-export type ModelProfile = { id: string; name: string; baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null };
+export type ModelProfile = { source?: import('../../../server/src/domain/kimi-code.js').ModelSource; id: string; name: string; baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null };
 export type Settings = { baseUrl: string; model: string; contextWindow?: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null; profiles?: ModelProfile[]; activeProfileId?: string; cli?: { codex: CliCommandSetting; claude: CliCommandSetting }; discovered?: Record<string, CliCommandSetting> };
 export type ModelCatalogEntry = { id: string; contextWindow?: number };
 /** 服务端代理供应商 GET /models 的结果；读不到时给 reason 而不回传上游响应体。 */

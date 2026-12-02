@@ -1,3 +1,5 @@
+import { kimiCodeRegions, type ModelSource } from '../../../../server/src/domain/kimi-code.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Badge } from '@/components/ui/badge.js';
 import { useState } from 'react';
@@ -42,7 +44,7 @@ export function ModelSettings() {
   const [deleteTarget, setDeleteTarget] = useState<ModelProfile | null>(null);
   const publish = (data: Settings) => queryClient.setQueryData(['settings'], data);
   const profiles = settingsQuery.data?.profiles ?? [];
-  const active = profiles.find((profile) => profile.id === settingsQuery.data?.activeProfileId) ?? profiles[0];
+  const active = profiles.find((profile) => profile.id === settingsQuery.data?.activeProfileId);
 
   const activate = useMutation({
     mutationFn: (profile: ModelProfile) => api<Settings>(`/api/settings/profiles/${profile.id}/activate`, { method: 'POST' }),
@@ -59,7 +61,7 @@ export function ModelSettings() {
     onSuccess: (data, profile) => {
       publish(data);
       setDeleteTarget(null);
-      const fallback = profile.id === settingsQuery.data?.activeProfileId && data.activeProfileId !== profile.id;
+      const fallback = profile.id === settingsQuery.data?.activeProfileId && data.activeProfileId && data.activeProfileId !== profile.id;
       toast.success(fallback ? t('modelSettings.deletedFallbackToast', { name: data.profiles?.find((item) => item.id === data.activeProfileId)?.name ?? '' }) : t('modelSettings.deletedToast'));
     },
     onError: (error: Error) => { setDeleteTarget(null); toast.error(error.message); },
@@ -84,7 +86,7 @@ export function ModelSettings() {
       ) : (
         <>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <p className="text-xs text-muted-foreground">{profiles.length ? t('modelSettings.profilesSummary', { count: profiles.length, name: active?.name ?? '' }) : t('modelSettings.noProfilesHint')}</p>
+            <p className="text-xs text-muted-foreground">{profiles.length ? active ? t('modelSettings.profilesSummary', { count: profiles.length, name: active.name }) : t('modelSettings.noDefault') : t('modelSettings.noProfilesHint')}</p>
             <Button variant="outline" size="sm" className="ml-auto" onClick={() => setEditor({ profile: null })}>
               <Plus className="size-3.5" aria-hidden="true" />
               {t('modelSettings.createProfile')}
@@ -97,7 +99,7 @@ export function ModelSettings() {
                 profile={profile}
                 active={profile.id === active?.id}
                 busy={activate.isPending || pickModel.isPending}
-                last={profiles.length <= 1}
+                last={profile.id === active?.id && profiles.length === 1}
                 onActivate={() => activate.mutate(profile)}
                 onEdit={() => setEditor({ profile })}
                 onDuplicate={() => copy.mutate(profile)}
@@ -112,7 +114,7 @@ export function ModelSettings() {
         <ProfileEditorDialog
           profile={editor.profile}
           onClose={() => setEditor(null)}
-          onSaved={(data) => { publish(data); setEditor(null); toast.success(t('modelSettings.saved')); }}
+          onSaved={(data, subscription) => { publish(data); setEditor(null); toast.success(t(subscription ? 'modelSettings.subscriptionSaved' : 'modelSettings.saved')); }}
         />
       )}
       {deleteTarget && (
@@ -126,7 +128,7 @@ export function ModelSettings() {
           onConfirm={() => remove.mutate(deleteTarget)}
         >
           <p className="mt-3 font-mono text-xs text-muted-foreground">{deleteTarget.baseUrl} · {deleteTarget.model}</p>
-          {deleteTarget.id === active?.id && profiles.length > 1 && <p className="mt-2 text-xs text-warning">{t('modelSettings.deleteActiveWarning')}</p>}
+          {deleteTarget.id === active?.id && profiles.length > 1 && <p className="mt-2 text-xs text-warning">{t(profiles.some(p => p.id !== active?.id && p.source !== 'kimi-code') ? 'modelSettings.deleteActiveWarning' : 'modelSettings.deleteLastDefault')}</p>}
         </ConfirmDialog>
       )}
     </section>
@@ -151,7 +153,7 @@ function ProfileCard({ profile, active, busy, last, onActivate, onEdit, onDuplic
     <Surface as="article" tone="subtle" className={cn('rounded-xl p-4', active && 'border-primary/35 bg-accent/40')}>
       <header className="flex min-w-0 flex-wrap items-center gap-2">
         <h4 className="min-w-0 truncate text-[15px] font-semibold">{profile.name}</h4>
-        {active ? (
+        {profile.source === 'kimi-code' ? <Badge>{t('modelSettings.subscription')}</Badge> : active ? (
           <Badge className="shrink-0">{t('modelSettings.activeBadge')}</Badge>
         ) : (
           <Button variant="outline" size="sm" disabled={busy} onClick={onActivate}>{t('modelSettings.setActive')}</Button>
@@ -183,6 +185,7 @@ function ProfileCard({ profile, active, busy, last, onActivate, onEdit, onDuplic
         <dt className="text-xs text-muted-foreground">{t('modelSettings.model')}</dt>
         <dd className="min-w-0">
           <span className="flex items-center gap-2">
+            {profile.source === 'kimi-code' ? <span className="font-mono">{profile.model}</span> : <>
             <ModelPicker profileId={profile.id} value={profile.model} onPick={onPickModel}>
               <Button
                 type="button"
@@ -197,11 +200,12 @@ function ProfileCard({ profile, active, busy, last, onActivate, onEdit, onDuplic
               </Button>
             </ModelPicker>
             <span className="text-[11px] text-muted-foreground">{t('modelSettings.modelFetchHint')}</span>
+            </>}
           </span>
         </dd>
         <dt className="text-xs text-muted-foreground">{t('modelSettings.contextWindowLabel')}</dt>
         <dd className="min-w-0 font-mono text-[13px]">
-          {profile.contextWindow ? (
+          {profile.source === 'kimi-code' ? profile.contextWindow ? fmtWindow(profile.contextWindow) : '—' : profile.contextWindow ? (
             <Trans t={t} i18nKey="modelSettings.contextWindowValue" values={{ window: fmtWindow(profile.contextWindow) }} components={{ mono: <span className="font-mono" /> }} />
           ) : (
             <span className="text-muted-foreground">{t('modelSettings.contextWindowUnknown')}</span>
@@ -219,25 +223,28 @@ function ProfileCard({ profile, active, busy, last, onActivate, onEdit, onDuplic
 type ProfileEditorDialogProps = {
   profile: ModelProfile | null;
   onClose: () => void;
-  onSaved: (data: Settings) => void;
+  onSaved: (data: Settings, subscription: boolean) => void;
 };
 
-/** 新建 / 编辑一套配置：服务端在写入前会先做连接测试。 */
+/** Generic profiles test the connection on save. Membership is verified on an explicit chat turn. */
 function ProfileEditorDialog({ profile, onClose, onSaved }: ProfileEditorDialogProps) {
   const { t } = useTranslation('settings');
+  const [source, setSource] = useState<ModelSource>(profile?.source ?? 'api');
+  const subscription = source === 'kimi-code';
   const [nameDraft, setNameDraft] = useState(profile?.name ?? '');
   const [baseUrlDraft, setBaseUrlDraft] = useState(profile?.baseUrl ?? '');
   const [apiKeyDraft, setApiKeyDraft] = useState('');
+  const canReuseKey = Boolean(profile?.apiKeyConfigured && (!subscription || profile.baseUrl === baseUrlDraft));
   const [modelDraft, setModelDraft] = useState(profile?.model ?? '');
   const [windowDraft, setWindowDraft] = useState(profile?.contextWindow ? String(profile.contextWindow) : '');
   const save = useMutation({
     mutationFn: () => {
-      const payload = { name: nameDraft.trim(), baseUrl: baseUrlDraft.trim(), model: modelDraft.trim(), contextWindow: windowDraft.trim() ? Number(windowDraft.trim()) : null, ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}) };
+      const payload = { ...(subscription ? { source } : {}), name: nameDraft.trim(), baseUrl: baseUrlDraft.trim(), model: modelDraft.trim(), contextWindow: windowDraft.trim() ? Number(windowDraft.trim()) : null, ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}) };
       return profile
         ? api<Settings>(`/api/settings/profiles/${profile.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
         : api<Settings>('/api/settings/profiles', { method: 'POST', body: JSON.stringify({ ...payload, apiKey: apiKeyDraft.trim() }) });
     },
-    onSuccess: onSaved,
+    onSuccess: data => onSaved(data, subscription),
     onError: (error: Error) => toast.error(error.message),
   });
   // 先填接口地址和模型再读窗口；编辑已配置档案时 Key 留空则走服务端保存的那把。
@@ -255,37 +262,63 @@ function ProfileEditorDialog({ profile, onClose, onSaved }: ProfileEditorDialogP
   });
 
   return (
-    <FormDialog title={profile ? t('modelSettings.editTitle') : t('modelSettings.createTitle')} description={t('modelSettings.editorDescription')} onClose={onClose}>
+    <FormDialog title={profile ? t('modelSettings.editTitle') : t('modelSettings.createTitle')} description={t(subscription ? 'modelSettings.subscriptionHint' : 'modelSettings.editorDescription')} onClose={onClose}>
       <form onSubmit={(event) => { event.preventDefault(); if (!save.isPending) save.mutate(); }}>
+        <div className="mb-4">
+          <Label htmlFor="settings-profile-source">{t('modelSettings.source')}</Label>
+          <NativeSelect id="settings-profile-source" className="w-full" value={source} disabled={Boolean(profile) || save.isPending || probe.isPending} onChange={event => {
+            const next = event.target.value as ModelSource;
+            setSource(next);
+            setBaseUrlDraft('');
+            setApiKeyDraft('');
+            setModelDraft('');
+            setWindowDraft('');
+          }}>
+            <option value="api">{t('modelSettings.generic')}</option>
+            <option value="kimi-code">{t('modelSettings.subscription')}</option>
+          </NativeSelect>
+        </div>
         <div className="mb-4">
           <Label htmlFor="settings-profile-name">{t('modelSettings.nameLabel')}</Label>
           <Input id="settings-profile-name" required maxLength={60} value={nameDraft} onChange={(event) => setNameDraft(event.target.value)} placeholder={t('modelSettings.namePlaceholder')} />
         </div>
         <div className="mb-4">
-          <Label htmlFor="settings-profile-url">{t('modelSettings.baseUrl')}</Label>
-          <Input id="settings-profile-url" required value={baseUrlDraft} onChange={(event) => setBaseUrlDraft(event.target.value)} placeholder="https://api.openai.com/v1" className="font-mono" />
+          <Label htmlFor="settings-profile-url">{t(subscription ? 'modelSettings.region' : 'modelSettings.baseUrl')}</Label>
+          {subscription ? <>
+            <NativeSelect required id="settings-profile-url" className="w-full" value={baseUrlDraft} onChange={event => setBaseUrlDraft(event.target.value)}>
+              <option value="">{t('modelSettings.chooseRegion')}</option>
+              <option value={kimiCodeRegions.china}>{t('modelSettings.china')}</option>
+              <option value={kimiCodeRegions.overseas}>{t('modelSettings.overseas')}</option>
+            </NativeSelect>
+            {baseUrlDraft && <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{baseUrlDraft}</p>}
+          </> :
+          <Input id="settings-profile-url" required value={baseUrlDraft} onChange={(event) => setBaseUrlDraft(event.target.value)} placeholder="https://api.openai.com/v1" className="font-mono" />}
         </div>
         <div className="mb-4">
-          <Label htmlFor="settings-profile-key">{t('modelSettings.apiKey')}</Label>
+          <Label htmlFor="settings-profile-key">{t(subscription ? 'modelSettings.consoleKey' : 'modelSettings.apiKey')}</Label>
           <Input
             id="settings-profile-key"
             type="password"
+            required={subscription && !canReuseKey}
             value={apiKeyDraft}
             onChange={(event) => setApiKeyDraft(event.target.value)}
-            placeholder={profile?.apiKeyConfigured ? t('modelSettings.configuredPlaceholder', { masked: profile.apiKeyMasked ?? '' }) : t('modelSettings.enterKey')}
+            placeholder={canReuseKey ? t('modelSettings.configuredPlaceholder', { masked: profile?.apiKeyMasked ?? '' }) : t('modelSettings.enterKey')}
             autoComplete="new-password"
           />
-          {profile?.apiKeyConfigured && (
+          {subscription && <p className="mt-1.5 text-xs text-muted-foreground">
+            <a className="text-brand-link underline" href="https://www.kimi.com/code/console" target="_blank" rel="noreferrer">{t('modelSettings.console')}</a>
+          </p>}
+          {canReuseKey && (
             <p className="mt-1.5 text-xs text-muted-foreground">
-              <Trans ns="settings" i18nKey="modelSettings.currentKey" t={t} values={{ masked: profile.apiKeyMasked ?? '' }} components={{ code: <code className="font-mono text-foreground" /> }} />
+              <Trans ns="settings" i18nKey="modelSettings.currentKey" t={t} values={{ masked: profile?.apiKeyMasked ?? '' }} components={{ code: <code className="font-mono text-foreground" /> }} />
             </p>
           )}
         </div>
         <div className="mb-4">
           <Label htmlFor="settings-profile-model">{t('modelSettings.model')}</Label>
           <div className="flex gap-2">
-            <Input id="settings-profile-model" required value={modelDraft} onChange={(event) => setModelDraft(event.target.value)} placeholder="gpt-4o-mini" className="min-w-0 font-mono" />
-            <ModelPicker
+            <Input id="settings-profile-model" required value={modelDraft} onChange={(event) => setModelDraft(event.target.value)} placeholder={subscription ? "kimi-for-coding" : "gpt-4o-mini"} className="min-w-0 font-mono" />
+            {!subscription && <ModelPicker
               baseUrl={baseUrlDraft}
               apiKey={apiKeyDraft}
               profileId={profile?.apiKeyConfigured ? profile.id : undefined}
@@ -296,9 +329,9 @@ function ProfileEditorDialog({ profile, onClose, onSaved }: ProfileEditorDialogP
                 {t('modelSettings.modelFetch')}
                 <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
               </Button>
-            </ModelPicker>
+            </ModelPicker>}
           </div>
-          <p className="mt-1.5 text-xs text-muted-foreground">{t('modelSettings.modelPickerHint')}</p>
+          <p className="mt-1.5 text-xs text-muted-foreground">{t(subscription ? 'modelSettings.manualModel' : 'modelSettings.modelPickerHint')}</p>
         </div>
         <div className="mb-2">
           <Label htmlFor="settings-profile-window">{t('modelSettings.contextWindow')}</Label>
@@ -316,7 +349,7 @@ function ProfileEditorDialog({ profile, onClose, onSaved }: ProfileEditorDialogP
               aria-describedby="settings-profile-window-hint"
               className="min-w-0"
             />
-            <Button
+            {!subscription && <Button
               type="button"
               variant="outline"
               className="shrink-0"
@@ -325,15 +358,16 @@ function ProfileEditorDialog({ profile, onClose, onSaved }: ProfileEditorDialogP
             >
               {probe.isPending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
               {t('modelSettings.contextWindowFetch')}
-            </Button>
+            </Button>}
           </div>
-          <p id="settings-profile-window-hint" className="mt-1.5 text-xs text-muted-foreground">{t('modelSettings.contextWindowHint')}</p>
+          <p id="settings-profile-window-hint" className="mt-1.5 text-xs text-muted-foreground">{t(subscription ? 'modelSettings.manualWindow' : 'modelSettings.contextWindowHint')}</p>
         </div>
+        {subscription && <p id="kimi-extra-usage-note" className="mt-3 text-xs text-muted-foreground">{t('modelSettings.extraUsage')}</p>}
         <div className="mt-4 flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>{t('actions.cancel')}</Button>
-          <Button type="submit" disabled={save.isPending}>
+          <Button type="submit" disabled={save.isPending} aria-describedby={subscription ? 'kimi-extra-usage-note' : undefined}>
             {save.isPending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
-            {save.isPending ? t('modelSettings.testing') : t('modelSettings.testAndSave')}
+            {subscription ? t('modelSettings.saveSubscription') : save.isPending ? t('modelSettings.testing') : t('modelSettings.testAndSave')}
           </Button>
         </div>
       </form>

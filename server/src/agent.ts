@@ -13,7 +13,8 @@ import { ChangeService, TaskService } from './application/workspace.js';
 import { SettingsService, type ModelConfig } from './application/settings.js';
 import { ContextService, ConversationService } from './application/conversation.js';
 import { CommandService, canonical } from './application/commands.js';
-import { ownerActor, type Actor } from './application/security.js';
+import { assertGenericModelTarget, assertKimiCodeProfile } from './domain/kimi-code.js';
+import { ownerActor, serverVersion, type Actor } from './application/security.js';
 import { checkKnowledgeScope } from './application/knowledge.js';
 import { appendAutoMemoryAssistant, beginAutoMemoryTurn, completeAutoMemoryTurn, failAutoMemoryTurn } from './application/auto-memory-chat.js';
 import { prisma } from './infrastructure/prisma.js';
@@ -22,7 +23,7 @@ import { readStoredApproval, type TaskBatchPreview } from './domain/task-batch-t
 import { approveTaskBatch, prepareTaskBatch, rejectTaskBatch, taskBatchCommitError } from './application/chat-task-batch.js';
 import { builtinToolDefinitions } from './agent/capabilities.js';
 import { approveAppChanges, readEnvelope, rejectAppChanges, repreviewApproval, undoPreview, type DecisionInput } from './agent/decision.js';
-import { activeRunView, followRun, resumeRun, runEvents, runView, scheduleRun, startChat, startRunScheduler, stopRun, type ModelStream } from './agent/runs.js';
+import { activeRunView, streamChatRun, resumeRun, runEvents, runView, scheduleRun, startRunScheduler, stopRun, type ModelStream } from './agent/runs.js';
 import { approvalView } from './agent/views.js';
 import { mergeModelUsage, readOpenAIUsage, type ModelUsage, type ModelUsageFrame } from './agent/model-usage.js';
 import { prepareReplayForUpstream, officialReasoningRoute } from './agent/reasoning-replay.js';
@@ -82,7 +83,7 @@ export type ModelContentPart = { type: 'text'; text: string } | { type: 'image_u
  * replay store, never in the conversation message, API payloads, exports or
  * diagnostics. The `reasoning_*` provenance fields bind the value to the exact
  * route, model and identity that produced it; the adapter only forwards it on a
- * matching official DeepSeek request (see agent/reasoning-replay.ts). A missing
+ * matching provider and profile (see agent/reasoning-replay.ts). A missing
  * field means it was not captured.
  */
 export type ModelMessage = {
@@ -105,6 +106,22 @@ export type ModelToolDefinition = { type: 'function'; function: { name: string; 
 
 const modelError = (message: string, code = 'MODEL_ERROR') => Object.assign(new Error(message), { code });
 
+function subscriptionHttpError(status: number, limit?: SafeUpstreamError['kimiLimit']) {
+  switch (status) {
+    case 401: return modelError('Kimi Code HTTP 401 · 套餐密钥无效或已过期', 'KIMI_AUTHENTICATION');
+    case 403: return modelError('Kimi Code HTTP 403 · 请核对会员权益、模型和客户端权限', 'KIMI_PERMISSION');
+    case 429:
+      switch (limit) {
+        case 'quota': return modelError('Kimi Code HTTP 429 · 可用额度不足，请在 Kimi 查看额度详情', 'KIMI_QUOTA');
+        case 'credit': return modelError('Kimi Code HTTP 429 · 额外用量受限，请在 Kimi 查看详情', 'KIMI_EXTRA_USAGE_LIMIT');
+        case 'concurrency': return modelError('Kimi Code HTTP 429 · 已达到并发限制，请等进行中的请求结束', 'KIMI_CONCURRENCY');
+        case 'temporary': return modelError('Kimi Code HTTP 429 · 当前请求过多或服务繁忙，请稍后再试', 'KIMI_TEMPORARY_LIMIT');
+        default: return modelError('Kimi Code HTTP 429 · 请求受限，具体原因未确认', 'KIMI_LIMIT');
+      }
+    default: return modelError(`Kimi Code HTTP ${status} · 套餐请求失败`, 'KIMI_HTTP_ERROR');
+  }
+}
+
 type CallContext = { started: number; base: Pick<ModelCallRecord, 'callId' | 'trace' | 'model' | 'stream' | 'startedAt'>; upstreamRequestId?: ModelCallRecord['upstreamRequestId'] };
 
 /** Attach the model call ID to the original error without replacing it. */
@@ -120,12 +137,12 @@ export class ModelAdapter {
 
   private endpoint(config: ModelConfig) { return `${config.baseUrl.replace(/\/$/, '')}/chat/completions`; }
 
-  private async request(config: ModelConfig, messages: ModelMessage[], includeTools: boolean, stream: boolean, signal: AbortSignal | undefined, tools: ModelToolDefinition[] | undefined, call: CallContext, identityId?: string) {
+  private async request(config: ModelConfig, messages: ModelMessage[], includeTools: boolean, stream: boolean, signal: AbortSignal | undefined, tools: ModelToolDefinition[] | undefined, call: CallContext, identityId?: string, subscriptionScope?: string) {
     const toolList = includeTools ? tools ?? this.toolDefinitions() : [];
     // The private replay field is kept only where the route, model and identity
     // require it; every other target receives the same messages without it.
-    const replay = prepareReplayForUpstream(messages, { includeTools, baseUrl: config.baseUrl, model: config.model, identityId });
-    const body = JSON.stringify({ model: config.model, ...replay, ...(includeTools ? { tools: toolList, tool_choice: 'auto' } : {}), stream, ...(stream ? { stream_options: { include_usage: true } } : {}) });
+    const replay = prepareReplayForUpstream(messages, { includeTools, baseUrl: config.baseUrl, model: config.model, identityId, subscriptionScope });
+    const body = JSON.stringify({ model: config.model, ...replay, ...(includeTools ? { tools: toolList, tool_choice: 'auto' } : {}), stream, ...(stream && !subscriptionScope ? { stream_options: { include_usage: true } } : {}) });
     const failure = (phase: 'http_error' | 'network_error' | 'aborted', extra: Partial<ModelCallRecord>) => logModelCall({
       ...call.base, phase, durationMs: Date.now() - call.started, ...extra,
       ...(phase === 'aborted' ? {} : { request: summarizeRequest(replay.messages, toolList.length, Buffer.byteLength(body)) }),
@@ -134,20 +151,24 @@ export class ModelAdapter {
     try {
       response = await fetch(this.endpoint(config), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}`, ...(subscriptionScope ? { 'User-Agent': `Dovun/${serverVersion}` } : {}) },
+        ...(subscriptionScope ? { redirect: 'error' as const } : {}),
         signal,
         body,
       });
     } catch (error) {
       failure(signal?.aborted ? 'aborted' : 'network_error', { errorName: error instanceof Error ? error.name : undefined });
+      if (subscriptionScope && !signal?.aborted) throw tagDiagnostic(modelError('无法连接 Kimi Code 套餐服务', 'KIMI_NETWORK_ERROR'), call.base.callId);
       throw tagDiagnostic(error, call.base.callId);
     }
-    call.upstreamRequestId = upstreamRequestId(response.headers);
+    const requestId = upstreamRequestId(response.headers);
+    if (requestId && !requestId.value.includes(config.apiKey)) call.upstreamRequestId = requestId;
     if (!response.ok) {
       let upstreamError: SafeUpstreamError | undefined;
-      try { upstreamError = await readSafeUpstreamError(response); } catch { upstreamError = { bodyState: 'unreadable' }; }
+      try { upstreamError = await readSafeUpstreamError(response, subscriptionScope ? 'kimi-code' : undefined); } catch { upstreamError = { bodyState: 'unreadable' }; }
       failure('http_error', { status: response.status, upstreamRequestId: call.upstreamRequestId, upstreamError });
-      throw Object.assign(modelError(`模型服务错误：${response.status}`, 'MODEL_HTTP_ERROR'), { upstreamStatus: response.status, diagnosticId: call.base.callId });
+      const error = subscriptionScope ? subscriptionHttpError(response.status, upstreamError.kimiLimit) : modelError(`模型服务错误：${response.status}`, 'MODEL_HTTP_ERROR');
+      throw Object.assign(error, { upstreamStatus: response.status, diagnosticId: call.base.callId });
     }
     return response;
   }
@@ -162,6 +183,7 @@ export class ModelAdapter {
   }
 
   async testConnection(config: ModelConfig) {
+    assertGenericModelTarget(config.baseUrl, config.apiKey);
     const call = this.callContext(config, false, { purpose: 'connection_test' });
     const response = await this.request(config, [{ role: 'system', content: '你是连接测试助手。' }, { role: 'user', content: '请回复“连接成功”。' }], false, false, undefined, undefined, call);
     const payload = await response.json().catch(() => null) as any;
@@ -172,16 +194,31 @@ export class ModelAdapter {
   async *stream(messages: ModelMessage[], signal?: AbortSignal, includeTools = true, tools?: ModelToolDefinition[], identityId?: string, trace?: ModelCallTrace): AsyncGenerator<ModelDelta> {
     const config = await this.settings.credentials(identityId);
     if (!config) throw modelError('未配置模型服务，请先在设置页填写接口地址、API Key 和模型名称', 'MODEL_NOT_CONFIGURED');
+    assertGenericModelTarget(config.baseUrl, config.apiKey);
+    yield* this.streamConfig(config, messages, signal, includeTools, tools, identityId, trace);
+  }
+
+  async subscriptionTurn(profileId: string, live: AbortSignal) {
+    const profile = await this.settings.subscriptionProfile(profileId);
+    const stream: ModelStream = (messages, signal, includeTools = true, tools, identityId, trace) => {
+      live.throwIfAborted();
+      assertKimiCodeProfile(profile);
+      return this.streamConfig(profile, messages, signal ? AbortSignal.any([live, signal]) : live, includeTools, tools, identityId, trace, profile.baseUrl + '#' + profile.id);
+    };
+    return { profileId, signal: live, contextWindow: profile.contextWindow, stream };
+  }
+
+  private async *streamConfig(config: ModelConfig, messages: ModelMessage[], signal: AbortSignal | undefined, includeTools: boolean, tools?: ModelToolDefinition[], identityId?: string, trace?: ModelCallTrace, subscriptionScope?: string): AsyncGenerator<ModelDelta> {
     // Capture is gated by the same route/model check as sending, so a snapshot
     // can only ever replay reasoning produced for the target that requires it.
-    const reasoningRoute = officialReasoningRoute(config.baseUrl);
+    const reasoningRoute = subscriptionScope ?? officialReasoningRoute(config.baseUrl);
     if (trace) {
       trace.reasoningReplay = includeTools && Boolean(reasoningRoute);
       trace.reasoningRoute = reasoningRoute;
       trace.reasoningModel = config.model;
     }
     const call = this.callContext(config, true, trace);
-    const response = await this.request(config, messages, includeTools, true, signal, tools, call, identityId);
+    const response = await this.request(config, messages, includeTools, true, signal, tools, call, identityId, subscriptionScope);
     const result = { textChars: 0, toolCalls: 0, inputTokens: undefined as number | undefined, outputTokens: undefined as number | undefined };
     let settled = false;
     const finish = (phase: 'completed' | 'stream_error' | 'aborted', error?: unknown) => {
@@ -210,6 +247,13 @@ export class ModelAdapter {
   }
 
   private async *consumeStream(response: Response, config: ModelConfig, requireEnd = false): AsyncGenerator<ModelDelta> {
+    const subscription = config.source === 'kimi-code';
+    const invalidSubscriptionStream = () => modelError('Kimi Code 返回的聊天流格式无效', 'KIMI_INVALID_STREAM');
+    if (subscription && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'text/event-stream') {
+      await response.body?.cancel();
+      throw invalidSubscriptionStream();
+    }
+    let finished = false;
     if (!response.body) throw modelError('模型服务没有返回流', 'MODEL_EMPTY_STREAM');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -223,6 +267,7 @@ export class ModelAdapter {
       emittedToolCalls = true;
       const calls: ToolCall[] = [];
       for (const [, value] of [...toolCalls.entries()].sort(([left], [right]) => left - right)) {
+        if (subscription && (!value.id || !value.name)) throw invalidSubscriptionStream();
         let args: unknown;
         let invalidArguments = false;
         try { args = JSON.parse(value.arguments || '{}'); } catch { invalidArguments = true; }
@@ -239,18 +284,21 @@ export class ModelAdapter {
         if (!payload) continue;
         let chunk: any;
         try { chunk = JSON.parse(payload); } catch { throw modelError('模型返回了无效 SSE JSON', 'MODEL_INVALID_STREAM'); }
+        if (subscription && (!Array.isArray(chunk?.choices) || chunk.error || chunk.choices.length > 1 || (chunk.choices.length && !chunk.choices[0]?.delta))) throw invalidSubscriptionStream();
         if ((chunk.choices ?? []).some((choice: any) => choice.index !== undefined && choice.index !== 0)) throw modelError('不支持多 choice 交错的回复', 'MODEL_INVALID_STREAM');
-        if (chunk.choices?.[0]?.finish_reason) receivedEnd = true;
+        const finish = chunk.choices?.[0]?.finish_reason;
+        if (subscription && finish && !['stop', 'tool_calls', 'length', 'content_filter'].includes(finish)) throw invalidSubscriptionStream();
+        if (finish) finished = true;
         const delta = chunk.choices?.[0]?.delta;
         if (typeof delta?.reasoning_content === 'string') yield { reasoning: delta.reasoning_content };
-        else if (typeof delta?.reasoning === 'string') yield { reasoning: delta.reasoning };
+        else if (!subscription && typeof delta?.reasoning === 'string') yield { reasoning: delta.reasoning };
         if (typeof delta?.content === 'string') yield { text: delta.content };
         for (const item of delta?.tool_calls ?? []) {
           const index = Number(item.index ?? 0);
           if (!Number.isInteger(index) || index < 0 || index >= 32) throw modelError('工具调用索引超出限制', 'MODEL_INVALID_STREAM');
           argumentBytes += Buffer.byteLength(item.function?.arguments ?? '');
           if (argumentBytes > 512 * 1024) throw modelError('累计工具参数超过大小限制', 'MODEL_INVALID_STREAM');
-          const current = toolCalls.get(index) ?? { id: item.id ?? `call_${index}`, name: '', arguments: '' };
+          const current = toolCalls.get(index) ?? { id: item.id ?? (subscription ? '' : `call_${index}`), name: '', arguments: '' };
           if (item.id) current.id = item.id;
           if (item.function?.name) current.name += item.function.name;
           if (item.function?.arguments) current.arguments += item.function.arguments;
@@ -259,6 +307,7 @@ export class ModelAdapter {
           yield { toolDelta: { index, id: current.id, name: current.name, argumentsDelta: item.function?.arguments ?? '' } };
         }
         if (chunk.choices?.[0]?.finish_reason === 'tool_calls') {
+          if (subscription && !toolCalls.size) throw invalidSubscriptionStream();
           const calls = emitToolCalls();
           if (calls.length) yield { toolCalls: calls };
         }
@@ -276,7 +325,8 @@ export class ModelAdapter {
       if (done) break;
     }
     if (buffer.trim()) yield* consume(buffer);
-    if (requireEnd && !receivedEnd) throw modelError('回复已中断，已保留收到的内容。', 'MODEL_INVALID_STREAM');
+    if (requireEnd && !receivedEnd && !finished) throw modelError('回复已中断，已保留收到的内容。', 'MODEL_INVALID_STREAM');
+    if (subscription && (!finished || (toolCalls.size && !emittedToolCalls))) throw invalidSubscriptionStream();
     const calls = emitToolCalls();
     if (calls.length) yield { toolCalls: calls };
   }
@@ -321,11 +371,10 @@ export class AgentService {
 
   stopScheduler() { this.stopRuns?.(); this.stopRuns = null; }
 
-  async *chatStream(input: { conversationId?: string; message: string; learningMapId?: string | null; pageContext?: PageContext; context?: unknown; requestKey?: string; identityId?: string; signal?: AbortSignal }, actor?: Actor): AsyncGenerator<ChatEvent> {
-    const run = await startChat(input, actor);
-    if (run.state === 'queued') scheduleRun(run.id, this.runStream, this.context);
-    yield* followRun(run.id);
-    return;
+  async *chatStream(input: { conversationId?: string; message: string; learningMapId?: string | null; pageContext?: PageContext; context?: unknown; requestKey?: string; identityId?: string; signal?: AbortSignal }, actor?: Actor, selection?: { profileId: string; signal: AbortSignal }): AsyncGenerator<ChatEvent> {
+    if (selection && actor?.kind !== 'user') throw new DomainError('KIMI_INTERACTIVE_ONLY', '请直接登录工作区，在助手中使用个人套餐', 409);
+    const turn = selection ? await this.model.subscriptionTurn(selection.profileId, selection.signal) : undefined;
+    yield* streamChatRun(input, this.runStream, this.context, actor, turn);
   }
 
   async chat(input: { conversationId?: string; message: string; learningMapId?: string | null; pageContext?: PageContext; context?: unknown; requestKey?: string; identityId?: string; signal?: AbortSignal }) { const events: ChatEvent[] = []; for await (const event of this.chatStream(input)) events.push(event); return { conversationId: events.find((event) => event.conversationId)?.conversationId, events }; }
