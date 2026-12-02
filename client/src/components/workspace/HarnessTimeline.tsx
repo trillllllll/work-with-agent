@@ -101,7 +101,7 @@ const HarnessMarkdown = memo(function HarnessMarkdown({ message, active, reveal 
   const { t } = useTranslation('workspace');
   const streaming = active && message.streaming !== false;
   return <div className={streaming ? 'streaming-caret' : undefined}>
-    <MarkdownView content={harnessReplyText(message.text)} streaming={streaming} revealAdditions={reveal} responsiveTables diagrams
+    <MarkdownView content={harnessReplyText(message.text)} streaming={streaming} revealAdditions={reveal} responsiveTables diagrams chatSvg
       components={{
         img: ({ alt }) => alt ? <span>{alt}</span> : null,
         a: ({ href, children }) => !href || (/\.svg(?:$|#)/i.test(href) && !/^https?:\/\//i.test(href))
@@ -276,7 +276,7 @@ function ArtifactCard({ artifact }: { artifact: HarnessArtifact }) {
       <span className="shrink-0 text-xs text-muted-foreground">{t('harness.artifact.preview')}</span>
       <ChevronRight className={open ? 'size-3.5 rotate-90' : 'size-3.5'} aria-hidden="true" />
     </DisclosureTrigger>
-    {open && <div className="px-3"><SvgBlock source={artifact.source} /></div>}
+    {open && <div className="px-3"><SvgBlock source={artifact.source} chat /></div>}
   </Disclosure>;
 }
 

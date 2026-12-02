@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { prerender } from 'react-dom/static';
 import { ThemeProvider } from 'next-themes';
 import { describe, expect, it } from 'vitest';
 import { MarkdownView } from './MarkdownView.js';
+import { HarnessTimeline } from '../workspace/HarnessTimeline.js';
 
 const sample = '```mermaid\nflowchart TD\n  A[开始] --> B[结束]\n```\n\n```ts\nconst keep = 1\n```';
 
@@ -14,6 +16,22 @@ function html(diagrams: boolean) {
 }
 
 describe('chat markdown diagrams', () => {
+  it('uses the chat SVG card in Harness replies while document SVG and Harness Mermaid keep their reading controls', async () => {
+    const content = '```svg\n<svg viewBox="0 0 20 10"><rect width="20" height="10"/></svg>\n```\n\n' + sample;
+    const reply = { id: 'reply', turnId: 'turn', role: 'assistant' as const, text: content };
+    const render = async (element: React.ReactElement) => {
+      const { prelude } = await prerender(<ThemeProvider>{element}</ThemeProvider>);
+      return new Response(prelude).text();
+    };
+    const harness = await render(<HarnessTimeline sessionId="sample" name="Codex"
+      view={{ messages: [reply], turn: null, approvals: [], error: null }} />);
+    expect(harness).toContain('data-figure-card=""');
+    expect(harness).toMatch(/>放大<\/button>/);
+    const document = await render(<MarkdownView diagrams content={content} />);
+    expect(document).toContain('data-svg-block');
+    expect(document).not.toContain('data-figure-card');
+  });
+
   it('previews SVG fences only in diagram-enabled code blocks, including unlabelled history', () => {
     const svg = '<svg viewBox="0 0 100 40"><text x="8" y="24">完成记录</text></svg>';
     for (const language of ['svg', 'SVG', 'xml', 'html', '']) {

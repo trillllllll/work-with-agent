@@ -58,7 +58,7 @@ export function extractText(node: React.ReactNode): string {
   return '';
 }
 
-function markdownComponents(diagrams: boolean | 'chat', responsiveTables: boolean): Components {
+function markdownComponents(diagrams: boolean | 'chat', responsiveTables: boolean, chatSvg: boolean): Components {
   return {
     p: ({ children }) => <p className="my-1.5">{children}</p>,
     ul: ({ children }) => <ul className="my-1.5 list-disc pl-5">{children}</ul>,
@@ -79,7 +79,7 @@ function markdownComponents(diagrams: boolean | 'chat', responsiveTables: boolea
       const child = Children.toArray(children)[0];
       if (diagrams && isValidElement<{ className?: string; children?: ReactNode }>(child)) {
         const source = fenceText(child.props.children);
-        if (isSvgFence(child.props.className, source)) return <SvgBlock chat={diagrams === 'chat'} source={source.replace(/\n$/, '')} />;
+        if (isSvgFence(child.props.className, source)) return <SvgBlock chat={chatSvg} source={source.replace(/\n$/, '')} />;
       }
       return diagrams && hasMermaidFence(children) ? <>{children}</> : <PreBlock>{children}</PreBlock>;
     },
@@ -98,7 +98,11 @@ function markdownComponents(diagrams: boolean | 'chat', responsiveTables: boolea
 const arrivalSpan: Components['span'] = ({ node, children, ...props }) =>
   <span key={String(node?.properties.dataArrivalOffset ?? '')} {...props}>{children}</span>;
 
-export function MarkdownView({ content, components, allowMaterialLinks = false, diagrams = false, responsiveTables = false, streaming = false, revealAdditions = false, className }: { content: string; components?: Components; allowMaterialLinks?: boolean; diagrams?: boolean | 'chat'; responsiveTables?: boolean; streaming?: boolean; revealAdditions?: boolean; className?: string }) {
+export function MarkdownView({ content, components, allowMaterialLinks = false, diagrams = false, chatSvg = diagrams === 'chat',
+  responsiveTables = false, streaming = false, revealAdditions = false, className }: {
+  content: string; components?: Components; allowMaterialLinks?: boolean; diagrams?: boolean | 'chat'; chatSvg?: boolean;
+  responsiveTables?: boolean; streaming?: boolean; revealAdditions?: boolean; className?: string;
+}) {
   const animate = streaming && revealAdditions;
   const committed = useRef(content);
   const arrivals = useMemo<PluggableList | undefined>(() => {
@@ -123,7 +127,7 @@ export function MarkdownView({ content, components, allowMaterialLinks = false, 
   const urlTransform = allowMaterialLinks
     ? (url: string) => url.startsWith('wwa-material:') ? url : defaultUrlTransform(url)
     : undefined;
-  const rendered = useMemo(() => markdownComponents(diagrams, responsiveTables), [diagrams, responsiveTables]);
+  const rendered = useMemo(() => markdownComponents(diagrams, responsiveTables, chatSvg), [diagrams, responsiveTables, chatSvg]);
   return (
     <div className={cn('markdown-body min-w-0 max-w-full break-words', className ?? 'text-[13.5px] leading-relaxed')}>
       <ReactMarkdown remarkPlugins={streaming ? [remarkGfm, holdIncompleteFences] : [remarkGfm]} rehypePlugins={arrivals} components={{ ...rendered, ...(animate ? { span: arrivalSpan } : {}), ...components, ...citationComponents }} urlTransform={urlTransform}>

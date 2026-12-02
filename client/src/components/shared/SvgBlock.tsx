@@ -17,7 +17,7 @@ export function SvgBlock({ source, chat }: { source: string; chat?: boolean }) {
   </div>;
 }
 
-// Keep the existing document, learning-note and Harness Markdown reading surface.
+// Keep the existing document and learning-note reading surface.
 function MarkdownSvgViewer({ title, alt, url, status, open, onOpenChange, actions }: ChatFigureViewerProps) {
   const { t } = useTranslation('chat');
   const [zoom, setZoom] = useState(1);
