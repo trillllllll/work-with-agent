@@ -57,6 +57,7 @@ const defaultConfig = { provider: 'fixture', model: 'model-a', thought: '', mode
 const modelOptions = ['model-a', 'model-b'].map((modelId, index) => ({
   ref: { providerId: index ? 'account:fixture-coding-plan' : 'fixture', modelId },
   label: 'Fixture ZCode ' + (index ? 'B' : 'A'),
+  reasoning: { levels: [{ value: 'low' }, { value: 'high' }], defaultLevel: 'high' },
 }));
 
 function publish(session) {
@@ -74,6 +75,7 @@ function publish(session) {
 async function liveTurn(sessionId, commandId, prompt) {
   const data = read();
   const session = data.find((item) => item.sessionId === sessionId);
+  session.lastTurnThought = (session.config ?? defaultConfig).thought;
   const db = new DatabaseSync(process.env.ZCODE_SESSION_DB_PATH);
   try { db.prepare('INSERT OR IGNORE INTO session (id) VALUES (?)').run(sessionId); }
   finally { db.close(); }
@@ -148,11 +150,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       const { commandId, type, payload } = params;
       session.receipts ??= [];
       const duplicate = session.receipts.includes(commandId);
+      const configChange = type === 'switchModelConfig' || type === 'switchCollaborationMode';
       result = { commandId, status: duplicate ? 'duplicate' : 'accepted' };
-      if (!duplicate) {
+      if (!duplicate && configChange && params.baseRevision !== (session.revision ?? 0)) {
+        result = { commandId, status: 'stale' };
+      } else if (!duplicate) {
         session.receipts.push(commandId);
         if (type === 'sendText') notify = () => { void liveTurn(session.sessionId, commandId, payload.text); };
-        if (type === 'switchModelConfig' || type === 'switchCollaborationMode') {
+        if (configChange) {
           session.config = { ...(session.config ?? defaultConfig), ...payload };
           session.revision = (session.revision ?? 0) + 1;
           notify = () => publish(session);

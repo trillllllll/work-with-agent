@@ -23,4 +23,14 @@ describe('harness timeline merge', () => {
     ]);
     expect(texts(groupTurns(history))).toEqual(['相同正文', '相同正文', '相同正文']);
   });
+
+  it('keeps DSH committed text when a replay still holds the stream for that same item', () => {
+    const first = { ...answer('dsh:native-prompt-1:1:0#0', 'native-prompt-1'), streaming: false };
+    const second = { ...answer('dsh:native-prompt-2:2:0#0', 'native-prompt-2'), streaming: false };
+    const history = view([first, second]);
+    const live = view([first, { ...second, text: '相同', streaming: true }]);
+    const merged = mergeTurns(groupTurns(history), groupTurns(live), true);
+    expect(merged.map((turn) => turn.id)).toEqual([first.turnId, second.turnId]);
+    expect(texts(merged)).toEqual(['相同正文', '相同正文']);
+  });
 });

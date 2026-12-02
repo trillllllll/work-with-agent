@@ -7,7 +7,7 @@ import { MarkdownView } from '@/components/shared/MarkdownView.js';
 import { SvgBlock } from '@/components/shared/SvgBlock.js';
 import { Disclosure, DisclosureTrigger } from '@/components/ui/disclosure.js';
 import { Surface } from '@/components/ui/surface.js';
-import type { HarnessArtifact, HarnessMessage, HarnessTool, HarnessTurn, HarnessView } from '../../../../server/src/node-agent/harness-protocol.js';
+import { harnessNames, type HarnessArtifact, type HarnessMessage, type HarnessTool, type HarnessTurn, type HarnessView } from '../../../../server/src/node-agent/harness-protocol.js';
 import './harness-timeline.css';
 
 type Row = { kind: 'message'; item: HarnessMessage } | { kind: 'tool'; item: HarnessTool };
@@ -60,10 +60,15 @@ function mergeOrdered<T>(history: T[], live: T[], key: (value: T) => string, mer
   return [...[...ordered].flatMap(([id, value]) => [...(before.get(id) ?? []), value]), ...unanchored];
 }
 
-export function mergeTurns(history: Turn[], current: Turn[]) {
+export function mergeTurns(history: Turn[], current: Turn[], preferCommittedHistory = false) {
   return mergeOrdered(history, current, (turn) => turn.id, (older, newer) => ({
     ...newer, status: newer.status ?? older.status,
-    rows: mergeOrdered(older.rows, newer.rows, (row) => row.item.id, (_older, row) => row),
+    rows: mergeOrdered(older.rows, newer.rows, (row) => row.item.id, (historyRow, row) => {
+      // A DSH commit can reach history before the reconnecting client sees its final event.
+      if (preferCommittedHistory && historyRow.kind === 'message' && historyRow.item.streaming === false
+          && row.kind === 'message' && row.item.streaming) return historyRow;
+      return row;
+    }),
     artifacts: mergeOrdered(older.artifacts, newer.artifacts, (artifact) => artifact.id, (_older, artifact) => artifact),
   }));
 }
@@ -303,7 +308,7 @@ export function HarnessTimeline({ view, history, name, liveMessageId, approvalCo
 }) {
   const { t } = useTranslation('workspace');
   const past = useMemo(() => (history ?? []).reduce<Turn[]>((turns, page) => mergeTurns(turns, groupTurns(page, true)), []), [history]);
-  const turns = mergeTurns(past, groupTurns(view));
+  const turns = mergeTurns(past, groupTurns(view), name === harnessNames.dsh);
   return <ol aria-label={t('harness.conversation')} className="harness-conversation flex min-w-0 flex-col gap-5" data-compact={compact || undefined}>
     {turns.map((turn) => {
       const active = turn.status?.status === 'inProgress';

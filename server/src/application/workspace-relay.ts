@@ -4,6 +4,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { DomainError } from '../domain/task.js';
 import { prisma } from '../infrastructure/prisma.js';
 import { syncDevice } from '../routes/sync.js';
@@ -30,10 +31,18 @@ function isOwnerRoute(path: string) {
 const taskExtras = /^\/api\/tasks\/[^/]+\/(?:images(?:\/[^/]+)?|ai-history|activity|topic-history)$/;
 const scopedFamilies = /^\/api\/v1\/(?:tasks|topics|tags|changes|commands|proposals|knowledge|library|learning|handoffs|runs|runners|artifacts|plan|identity|tools)(?:\/|$)|^\/api\/v1\/trash\/tasks(?:\/|$)/;
 const ordinaryTaskCommand = (body: any) => Array.isArray(body?.commands) && body.commands.length > 0 && body.commands.every((command: any) => /^(?:task|topic|tag)\./.test(command.kind) && command.kind !== 'task.reference_materials');
+// Owner-facing Harness routes only. Executor leases and reports keep their own credentials.
+function harnessRelayRoute(method: string, path: string) {
+  if (method === 'GET' || method === 'HEAD') {
+    return /^\/api\/v1\/harness-sessions(?:\/[^/%]+(?:\/(?:events|commands\/[^/]+))?)?\/?$/i.test(path);
+  }
+  if (method === 'PATCH') return /^\/api\/v1\/harness-sessions\/[^/%]+\/?$/i.test(path);
+  return method === 'POST' && /^\/api\/v1\/harness-sessions(?:\/(?:directories\/(?:browse|select)|native(?:\/(?:index|open))?|[^/%]+\/(?:history|files|commands)))?\/?$/i.test(path);
+}
 export function relayPathAllowed(path: string, method = 'GET') {
   const modelSettings = modelSettingsRoutePolicy(method, path);
   if (modelSettings) return modelSettings === 'hub';
-  return previewAcknowledgement.test(path) || isOwnerRoute(path) || taskExtras.test(path) || /^\/api\/(?:tasks|topics|tags)(?:\/|$)/.test(path);
+  return harnessRelayRoute(method, path) || previewAcknowledgement.test(path) || isOwnerRoute(path) || taskExtras.test(path) || /^\/api\/(?:tasks|topics|tags)(?:\/|$)/.test(path);
 }
 /** These owner-only endpoints operate exclusively on the shared learning store.
  * Generic commands, proposals and chat still wait for local task synchronization. */
@@ -111,7 +120,8 @@ export async function relayBoundWorkspace(req: Request, res: Response, next: Nex
   const path = new URL(req.url, 'http://local').pathname;
   const bearer = typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ');
   const modelSettings = bearer ? null : modelSettingsRoutePolicy(req.method, path);
-  const allowed = bearer ? scopedFamilies.test(path) : modelSettings !== null || previewAcknowledgement.test(path) || isOwnerRoute(path) || taskExtras.test(path);
+  const harness = !bearer && harnessRelayRoute(req.method, path);
+  const allowed = bearer ? scopedFamilies.test(path) : harness || modelSettings !== null || previewAcknowledgement.test(path) || isOwnerRoute(path) || taskExtras.test(path);
   if (!allowed || !bearer && /^\/api\/v1\/commands(?:\/preview)?$/.test(path) && ordinaryTaskCommand(req.body)) { next(); return; }
   // Task undo belongs to the durable local command record; cloud material/AI
   // changes must be undone against the cloud record that created them.
@@ -135,7 +145,7 @@ export async function relayBoundWorkspace(req: Request, res: Response, next: Nex
     const sendsBody = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     const writing = sendsBody && !isReadOnlyRelayPost(req.method, path);
     const requiresTaskSync = writing && !bearer && modelSettings !== 'hub'
-      && !personalFamily.test(path) && !pluginFamily.test(path) && !isIndependentLearningWrite(req.method, path) && !isCloudRunStop(req.method, path);
+      && !harness && !personalFamily.test(path) && !pluginFamily.test(path) && !isIndependentLearningWrite(req.method, path) && !isCloudRunStop(req.method, path);
     if (requiresTaskSync) {
       await syncBoundReplicaNow();
       if (await prisma.syncOutbox.count({ where: { state: 'pending' } })) throw new DomainError('SYNC_PENDING', '请等待本机修改同步完成后重试', 409);
@@ -145,10 +155,15 @@ export async function relayBoundWorkspace(req: Request, res: Response, next: Nex
     for (const name of ['content-type', 'accept', 'accept-language', 'x-dovun-language', 'x-request-id', 'last-event-id']) if (typeof req.headers[name] === 'string') headers.set(name, req.headers[name] as string);
     const target = new URL((bearer ? '' : PREFIX) + req.url, binding.url);
     const binaryUpload = req.method === 'PUT' && /^\/api\/v1\/library\/uploads\/[^/]+\/content$/.test(path);
-    const payload = sendsBody && !binaryUpload ? bearer || !writing || modelSettings === 'hub' ? req.body : await remapVersions(req, binding) : undefined;
+    const payload = sendsBody && !binaryUpload ? bearer || harness || !writing || modelSettings === 'hub' ? req.body : await remapVersions(req, binding) : undefined;
     const disconnected = new AbortController();
     res.once('close', () => disconnected.abort());
-    const response = await fetch(target, { method: req.method, headers, ...(binaryUpload ? {body:req as unknown as BodyInit,duplex:'half'} : payload !== undefined ? { body: JSON.stringify(payload) } : {}), signal: AbortSignal.any([disconnected.signal, AbortSignal.timeout(path === '/api/chat' ? 10 * 60_000 : 30_000)]), redirect: 'error' });
+    const harnessEvents = harness && /^\/api\/v1\/harness-sessions\/[^/%]+\/events\/?$/i.test(path);
+    const handshake = harnessEvents ? setTimeout(() => disconnected.abort(), 30_000) : undefined;
+    const signal = harnessEvents ? disconnected.signal
+      : AbortSignal.any([disconnected.signal, AbortSignal.timeout(path === '/api/chat' ? 10 * 60_000 : 30_000)]);
+    const response = await fetch(target, { method: req.method, headers, ...(binaryUpload ? {body:req as unknown as BodyInit,duplex:'half'} : payload !== undefined ? { body: JSON.stringify(payload) } : {}), signal, redirect: 'error' })
+      .finally(() => clearTimeout(handshake));
     // A cloud login failure must not invalidate the desktop's local owner session.
     if (response.status === 401 || response.status === 403) {
       if (bearer) { res.status(response.status).json(await response.json()); return; }
@@ -176,7 +191,15 @@ export async function relayBoundWorkspace(req: Request, res: Response, next: Nex
       res.json(body); return;
     }
     if (type.includes('text/event-stream')) {
+      if (harnessEvents) {
+        res.setHeader('Cache-Control', 'no-store, no-transform');
+        res.setHeader('X-Accel-Buffering', 'no');
+      }
       res.flushHeaders();
+      if (harnessEvents && response.body) {
+        await pipeline(response.body, res);
+        return;
+      }
       if (response.body) for await (const chunk of response.body) { if (res.destroyed) break; res.write(chunk); }
       res.end(); return;
     }

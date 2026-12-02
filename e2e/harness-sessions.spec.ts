@@ -1,13 +1,13 @@
 import { createCanvas } from '@napi-rs/canvas';
 import sharp from 'sharp';
-import { test, expect, devices, type APIResponse } from '@playwright/test';
+import { test, expect, devices, type APIResponse, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { HarnessSnapshot } from '../server/src/node-agent/harness-protocol.js';
-import { writeSession } from '../server/test/dsh-fixtures.mjs';
+import type { HarnessHistoryPage, HarnessSnapshot } from '../server/src/node-agent/harness-protocol.js';
+import { readRecords, writeSession } from '../server/test/dsh-fixtures.mjs';
 import { e2eDatabase, resetE2eDatabase } from './database.js';
 
 // node:sqlite 只能带 node: 前缀加载，静态 import 会让 Playwright 的 load hook 在加载 spec 时报错；改为运行时从内置模块取。
@@ -15,6 +15,10 @@ const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof impor
 
 const listUrl = '/#/runs?tab=sessions';
 const apiUrl = '/api/v1/harness-sessions';
+
+function conversationRow(page: Page, title: string) {
+  return page.locator('button.harness-session-row-open').filter({ has: page.getByText(title, { exact: true }) });
+}
 
 function harnessFixtureEnvironment(root: string) {
   const missing = join(root, 'uninstalled-harness');
@@ -105,22 +109,24 @@ test('opens a project ZCode history on a phone and continues its original sessio
     const choice = phone.getByRole('button', { name: 'ZCode', exact: true });
     await expect(choice).toBeVisible({ timeout: 18_000 });
     await choice.tap();
-    const original = phone.getByRole('button', { name: /Mac 上的原 ZCode 对话/ });
+    const original = conversationRow(phone, 'Mac 上的原 ZCode 对话');
+    const archived = conversationRow(phone, 'Mac 上的归档 ZCode 对话');
     await expect(original).toBeVisible({ timeout: 15_000 });
     await expect(phone.getByRole('heading', { name: /^zcode-project/ })).toBeVisible();
     await expect(phone.locator('.harness-session-group').first().getByRole('heading', { name: /^已置顶项目 zcode-other-project/ })).toBeVisible();
-    await expect(phone.getByRole('button', { name: /Mac 上的归档 ZCode 对话/ })).toHaveCount(0);
+    await expect(archived).toHaveCount(0);
     await phone.getByRole('button', { name: '分组', exact: true }).tap();
     const nativeGroup = phone.locator('.harness-session-group').filter({ has: phone.getByRole('heading', { name: /^桌面原生分组/ }) });
-    await expect(nativeGroup.getByRole('button', { name: /Mac 上的原 ZCode 对话/ })).toBeVisible();
-    await expect(nativeGroup.getByRole('button', { name: /另一个项目的 ZCode 对话/ })).toBeVisible();
+    await expect(nativeGroup.locator(original)).toBeVisible();
+    await expect(nativeGroup.locator(conversationRow(phone, '另一个项目的 ZCode 对话'))).toBeVisible();
     await phone.getByRole('button', { name: '归档', exact: true }).tap();
-    await expect(phone.getByRole('button', { name: /Mac 上的归档 ZCode 对话/ })).toBeVisible();
+    await expect(archived).toBeVisible();
     await phone.getByRole('button', { name: '按项目', exact: true }).tap();
     await original.tap();
     const chat = phone.getByRole('region', { name: '会话详情' });
+    const timeline = chat.getByRole('list', { name: '会话消息', exact: true });
     await expect(chat.locator('header [role=status]')).toHaveText('已连接', { timeout: 15_000 });
-    await expect(chat.getByText('ZCode 当前轮执行失败', { exact: true })).toBeVisible();
+    await expect(timeline.getByText('ZCode 当前轮执行失败', { exact: true })).toBeVisible();
     await expect(chat.getByRole('button', { name: '会话设置' })).toContainText('GLM-5.4');
     await chat.getByRole('button', { name: '会话设置' }).tap();
     const settings = phone.getByRole('dialog', { name: '会话设置' });
@@ -131,11 +137,30 @@ test('opens a project ZCode history on a phone and continues its original sessio
     await expect(settings.getByRole('button', { name: '刷新模型列表' })).toBeEnabled();
     await settings.getByRole('radio', { name: 'Fixture ZCode B' }).tap();
     await expect(settings.getByRole('radio', { name: 'Fixture ZCode B' })).toBeChecked();
+    const effort = settings.getByRole('radiogroup', { name: '思考档位' });
+    await expect(effort.getByRole('radio', { name: '高', exact: true })).toBeChecked();
+    await effort.getByRole('radio', { name: '低', exact: true }).tap();
+    await expect(effort.getByRole('radio', { name: '低', exact: true })).toBeChecked();
+    const id = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('sessionId');
+    const settingsPath = apiUrl + '/' + id;
+    const { threadId: settingsThread, snapshot: settingsSnapshot } = await data<{ threadId: string; snapshot: HarnessSnapshot }>(
+      await request.get(settingsPath + '?settings=1&modelSelection=1&permissions=1&advancedPermissions=1'));
+    expect(settingsThread).toBe(threadId);
+    expect(settingsSnapshot.view.settings?.effort).toBe('low');
+    const revision = settingsSnapshot.view.settings!.revision;
+    const configure = { operation: 'configure', commandId: 'fixture-invalid-effort', expectedEpoch: settingsSnapshot.epoch,
+      expectedSettingsRevision: revision, changes: { effort: 'not-offered' } };
+    const stale = await request.post(settingsPath + '/commands', { data: { ...configure, expectedSettingsRevision: revision + 1 } });
+    expect(stale.status()).toBe(409);
+    expect((await stale.json()).code).toBe('HARNESS_SETTINGS_STALE');
+    const rejected = await data<{ commandId: string }>(await request.post(settingsPath + '/commands', { data: configure }));
+    await expect.poll(async () => data(await request.get(settingsPath + '/commands/' + rejected.commandId)))
+      .toMatchObject({ status: 'rejected', error: '这个模型不支持所选思考档位' });
     await settings.getByRole('radio', { name: /^自主模式/ }).tap();
     await expect(settings.getByRole('radio', { name: /^自主模式/ })).toBeChecked();
     await phone.keyboard.press('Escape');
-    await expect(chat.getByText('ZCode 历史消息 43', { exact: true })).toBeVisible();
-    const oldest = chat.getByText('ZCode 历史消息 0', { exact: true });
+    await expect(timeline.getByText('ZCode 历史消息 43', { exact: true })).toBeVisible();
+    const oldest = timeline.getByText('ZCode 历史消息 0', { exact: true });
     const more = chat.getByRole('button', { name: '加载更早的消息' });
     // WebKit can load the older page while scrolling the button into view.
     await expect.poll(async () => {
@@ -155,7 +180,7 @@ test('opens a project ZCode history on a phone and continues its original sessio
     await expect(oldTool.locator('summary')).toBeInViewport();
     const composer = chat.getByRole('textbox', { name: '输入消息' });
     await expect(composer).toHaveAttribute('placeholder', '发消息给 ZCode');
-    const sendRoute = /\/harness-sessions\/[^/]+\/commands\?advancedPermissions=1$/;
+    const sendRoute = (url: URL) => url.pathname === settingsPath + '/commands' && url.searchParams.get('advancedPermissions') === '1';
     await phone.route(sendRoute, (route) => route.fulfill({ status: 409, json: { data: null, error: 'Fixture rejected send' } }));
     await composer.fill('保留发送失败的草稿');
     await chat.getByRole('button', { name: '发送', exact: true }).tap();
@@ -170,23 +195,26 @@ test('opens a project ZCode history on a phone and continues its original sessio
     try {
       await expect(composer).toHaveValue('');
       await expect(chat.locator('[data-harness-outgoing]')).toContainText('待 Mac 接收');
-      await expect(chat.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
+      await expect(timeline.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
     } finally { unblock(); }
-    const liveTurn = chat.locator('[data-harness-turn]').filter({ hasText: '从手机接着聊' });
+    const liveTurn = timeline.locator('[data-harness-turn]').filter({ has: phone.getByText('从手机接着聊', { exact: true }) });
     await expect(liveTurn.getByLabel('命令输出')).toHaveText('正在执行命令');
     await phone.unroute(sendRoute);
-    await expect(chat.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
+    await expect(timeline.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
     await expect(liveTurn.locator('[data-tool-status]')).toHaveText('执行中');
     await expect(composer).toHaveAttribute('placeholder', '发消息给 ZCode');
     await writeFile(finishTool, '');
-    await expect(chat.getByText('ZCode remembers ZCode 历史消息 0 · 从手机接着聊', { exact: true })).toBeVisible({ timeout: 12_000 });
-    await expect(chat.getByRole('status').getByText('ZCode 已受理', { exact: true })).toBeVisible();
-    const id = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('sessionId');
+    const answer = timeline.getByText('ZCode remembers ZCode 历史消息 0 · 从手机接着聊', { exact: true });
+    await expect(answer).toBeVisible({ timeout: 12_000 });
+    await expect(chat.getByRole('status').filter({ hasText: /^ZCode 已受理$/ })).toBeVisible();
     const detail = async () => data<{ threadId: string; snapshot: HarnessSnapshot | null }>(await request.get(apiUrl + '/' + id + '?timeline=1'));
     expect((await detail()).threadId).toBe(threadId);
+    expect(JSON.parse(await readFile(store, 'utf8')).find((session: { sessionId: string }) => session.sessionId === threadId))
+      .toMatchObject({ config: { model: 'model-b', thought: 'low' }, lastTurnThought: 'low' });
     await expect.poll(async () => (await detail()).snapshot?.view.turn?.id).toMatch(/^stored-/);
     await phone.reload();
-    await expect(chat.getByText('ZCode remembers ZCode 历史消息 0 · 从手机接着聊', { exact: true })).toHaveCount(1);
+    await expect(chat).toHaveAttribute('data-session-id', id!);
+    await expect(answer).toHaveCount(1);
     await expect(chat.getByRole('button', { name: '会话设置' })).toContainText('Fixture ZCode B');
     const completedProcess = liveTurn.locator('[data-harness-process]');
     await completedProcess.locator(':scope > summary').tap();
@@ -417,7 +445,7 @@ test('opens a project DSH history on a phone and continues its original session'
     const threadId = 'session-dsh_mac_original';
     const home = join(root, 'dsh-home');
     // A conversation the DSH desktop app wrote earlier, in its own on-disk layout.
-    await writeSession(home, { cwd: project, id: threadId, title: 'Mac 上的原 DSH 对话', lastPromptAt: Date.now(), records: [
+    const nativeDirectory = writeSession(home, { cwd: project, id: threadId, title: 'Mac 上的原 DSH 对话', lastPromptAt: Date.now(), records: [
       { type: 'session', version: 4, id: threadId, createdAt: Date.now(), cwd: project, isSeeded: false, delegationDepth: 0 },
       { type: 'user/message', data: { content: [{ type: 'text', text: '原 DSH 历史消息' }], source: { kind: 'user' }, role: 'user', id: 'user-original' } },
       { type: 'turn/start', data: { turn: 1 } },
@@ -430,16 +458,18 @@ test('opens a project DSH history on a phone and continues its original session'
       '--roots', root, '--data', join(root, 'node')], { stdio: 'ignore', env: {
       ...harnessFixtureEnvironment(root), DOVUN_NODE_TOKEN: node.token,
       DOVUN_DSH_BIN: resolve('server/test/stub-dsh-acp.mjs'), DSH_HOME: home, HARNESS_TEST_DSH_STORE: join(root, 'dsh-store.json'),
+      HARNESS_TEST_DSH_PROMPT_FAILURE: 'reject',
     } });
     const phone = await context.newPage();
     await phone.goto(listUrl);
     await phone.getByRole('button', { name: 'DSH', exact: true }).tap();
-    const original = phone.getByRole('button', { name: /Mac 上的原 DSH 对话/ });
+    const original = conversationRow(phone, 'Mac 上的原 DSH 对话');
     await expect(original).toBeVisible({ timeout: 18_000 });
     await original.tap();
     const chat = phone.getByRole('region', { name: '会话详情' });
     await expect(chat.locator('header [role=status]')).toHaveText('已连接', { timeout: 15_000 });
-    await expect(chat.getByText('原 DSH 历史回复', { exact: true })).toBeVisible();
+    const timeline = chat.getByRole('list', { name: '会话消息', exact: true });
+    await expect(timeline.getByText('原 DSH 历史回复', { exact: true })).toBeVisible();
     // 用量入口复用 AI 助手的上下文环：名称是「查看上下文统计 · 当前值」，未报告用量时为「—」。
     const contextUsage = chat.getByRole('button', { name: /^查看上下文统计 · / });
     await expect(contextUsage).toHaveAccessibleName('查看上下文统计 · —');
@@ -453,20 +483,59 @@ test('opens a project DSH history on a phone and continues its original session'
     await expect(contextUsage).toBeFocused();
     const composer = chat.getByRole('textbox', { name: '输入消息' });
     await expect(composer).toHaveAttribute('placeholder', '发消息给 DSH');
+    await composer.fill('fixture prompt failure');
+    await chat.getByRole('button', { name: '发送', exact: true }).tap();
+    await expect(chat.locator('[data-harness-outgoing]')).toContainText('操作已拒绝');
+    await expect(chat.getByText('DSH 已受理', { exact: true })).toHaveCount(0);
+    await chat.getByRole('button', { name: '恢复到输入框' }).tap();
+    await expect(composer).toHaveValue('fixture prompt failure');
     await composer.fill('从手机接着聊');
     await chat.getByRole('button', { name: '发送', exact: true }).tap();
-    await expect(chat.getByText('DSH stub 记得 从手机接着聊', { exact: true })).toBeVisible({ timeout: 12_000 });
+    const prompt = timeline.getByText('从手机接着聊', { exact: true });
+    const answer = timeline.getByText('DSH stub 记得 从手机接着聊', { exact: true });
+    await expect(answer).toBeVisible({ timeout: 12_000 });
     await expect(contextUsage).toHaveAccessibleName('查看上下文统计 · 占模型窗口约 0%');
     await expect(contextUsage.getByTestId('context-usage-ring')).toHaveAttribute('data-window', '1000000');
     await contextUsage.tap();
     await expect(usage.getByRole('status')).toHaveText('1,200 / 1,000,000 token');
     await phone.keyboard.press('Escape');
     await expect(contextUsage).toBeFocused();
-    await expect(chat.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
+    await expect(prompt).toHaveCount(1);
     const id = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('sessionId');
     expect((await data<{ threadId: string }>(await request.get(apiUrl + '/' + id))).threadId).toBe(threadId);
-    await phone.reload();
-    await expect(chat.getByText('DSH stub 记得 从手机接着聊', { exact: true })).toHaveCount(1);
+    await composer.fill('从手机接着聊');
+    await chat.getByRole('button', { name: '发送', exact: true }).tap();
+    await expect(answer).toHaveCount(2);
+    await expect(prompt).toHaveCount(2);
+    await expect(chat.locator('header [role=status]')).toHaveText('已连接');
+    const nativeIds: string[] = readRecords(nativeDirectory)
+      .filter((record: { type: string }) => record.type === 'user/message')
+      .map((record: { data: { id: string } }) => record.data.id);
+    expect(nativeIds).toEqual(['user-original', expect.stringMatching(/^user_/), expect.stringMatching(/^user_/)]);
+    expect(new Set(nativeIds).size).toBe(3);
+    const live = await data<{ threadId: string; snapshot: HarnessSnapshot }>(await request.get(apiUrl + '/' + id + '?timeline=1'));
+    expect(live.threadId).toBe(threadId);
+    const historyPath = apiUrl + '/' + id + '/history';
+    const [historyResponse] = await Promise.all([
+      phone.waitForResponse((response) => new URL(response.url()).pathname === historyPath
+        && response.request().method() === 'POST' && response.ok()),
+      phone.reload(),
+    ]);
+    const history: HarnessHistoryPage = (await historyResponse.json()).data;
+    await expect(chat).toHaveAttribute('data-session-id', id!);
+    await expect(timeline.getByText('原 DSH 历史回复', { exact: true })).toBeVisible();
+    await expect(prompt).toHaveCount(2);
+    await expect(answer).toHaveCount(2);
+    await expect(timeline.getByText('fixture prompt failure', { exact: true })).toHaveCount(0);
+    for (const turnId of nativeIds.slice(1)) {
+      const liveRows = live.snapshot.view.messages.filter((item) => item.turnId === turnId);
+      expect(liveRows).toMatchObject([{ id: turnId, role: 'user' }, { role: 'assistant', streaming: false }]);
+      const storedRows = history.view.messages.filter((item) => item.turnId === turnId);
+      expect(storedRows.map((item) => item.id)).toEqual(liveRows.map((item) => item.id));
+      const rendered = timeline.locator(`[data-harness-turn="${turnId}"]`);
+      await expect(rendered.getByText('从手机接着聊', { exact: true })).toHaveCount(1);
+      await expect(rendered.getByText('DSH stub 记得 从手机接着聊', { exact: true })).toHaveCount(1);
+    }
     await phone.goto(listUrl + '&harness=dsh');
     await phone.getByRole('button', { name: '新建会话', exact: true }).tap();
     const newSession = phone.getByRole('dialog', { name: '新建会话' });
@@ -475,7 +544,10 @@ test('opens a project DSH history on a phone and continues its original session'
     await expect(phone).toHaveURL(/sessionId=/);
     const newId = new URLSearchParams(new URL(phone.url()).hash.split('?')[1]).get('sessionId');
     expect(newId).not.toBe(id);
-    await expect.poll(async () => (await data<{ threadId: string }>(await request.get(apiUrl + '/' + newId))).threadId).toMatch(/^session-/);
+    const newThread = async () => (await data<{ threadId: string }>(await request.get(apiUrl + '/' + newId))).threadId;
+    await expect.poll(newThread).toMatch(/^session-[0-9a-f-]{36}$/);
+    expect(await newThread()).not.toBe(threadId);
+    expect((await data<{ threadId: string }>(await request.get(apiUrl + '/' + id))).threadId).toBe(threadId);
   } finally {
     if (agent && agent.exitCode === null && agent.signalCode === null) {
       const exited = once(agent, 'exit');
@@ -521,7 +593,7 @@ test('opens Kimi Code history, approves a native tool, and continues on a phone'
     const phone = await context.newPage();
     await phone.goto(listUrl);
     await phone.getByRole('button', { name: 'Kimi Code', exact: true }).tap();
-    const original = phone.getByRole('button', { name: /Mac 上的原 Kimi 对话/ });
+    const original = conversationRow(phone, 'Mac 上的原 Kimi 对话');
     await expect(original).toBeVisible({ timeout: 18_000 });
     await original.tap();
     const chat = phone.getByRole('region', { name: '会话详情' });
@@ -955,9 +1027,9 @@ test('opens saved Codex history and keeps multiple chats in the same project ind
     await phone.goto(listUrl);
     await phone.getByRole('button', { name: 'Codex', exact: true }).tap();
     await expect(phone.getByRole('heading', { name: /^repo/ })).toBeVisible({ timeout: 12_000 });
-    await expect(phone.getByRole('button', { name: /Mac 上的原 Codex 对话/ })).toBeVisible();
+    const original = conversationRow(phone, 'Mac 上的原 Codex 对话');
+    await expect(original).toBeVisible();
     await phone.goto(projectUrl);
-    const original = phone.getByRole('button', { name: /Mac 上的原 Codex 对话/ });
     await expect(original).toBeVisible({ timeout: 12_000 });
     await expect(phone.getByText('另一个项目的私有对话')).toHaveCount(0);
     expect((await request.post(apiUrl + '/native/open', { data: { nodeId: node.node.id, locationId: location.id, threadId: 'other-thread' } })).status()).toBe(409);
@@ -1085,7 +1157,7 @@ test('opens saved Codex history and keeps multiple chats in the same project ind
     await expect(chat.getByText('第一条新对话仍在运行', { exact: true })).toHaveCount(0);
     expect(new Set([nativeId, (await details(first)).threadId, (await details(second)).threadId]).size).toBe(3);
     await back();
-    await phone.getByRole('button', { name: /第一条新对话仍在运行/ }).tap();
+    await conversationRow(phone, '第一条新对话仍在运行').tap();
     expect(sessionId()).toBe(first);
     await expect(chat.getByText('streamed', { exact: true })).toBeVisible();
     await expect(chat.getByText('完成测试：第二条独立对话 已回复', { exact: true })).toHaveCount(0);
@@ -1171,7 +1243,7 @@ test('opens saved Codex history and keeps multiple chats in the same project ind
     expect(claudeHistory.trim().split('\n').map((line) => JSON.parse(line)).filter((frame) => frame.type === 'user')
       .map(({ permissionMode, canBypass }) => ({ permissionMode, canBypass }))).toEqual(expectedModes);
     await back();
-    await expect(phone.getByRole('button', { name: /Mac 上的原 Codex 对话/ })).toHaveCount(0);
+    await expect(original).toHaveCount(0);
   } finally {
     if (agent && agent.exitCode === null && agent.signalCode === null) {
       const exited = once(agent, 'exit');

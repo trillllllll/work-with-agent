@@ -1,8 +1,9 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { Writable } from 'node:stream';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DomainError } from '../domain/task.js';
-import { relayBoundWorkspace } from './workspace-relay.js';
+import { relayBoundWorkspace, relayPathAllowed } from './workspace-relay.js';
 
 const mocks = vi.hoisted(() => ({
   bind: vi.fn(), requireOwner: vi.fn(), sync: vi.fn(), pending: vi.fn(),
@@ -38,6 +39,55 @@ app.use((error: DomainError, _req: Request, res: Response, _next: NextFunction) 
   res.status(error.status).json({ code: error.code });
 });
 const path = '/api/agent/runs/fake-run-42/stop';
+
+it('allows the Harness owner routes through the replica relay by method', () => {
+  const base = '/api/v1/harness-sessions';
+  const allowed = {
+    GET: ['', '/session-id', '/session-id/events', '/session-id/commands/command-id', '/session-id/commands/command%20id'],
+    PATCH: ['/session-id'],
+    POST: ['', '/directories/browse', '/directories/select', '/native', '/native/index', '/native/open',
+      '/session-id/history', '/session-id/files', '/session-id/commands'],
+  };
+  for (const [method, paths] of Object.entries(allowed)) {
+    for (const path of paths) expect(relayPathAllowed(base + path, method)).toBe(true);
+  }
+  expect(relayPathAllowed(base + '/session-id/events', 'POST')).toBe(false);
+  expect(relayPathAllowed(base + '/session-id/commands', 'DELETE')).toBe(false);
+  expect(relayPathAllowed(base + '/session-id/unknown', 'GET')).toBe(false);
+  expect(relayPathAllowed('/api/v1/node/harness-sessions/session-id/sync', 'POST')).toBe(false);
+});
+
+it('streams the workspace Harness replay with its original cursor and without task synchronization', async () => {
+  const url = '/api/v1/harness-sessions/session-id/events?timeline=1&after=7:1';
+  const frame = 'id: 7:3\ndata: {"type":"event","seq":3}\n\n';
+  mocks.bind.mockReturnValue({ url: 'https://hub.example.test', token: 'fake-device-token', workspaceId: 'fake-workspace' });
+  mocks.requireOwner.mockResolvedValue(undefined);
+  mocks.upstream.mockImplementation(async () => new Response(frame, { headers: { 'content-type': 'text/event-stream' } }));
+  vi.stubGlobal('fetch', mocks.upstream);
+  try {
+    const headers = new Headers();
+    let body = '';
+    const result = new Writable({ write(chunk, _encoding, done) { body += chunk.toString(); done(); } });
+    const res = Object.assign(result, {
+      status: vi.fn(() => result), setHeader: (key: string, value: string) => headers.set(key, value), flushHeaders: vi.fn(),
+    });
+    const req = { url, method: 'GET', headers: { 'last-event-id': '7:2' } } as unknown as Request;
+    const next = vi.fn();
+    await relayBoundWorkspace(req, res as unknown as Response, next);
+    const [target, options] = mocks.upstream.mock.calls.at(-1)!;
+    expect(target.href).toBe('https://hub.example.test/api/v1/sync/relay' + url);
+    expect(options.headers.get('last-event-id')).toBe('7:2');
+    expect(options.headers.get('x-dovun-workspace-id')).toBe('fake-workspace');
+    expect(headers.get('x-accel-buffering')).toBe('no');
+    expect(body).toBe(frame);
+    expect(mocks.requireOwner).toHaveBeenCalledWith(req);
+    expect(mocks.sync).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetAllMocks();
+  }
+});
 
 describe('stopping a cloud chat run from a bound desktop', () => {
   beforeEach(() => {

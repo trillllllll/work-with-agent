@@ -428,7 +428,7 @@ export async function queueHarnessCommand(id: string, body: unknown, advanced = 
     if (session.harness === 'zcode') {
       const keys = input.operation === 'configure' ? Object.keys(input.changes) : [];
       const configure = input.operation === 'configure' && keys.length <= 1
-        && keys.every((key) => key === 'model' || permissions && (key === 'mode' || key === 'permissionMode'));
+        && keys.every((key) => key === 'model' || key === 'effort' || permissions && (key === 'mode' || key === 'permissionMode'));
       const liveOperation = configure || input.operation === 'choosePermission';
       if (requiresHarnessWorkspace(input)
           || (liveOperation || 'expectedSettingsRevision' in input) && (!node || !supportsZCodeLive(node))

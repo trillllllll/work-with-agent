@@ -136,14 +136,19 @@ export function apply(ctx, config) {
     const sessionId = agent && agent.session && agent.session.id;
     if (!sessionId || !socket.writable) return;
     if (frame.type === 'start') send({ event: 'stream-start', sessionId, turn: frame.turn, step: frame.step });
-    else if (frame.type === 'end') send({ event: 'stream-end', sessionId, outcome: frame.outcome && frame.outcome.kind });
+    else if (frame.type === 'end') send({ event: 'stream-end', sessionId, eventType: frame.outcome && frame.outcome.eventType });
     else if (frame.type === 'chunk' && frame.chunk && frame.chunk.type === 'text-delta') {
       send({ event: 'text-delta', sessionId, index: frame.chunk.index, text: frame.chunk.text });
     }
   });
   ctx.on('session/event', (current, event) => {
-    if (event.type !== 'assistant/message' || !socket.writable) return;
+    if (!socket.writable) return;
     const data = event.data || {};
+    if (event.type === 'user/message' && data.source && data.source.kind === 'user') {
+      send({ event: 'prompt', sessionId: current.header.id, messageId: data.id });
+      return;
+    }
+    if (event.type !== 'assistant/message') return;
     const message = data.message || {};
     const blocks = Array.isArray(message.content) ? message.content : [];
     const texts = [];

@@ -16,7 +16,7 @@ vi.setConfig({ testTimeout: 15_000 });
 
 const stub = fileURLToPath(new URL('../../test/stub-dsh-acp.mjs', import.meta.url));
 const knobs = ['HARNESS_TEST_DSH_LOCKED', 'HARNESS_TEST_DSH_ASK', 'HARNESS_TEST_DSH_HOLD', 'HARNESS_TEST_DSH_NO_BRIDGE',
-  'HARNESS_TEST_DSH_COMMIT_ORDER', 'HARNESS_TEST_DSH_NO_MODEL', 'HARNESS_TEST_DSH_CATALOG'];
+  'HARNESS_TEST_DSH_COMMIT_ORDER', 'HARNESS_TEST_DSH_NO_MODEL', 'HARNESS_TEST_DSH_CATALOG', 'HARNESS_TEST_DSH_PROMPT_FAILURE'];
 const model = '["stub","stub-model"]';
 
 type Recorded = { method: string; params: Record<string, unknown>; id?: number | string };
@@ -86,21 +86,23 @@ it.each(['bridge-first', 'acp-first', 'acp-only-commit'])('streams and commits o
   expect(begun).toMatchObject({ model, modelProvider: 'dsh', reasoningEffort: 'high',
     collaborationMode: { mode: 'default' }, sandbox: { type: 'workspaceWrite' } });
   expect(app.bridgeReady).toBe(true);
-  expect(await send(app, threadId, 'cmd-first', '你好')).toEqual({ turn: { id: 'cmd-first', status: 'inProgress' } });
+  const accepted = await send(app, threadId, 'cmd-first', '你好');
+  const turnId = (accepted.turn as { id: string }).id;
+  expect(turnId).toMatch(/^user_/);
   await settled();
   expect(methods('item/agentMessage/delta').map((entry) => entry.params.delta).join('')).toBe('DSH stub 记得 你好');
   // The committed message keeps the id its stream started under, so it replaces the streamed text instead of adding to it.
   const opening = methods('item/started').map(itemOf).find((item) => item?.type === 'agentMessage');
   expect(itemsOf('agentMessage')).toEqual([expect.objectContaining({ id: opening?.id, text: 'DSH stub 记得 你好', phase: 'final_answer' })]);
-  expect(itemsOf('userMessage')).toEqual([expect.objectContaining({ id: 'cmd-first', clientId: 'cmd-first' })]);
+  expect(itemsOf('userMessage')).toEqual([expect.objectContaining({ id: turnId, clientId: 'cmd-first' })]);
   expect(find('thread/tokenUsage/updated')?.params.tokenUsage)
     .toMatchObject({ last: { totalTokens: 1_200 }, total: { totalTokens: 1_200 }, modelContextWindow: 1_000_000 });
-  expect(find('turn/completed')?.params.turn).toEqual({ id: 'cmd-first', status: 'completed' });
+  expect(find('turn/completed')?.params.turn).toEqual({ id: turnId, status: 'completed' });
   // The turn is readable again from the log the stub wrote in dsh's layout.
   const page = await app.request('thread/turns/list', { threadId, limit: 20 });
-  expect(page.data).toMatchObject([{ status: 'completed', items: [
-    { type: 'userMessage', content: [{ type: 'text', text: '你好' }] },
-    { type: 'agentMessage', text: 'DSH stub 记得 你好', phase: 'final_answer' },
+  expect(page.data).toMatchObject([{ id: turnId, status: 'completed', items: [
+    { id: turnId, type: 'userMessage', content: [{ type: 'text', text: '你好' }] },
+    { id: opening?.id, type: 'agentMessage', text: 'DSH stub 记得 你好', phase: 'final_answer' },
   ] }]);
   // The bridge supplies every model's efforts up front; ACP alone would only know the selected model's.
   expect(await app.request('model/list', {})).toMatchObject({ data: [
@@ -127,9 +129,9 @@ it('maps a DSH approval to allow-once or reject and settles the tool', async () 
   await start({ HARNESS_TEST_DSH_ASK: '1' });
   const app = runtime();
   const threadId = await started(app);
-  await send(app, threadId, 'cmd-ask', '运行命令');
+  const first = (await send(app, threadId, 'cmd-ask', '运行命令')).turn as { id: string };
   const request = await approval();
-  expect(request.params).toMatchObject({ turnId: 'cmd-ask', command: 'printf hello', reason: '打印问候', availableDecisions: ['accept', 'decline'] });
+  expect(request.params).toMatchObject({ turnId: first.id, command: 'printf hello', reason: '打印问候', availableDecisions: ['accept', 'decline'] });
   await app.reply(request.id!, { decision: 'accept' });
   await settled();
   expect(notifications.some((entry) => entry.method === 'serverRequest/resolved' && entry.params.requestId === request.id)).toBe(true);
@@ -141,12 +143,12 @@ it('maps a DSH approval to allow-once or reject and settles the tool', async () 
   // A rejection fails the tool and the turn still finishes.
   const again = runtime();
   await again.request('thread/resume', { threadId });
-  await send(again, threadId, 'cmd-deny', '再运行一次');
+  const resumed = (await send(again, threadId, 'cmd-deny', '再运行一次')).turn as { id: string };
   const second = await approval();
   await again.reply(second.id!, { decision: 'decline' });
   await until(() => methods('turn/completed').length === 1);
   expect(itemsOf('commandExecution')).toEqual([expect.objectContaining({ status: 'failed' })]);
-  expect(find('turn/completed')?.params.turn).toEqual({ id: 'cmd-deny', status: 'completed' });
+  expect(find('turn/completed')?.params.turn).toEqual({ id: resumed.id, status: 'completed' });
   await again.close();
 });
 
@@ -154,12 +156,12 @@ it('rejects a second send while the turn runs and reports an interrupted turn', 
   await start({ HARNESS_TEST_DSH_ASK: '1', HARNESS_TEST_DSH_HOLD: '1' });
   const app = runtime();
   const threadId = await started(app);
-  await send(app, threadId, 'cmd-hold', '慢一点');
+  const { id } = (await send(app, threadId, 'cmd-hold', '慢一点')).turn as { id: string };
   await app.reply((await approval()).id!, { decision: 'accept' });
   await until(() => methods('item/started').some((entry) => itemOf(entry)?.type === 'commandExecution'));
   await expect(send(app, threadId, 'cmd-second', '第二条')).rejects.toThrow('当前轮仍在运行');
-  await app.request('turn/interrupt', { threadId, turnId: 'cmd-hold' });
-  expect(await settled()).toEqual({ id: 'cmd-hold', status: 'interrupted' });
+  await app.request('turn/interrupt', { threadId, turnId: id });
+  expect(await settled()).toEqual({ id, status: 'interrupted' });
   // dsh records a stopped turn as `aborted`; history must agree with what the live view showed.
   const page = await app.request('thread/turns/list', { threadId, limit: 20 });
   expect(page.data).toMatchObject([{ status: 'interrupted', items: [{ type: 'userMessage' }, { type: 'agentMessage' },
@@ -215,12 +217,49 @@ it('keeps working without the bridge plugin, with whole messages and no preset s
   await app.close();
 });
 
+it.each(['reject', 'disconnect'])('keeps an unconfirmed DSH prompt out of the timeline after %s', async (failure) => {
+  await start({ HARNESS_TEST_DSH_NO_BRIDGE: '1', HARNESS_TEST_DSH_PROMPT_FAILURE: failure });
+  const overlay = join(directory, 'no-bridge.yml');
+  await writeFile(overlay, '');
+  const bridge = vi.spyOn(DshBridge, 'start').mockResolvedValue({
+    ready: false, overlay, call: async () => null, waitForPlugin: async () => undefined, stop: async () => undefined,
+  } as unknown as DshBridge);
+  const app = runtime();
+  try {
+    const threadId = await started(app);
+    const result = send(app, threadId, 'rejected-prompt', 'fixture prompt failure');
+    if (failure === 'reject') await expect(result).rejects.toBeInstanceOf(CodexRejected);
+    else await expect(result).rejects.toThrow('操作结果待核实');
+    expect(notifications).toEqual([]);
+    expect((await readDshTurns(threadId, cwd, null, 1)).data).toEqual([]);
+    if (failure === 'reject') {
+      await send(app, threadId, 'identical-1', '相同的提问');
+      await settled();
+      await send(app, threadId, 'identical-2', '相同的提问');
+      await until(() => methods('turn/completed').length === 2);
+      const liveUsers = itemsOf('userMessage');
+      const liveReplies = itemsOf('agentMessage');
+      expect(liveUsers.map((item) => item?.clientId)).toEqual(['identical-1', 'identical-2']);
+      expect(liveUsers[0]?.id).not.toBe(liveUsers[1]?.id);
+      await app.close();
+      const resumed = runtime();
+      try {
+        await resumed.request('thread/resume', { threadId });
+        const latest = await readDshTurns(threadId, cwd, null, 1);
+        const earlier = await readDshTurns(threadId, cwd, latest.nextCursor, 1);
+        expect([earlier.data[0].id, latest.data[0].id]).toEqual(liveUsers.map((item) => item?.id));
+        expect([earlier.data[0].items[1].id, latest.data[0].items[1].id]).toEqual(liveReplies.map((item) => item?.id));
+      } finally { await resumed.close(); }
+    }
+  } finally { await app.close(); bridge.mockRestore(); }
+});
+
 const header = (id: string, dir: string, extra: Record<string, unknown> = {}) =>
   ({ type: 'session', version: 4, id, createdAt: 1_700_000_000_000, cwd: dir, isSeeded: false, delegationDepth: 0, ...extra });
 const ask = (id: string, text: string, kind = 'user') =>
   ({ type: 'user/message', data: { content: [{ type: 'text', text }], source: { kind }, role: 'user', id } });
-const say = (id: string, text: string, tools = false) =>
-  ({ type: 'assistant/message', data: { turn: 1, step: 1, message: { id, role: 'assistant', content: [{ type: 'text', text }, ...(tools ? [{ type: 'tool-call', id: 'x' }] : [])] } } });
+const say = (id: string, text: string, tools = false, turn = 1, step = 1) =>
+  ({ type: 'assistant/message', data: { turn, step, message: { id, role: 'assistant', content: [{ type: 'text', text }, ...(tools ? [{ type: 'tool-call', id: 'x' }] : [])] } } });
 const call = (turn: number, step: number, callId: string, name: string, args: Record<string, unknown>) =>
   ({ type: 'tool/call', data: { turn, step, callId, name, arguments: JSON.stringify(args) } });
 const result = (turn: number, step: number, callId: string, text: string) =>
@@ -235,9 +274,9 @@ async function seedProject() {
     ask('u-old', '第一条'), say('a-old', '第一条回复'), { type: 'turn/start', data: { turn: 1 } }, end(1),
     ask('u-new', '第二条'), ask('ctx', '<system-reminder>插件注入的上下文</system-reminder>', 'plugin'),
     { type: 'turn/start', data: { turn: 2 } },
-    say('a-1', '先看文件', true), call(2, 1, 'c-read', 'read', { file_path: join(cwd, 'src/a.ts') }), result(2, 1, 'c-read', '文件内容'),
+    say('a-1', '先看文件', true, 2, 1), call(2, 1, 'c-read', 'read', { file_path: join(cwd, 'src/a.ts') }), result(2, 1, 'c-read', '文件内容'),
     call(2, 2, 'c-run', 'bash', { command: 'npm test', description: '跑测试' }), result(2, 2, 'c-run', '测试通过'),
-    say('a-2', '完成'), end(2),
+    say('a-2', '完成', false, 2, 3), end(2),
   ] });
   // A subagent session belongs to its parent and is never listed on its own.
   await writeSession(home, { cwd, id: 'session-child', records: [header('session-child', cwd, { origin: 'subagent' }), ask('c', '子任务'), end(1)] });

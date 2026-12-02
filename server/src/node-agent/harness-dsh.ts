@@ -2,13 +2,25 @@ import { randomUUID } from 'node:crypto';
 import { asObject, CodexRejected, type HarnessNotification, type HarnessRuntime } from './harness-codex.js';
 import { AcpConnection, AcpError } from './harness-acp.js';
 import { DshBridge, openDshAcp } from './harness-dsh-client.js';
-import { dshRecordedPreset, dshToolKind, readDshTurns } from './harness-dsh-library.js';
+import { dshAssistantItemId, dshRecordedPreset, dshToolKind, readDshTurns } from './harness-dsh-library.js';
 import { codexItems, codexText } from './harness-history.js';
 
 type Frame = Record<string, unknown>;
 const SANDBOX = { 'read-only': 'readOnly', 'workspace-write': 'workspaceWrite', 'danger-full-access': 'dangerFullAccess' } as const;
 const PRESET = { readOnly: 'read-only', workspaceWrite: 'workspace-write', dangerFullAccess: 'danger-full-access' } as const;
-type Stream = { attempt: number; open: boolean; blocks: Map<number, { id: string; text: string }> };
+type Stream = { turn: unknown; step: unknown; blocks: Set<string> };
+type Prompt = {
+  id: string | null;
+  previousId: string | undefined;
+  commandId: string;
+  inputs: Frame[];
+  cancelled: boolean;
+  bridged: boolean;
+  confirm: (result: Frame) => void;
+  pending: Array<{ method: string; params: Frame; id?: number | string }>;
+  committed: Set<string>;
+  reading?: Promise<void>;
+};
 
 function resumeFailure(error: unknown): never {
   if (!(error instanceof AcpError)) throw error;
@@ -24,7 +36,7 @@ export class DshHarnessRuntime implements HarnessRuntime {
   private bridge: DshBridge | null = null;
   private closing = false;
   private threadId = '';
-  private turn: { id: string; cancelled: boolean; bridged: boolean } | null = null;
+  private turn: Prompt | null = null;
   private config: Frame[] = [];
   private catalog: Frame[] | null = null;
   private registryCatalog = false;
@@ -32,10 +44,6 @@ export class DshHarnessRuntime implements HarnessRuntime {
   private preset: string = PRESET.workspaceWrite;
   private tools = new Map<string, Frame & { description: string }>();
   private stream: Stream | null = null;
-  private attempts = 0;
-  private settled = new Set<string>();
-  private plain = new Map<string, string>();
-  private pendingText = new Map<string, { texts: string[]; commentary: boolean }>();
 
   constructor(private readonly cwd: string, private readonly notify: HarnessNotification, private readonly onExit: () => void,
     private readonly advanced: () => boolean = () => false) {}
@@ -165,7 +173,7 @@ export class DshHarnessRuntime implements HarnessRuntime {
       this.preset = await this.recordedPreset(threadId);
       return this.selection();
     }
-    if (method === 'thread/turns/list') return readDshTurns(threadId, this.cwd, codexText(params.cursor) || null, Number(params.limit) || 20);
+    if (method === 'thread/turns/list') return readDshTurns(threadId, this.cwd, codexText(params.cursor) || null, Number(params.limit) || 20, true);
     if (method === 'model/list') return { data: await this.models(params.refresh === true) };
     // DSH exposes no plan mode over ACP.
     if (method === 'collaborationMode/list') return { data: [] };
@@ -208,88 +216,135 @@ export class DshHarnessRuntime implements HarnessRuntime {
       return image ? [{ type: 'image', mimeType: image[1], data: image[2] }] : [];
     });
     if (images.length && !this.image) throw new CodexRejected('DSH 当前模型不支持图片附件');
-    const id = codexText(params.clientUserMessageId) || randomUUID();
-    const text = inputs.filter((part) => part.type === 'text').map((part) => codexText(part.text)).join('\n');
-    // The prompt request settles when the turn ends, so it is observed apart from the start result.
-    const settled = acp.request('session/prompt', { sessionId: this.threadId, prompt: [{ type: 'text', text }, ...images] }, 0);
-    this.turn = { id, cancelled: false, bridged: this.bridgeReady };
-    this.emit('turn/started', { turn: { id, status: 'inProgress' } });
-    this.emit('item/completed', { turnId: id, item: { id, clientId: id, type: 'userMessage', content: inputs.filter((part) => part.type === 'text') } });
-    void settled.then((result) => this.finish(codexText(result.stopReason)), (error: Error) => this.finish('', error));
-    return { turn: { id, status: 'inProgress' } };
+    const textInputs = inputs.filter((part) => part.type === 'text');
+    const text = textInputs.map((part) => codexText(part.text)).join('\n');
+    const previousId = (await this.latestTurn())?.id;
+    // ACP replies at the end of the turn. The durable native user record is the admission signal.
+    let confirm!: (result: Frame) => void;
+    const admitted = new Promise<Frame>((resolve) => { confirm = resolve; });
+    const turn: Prompt = { id: null, previousId, commandId: codexText(params.clientUserMessageId) || randomUUID(),
+      inputs: textInputs, cancelled: false, bridged: this.bridgeReady, confirm, pending: [], committed: new Set() };
+    this.turn = turn;
+    const settled = acp.request('session/prompt', { sessionId: this.threadId, prompt: [{ type: 'text', text }, ...images] }, 0)
+      .then((result) => this.finish(turn, codexText(result.stopReason)), (error: Error) => this.finish(turn, '', error));
+    // The read-only fallback also covers a bridge that stopped reporting during prompt admission.
+    const poll = setInterval(() => { void this.readCommitted(turn); }, 250);
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('DSH 尚未确认收件，操作结果待核实')), 12_000);
+    });
+    try {
+      return await Promise.race([admitted, settled.then(() => admitted), timeout]);
+    } finally {
+      clearInterval(poll);
+      clearTimeout(timer);
+    }
   }
 
-  private async finish(stopReason: string, error?: Error) {
-    const turn = this.turn;
-    if (!turn) return;
-    // The plugin queues its commits on an independent socket. Its next reply comes after those commits.
-    if (this.pendingText.size || this.stream) await this.bridge?.call('ping', {}, 1_000);
-    const last = [...this.pendingText.keys()].at(-1);
-    for (const [messageId, { texts, commentary }] of this.pendingText) {
-      this.settled.add(messageId);
-      for (const [index, text] of texts.entries()) {
-        const block = messageId === last && [...this.stream?.blocks.entries() ?? []]
-          .find(([, value]) => text.startsWith(value.text));
-        if (block) this.stream?.blocks.delete(block[0]);
-        this.emit('item/completed', { turnId: turn.id, item: { id: block ? block[1].id : `${messageId}#${index}`, type: 'agentMessage',
-          text, phase: commentary ? 'commentary' : 'final_answer' } });
+  private async latestTurn() {
+    return (await readDshTurns(this.threadId, this.cwd, null, 1, true)).data[0];
+  }
+
+  private admit(turn: Prompt, id: string) {
+    if (!id || id === turn.previousId || turn.id || this.turn !== turn) return;
+    turn.id = id;
+    const started = { id, status: 'inProgress' };
+    this.emit('turn/started', { turn: started });
+    this.emit('item/completed', { turnId: id, item: { id, clientId: turn.commandId, type: 'userMessage', content: turn.inputs } });
+    turn.confirm({ turn: started });
+    for (const update of turn.pending.splice(0)) this.onMessage(update.method, update.params, update.id);
+  }
+
+  private readCommitted(turn: Prompt, includeText = !turn.bridged) {
+    return turn.reading ??= this.latestTurn().then((latest) => {
+      if (this.turn !== turn || !latest || latest.id === turn.previousId) return;
+      this.admit(turn, latest.id);
+      if (latest.id !== turn.id || !includeText) return;
+      for (const item of latest.items) {
+        if (item.type === 'agentMessage') this.commitText(turn, item);
       }
-    }
-    this.pendingText.clear();
-    // Streamed text that never committed is kept as commentary so no placeholder stays open.
-    this.closeStream();
+    }, () => {
+      // An unreadable log is no evidence of whether ACP accepted the request.
+    }).finally(() => { turn.reading = undefined; });
+  }
+
+  private async finish(turn: Prompt, stopReason: string, error?: Error) {
+    if (this.turn !== turn) return;
+    // Drain the separate bridge channel, then fill any missing committed blocks from the log.
+    if (turn.bridged) await this.bridge?.call('ping', {}, 1_000);
+    await turn.reading;
+    await this.readCommitted(turn, true);
+    this.discardStream();
     this.turn = null;
     this.tools.clear();
-    this.plain.clear();
+    if (!turn.id) {
+      // Invalid params and the explicit admission error are returned before DSH queues the prompt.
+      // Internal errors can also come from a running turn, so keep those uncertain.
+      if (error instanceof AcpError && (error.code === -32602 || /^(?:Internal error: )?(?:prompt was not queued:|unable to persist the prompt image batch$)/.test(error.message))) {
+        throw new CodexRejected(error.message);
+      }
+      throw new Error('DSH 尚未确认收件，操作结果待核实');
+    }
     const status = turn.cancelled || stopReason === 'cancelled' ? 'interrupted'
       : stopReason === 'end_turn' || stopReason === 'max_tokens' ? 'completed' : 'failed';
     this.emit('turn/completed', { turn: { id: turn.id, status,
       ...(status === 'failed' ? { error: (error?.message || 'DSH 当前轮执行失败').slice(0, 500) } : {}) } });
   }
 
-  private closeStream() {
+  private discardStream() {
     const stream = this.stream;
     this.stream = null;
-    for (const { id, text } of stream?.blocks.values() ?? []) {
-      this.emit('item/completed', { turnId: this.turn?.id, item: { id, type: 'agentMessage', text: text.slice(0, 24_000), phase: 'commentary' } });
+    for (const id of stream?.blocks ?? []) {
+      this.emit('item/completed', { turnId: this.turn?.id, item: { id, type: 'agentMessage', text: '', phase: 'commentary' } });
     }
+  }
+
+  private commitText(turn: Prompt, item: Frame) {
+    const id = codexText(item.id);
+    if (!turn.id || !id || turn.committed.has(id)) return;
+    turn.committed.add(id);
+    this.stream?.blocks.delete(id);
+    this.emit('item/completed', { turnId: turn.id, item });
   }
 
   private onBridge(event: string, params: Frame) {
     const turn = this.turn;
     if (!turn?.bridged || params.sessionId !== this.threadId) return;
+    if (event === 'prompt') { this.admit(turn, codexText(params.messageId)); return; }
+    if (!turn.id) return;
     if (event === 'stream-start') {
-      this.closeStream();
-      this.stream = { attempt: ++this.attempts, open: true, blocks: new Map() };
-    } else if (event === 'text-delta' && this.stream?.open) {
-      const index = Number(params.index);
+      this.discardStream();
+      this.stream = { turn: params.turn, step: params.step, blocks: new Set() };
+    } else if (event === 'text-delta' && this.stream) {
+      const id = dshAssistantItemId(turn.id, this.stream.turn, this.stream.step, params.index);
       const delta = codexText(params.text);
-      if (!Number.isInteger(index) || !delta) return;
-      let block = this.stream.blocks.get(index);
-      if (!block) {
-        block = { id: `dsh-${this.stream.attempt}-${index}`, text: '' };
-        this.stream.blocks.set(index, block);
-        this.emit('item/started', { turnId: turn.id, item: { id: block.id, type: 'agentMessage', text: '' } });
+      if (!id || !delta || turn.committed.has(id)) return;
+      if (!this.stream.blocks.has(id)) {
+        this.stream.blocks.add(id);
+        this.emit('item/started', { turnId: turn.id, item: { id, type: 'agentMessage', text: '' } });
       }
-      block.text = (block.text + delta).slice(0, 24_000);
-      this.emit('item/agentMessage/delta', { turnId: turn.id, itemId: block.id, delta });
+      this.emit('item/agentMessage/delta', { turnId: turn.id, itemId: id, delta });
     } else if (event === 'message') {
       const messageId = codexText(params.messageId);
-      if (this.settled.has(messageId)) return;
-      this.pendingText.delete(messageId);
-      if (messageId) this.settled.add(messageId);
       for (const { index, text } of codexItems(params.texts)) {
-        const streamed = this.stream?.blocks.get(Number(index));
-        this.stream?.blocks.delete(Number(index));
-        // The committed text is authoritative; a block that never streamed is still shown in full.
-        this.emit('item/completed', { turnId: turn.id, item: { id: streamed?.id ?? `${messageId}#${index}`, type: 'agentMessage',
-          text: codexText(text).slice(0, 24_000), phase: params.tools === true ? 'commentary' : 'final_answer' } });
+        this.commitText(turn, { id: dshAssistantItemId(turn.id, params.turn, params.step, index) || `${messageId}#${index}`, type: 'agentMessage',
+          text: codexText(text).slice(0, 24_000), phase: params.tools === true ? 'commentary' : 'final_answer' });
       }
-      this.closeStream();
-    } else if (event === 'stream-end' && params.outcome !== 'committed') this.closeStream();
+    } else if (event === 'stream-end' && params.eventType !== 'assistant/message') this.discardStream();
   }
 
   private onMessage(method: string, params: Frame, id?: number | string) {
+    const turn = this.turn;
+    if ((method === 'session/update' || method === 'session/request_permission') && params.sessionId !== this.threadId) {
+      if (id !== undefined) this.acp?.respond(id, { outcome: { outcome: 'cancelled' } });
+      return;
+    }
+    if (turn && !turn.id && (method === 'session/request_permission' || method === 'session/update')) {
+      if (turn.pending.length < 256) turn.pending.push({ method, params, id });
+      else if (id !== undefined) this.acp?.respond(id, { outcome: { outcome: 'cancelled' } });
+      if (!turn.bridged) void this.readCommitted(turn);
+      return;
+    }
     if (id !== undefined) {
       if (method === 'session/request_permission') this.approval(id, params);
       else this.acp?.respond(id, { outcome: { outcome: 'cancelled' } });
@@ -297,33 +352,13 @@ export class DshHarnessRuntime implements HarnessRuntime {
     }
     if (method !== 'session/update') return;
     const update = asObject(params.update);
-    const turn = this.turn;
     switch (update.sessionUpdate) {
       case 'agent_message_chunk': {
-        const messageId = codexText(update.messageId);
-        if (!turn || this.settled.has(messageId)) return;
-        const content = asObject(update.content);
-        if (content.type !== 'text') return;
-        const text = codexText(content.text).slice(0, 24_000);
-        if (turn.bridged && messageId) {
-          const pending = this.pendingText.get(messageId) ?? { texts: [], commentary: false };
-          pending.texts.push(text);
-          this.pendingText.set(messageId, pending);
-          return;
-        }
-        const itemId = `${messageId}#${this.plain.size}`;
-        this.plain.set(itemId, text);
-        this.emit('item/completed', { turnId: turn.id, item: { id: itemId, type: 'agentMessage', text, phase: 'final_answer' } });
+        if (turn && !turn.bridged) void this.readCommitted(turn);
         return;
       }
       case 'tool_call': {
         if (!turn) return;
-        // Text that precedes a tool call in the same step is commentary rather than the answer.
-        for (const pending of this.pendingText.values()) pending.commentary = true;
-        for (const [itemId, text] of this.plain) {
-          this.emit('item/completed', { turnId: turn.id, item: { id: itemId, type: 'agentMessage', text, phase: 'commentary' } });
-        }
-        this.plain.clear();
         const toolCallId = codexText(update.toolCallId);
         const raw = asObject(update.rawInput);
         const kind = dshToolKind(codexText(update.title), raw, this.cwd);

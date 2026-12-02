@@ -106,17 +106,19 @@ function useHarnessStream(id: string) {
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const current = useRef(snapshot);
   useEffect(() => {
-    let source: EventSource;
+    let source: EventSource | null = null;
+    let receivedSnapshot = false;
     function connect(reset = false) {
       source?.close();
       setReady(false);
       let live = false;
       const view = current.current;
       // Cached snapshots from builds that did not request settings need a full refresh.
-      const after = !reset && view?.view.settings ? `&after=${view.epoch}:${view.seq}` : '';
-      source = new EventSource(`${base}/${encodeURIComponent(id)}/events?timeline=1&settings=1&workspace=1&permissions=1&advancedPermissions=1&modelSelection=1${after}`);
-      source.onerror = () => { live = false; setReady(false); };
-      source.onmessage = (event) => {
+      const after = !reset && view && (receivedSnapshot || view.view.settings) ? `&after=${view.epoch}:${view.seq}` : '';
+      const connection = source = new EventSource(`${base}/${encodeURIComponent(id)}/events?timeline=1&settings=1&workspace=1&permissions=1&advancedPermissions=1&modelSelection=1${after}`);
+      connection.onerror = () => { if (source === connection) { live = false; setReady(false); } };
+      connection.onmessage = (event) => {
+        if (source !== connection) return;
         let data: HarnessSnapshot | { type: 'event'; epoch: number; seq: number; event: HarnessEvent } | { type: 'receipt'; receipt: Receipt } | { type: 'unavailable'; epoch: number; error: string } | { type: 'caughtUp'; epoch: number; seq: number };
         try { data = JSON.parse(event.data); } catch { connect(true); return; }
         const previous = current.current;
@@ -131,6 +133,7 @@ function useHarnessStream(id: string) {
         }
         if (data.type === 'snapshot') {
           if (previous && (data.epoch < previous.epoch || data.epoch === previous.epoch && data.seq < previous.seq)) return;
+          receivedSnapshot = true;
           current.current = data;
           setOutput({ snapshot: data });
           live = true;
@@ -155,7 +158,8 @@ function useHarnessStream(id: string) {
     window.addEventListener('offline', offline);
     return () => {
       remember();
-      source.close();
+      source?.close();
+      source = null;
       document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('pagehide', remember);
       window.removeEventListener('online', resume);
@@ -341,6 +345,7 @@ export function HarnessSessions({ id, harness, project: routeProject, navigation
   const [now, setNow] = useState(() => new Date());
   const listScroll = useRef<HTMLDivElement>(null);
   const listScrollTop = useRef(0);
+  const nativeRefreshAnchor = useRef<{ scroll: HTMLElement; id: string; offset: number } | null>(null);
   useLayoutEffect(() => {
     const element = workspaceRef.current;
     if (!element) return;
@@ -421,28 +426,55 @@ export function HarnessSessions({ id, harness, project: routeProject, navigation
     (listData?.nodes ?? []).some((node) => node.harnessOrganization && supportsSelected(node));
   const activeView = mode === 'group' && !organizationAvailable ? 'project' : mode;
   const views = organizationAvailable ? (['project', 'group', 'recent', 'archive'] as const) : (['project', 'recent', 'archive'] as const);
-  const discovery = useInfiniteQuery({
-    queryKey: ['harness-index', selected.id, discoverNodes, archived], enabled: !choosePage && !choosePanel && discoverNodes.length > 0,
-    initialPageParam: null as Record<string, string> | null, staleTime: 30_000, retry: false,
-    queryFn: async ({ pageParam, signal }) => {
-      const pending = pageParam ? Object.entries(pageParam) : discoverNodes.map((nodeId) => [nodeId, null] as const);
-      const results = await Promise.allSettled(pending.map(async ([nodeId, cursor]) => {
-        const page = await api<{ nextCursor: string | null }>(base + '/native/index', { method: 'POST', signal, body: json({ nodeId, cursor,
-          ...(selected.id === codex.id ? {} : { harness: selected.id }),
-          ...(archived ? { archived: true } : {}),
-        }) });
-        return [nodeId, page.nextCursor === cursor ? null : page.nextCursor] as const;
-      }));
-      const errors = results.flatMap((result) => result.status === 'rejected' ? [message(result.reason, t('harness.requestFailed'))] : []);
-      const next = Object.fromEntries(results.flatMap((result) => result.status === 'fulfilled' && result.value[1] ? [[result.value[0], result.value[1]]] : [])) as Record<string, string>;
-      return { next, errors };
-    },
-    getNextPageParam: (page) => Object.keys(page.next).length ? page.next : null,
-    refetchInterval: (query) => organizationAvailable && (query.state.data?.pages.length ?? 0) < 2 ? 30_000 : false,
+  const discoveryKey = ['harness-index', selected.id, discoverNodes, archived];
+  async function discoverPage(cursors: Record<string, string> | null, signal: AbortSignal) {
+    const pending = cursors ? Object.entries(cursors) : discoverNodes.map((nodeId) => [nodeId, null] as const);
+    const results = await Promise.allSettled(pending.map(async ([nodeId, cursor]) => {
+      const page = await api<{ nextCursor: string | null }>(base + '/native/index', { method: 'POST', signal, body: json({ nodeId, cursor,
+        ...(selected.id === codex.id ? {} : { harness: selected.id }),
+        ...(archived ? { archived: true } : {}),
+      }) });
+      return [nodeId, page.nextCursor === cursor ? null : page.nextCursor] as const;
+    }));
+    const errors = results.flatMap((result) => result.status === 'rejected' ? [message(result.reason, t('harness.requestFailed'))] : []);
+    const next = Object.fromEntries(results.flatMap((result) => result.status === 'fulfilled' && result.value[1] ? [[result.value[0], result.value[1]]] : [])) as Record<string, string>;
+    return { next, errors };
+  }
+  // Index reads upsert native rows on the server. Refresh the first page and its priority rows
+  // independently of the pagination cursor already in use.
+  const discoveryHead = useQuery({
+    queryKey: [...discoveryKey, 'first'], enabled: !choosePage && !choosePanel && discoverNodes.length > 0,
+    staleTime: 30_000, retry: false, queryFn: ({ signal }) => discoverPage(null, signal),
+    refetchInterval: organizationAvailable ? 30_000 : false,
   });
+  const discovery = useInfiniteQuery({
+    queryKey: [...discoveryKey, 'more'], enabled: false, retry: false,
+    initialPageParam: discoveryHead.data?.next ?? null,
+    queryFn: ({ pageParam, signal }) => discoverPage(pageParam, signal),
+    getNextPageParam: (page) => Object.keys(page.next).length ? page.next : null,
+  });
+  const moreDiscovery = discovery.data ? discovery.hasNextPage : Boolean(Object.keys(discoveryHead.data?.next ?? {}).length);
+  const discoveryError = Boolean(discoveryHead.data?.errors.length || discovery.data?.pages.some((page) => page.errors.length));
   useEffect(() => {
-    if (discovery.dataUpdatedAt) void queryClient.invalidateQueries({ queryKey: ['harness-sessions'] });
-  }, [discovery.dataUpdatedAt, queryClient]);
+    if (!discoveryHead.dataUpdatedAt && !discovery.dataUpdatedAt) return;
+    const scroll = listScroll.current;
+    if (scroll?.scrollTop) {
+      const top = scroll.getBoundingClientRect().top;
+      const row = Array.from(scroll.querySelectorAll<HTMLElement>('[data-session-id]'))
+        .find((item) => item.getBoundingClientRect().bottom > top);
+      if (row?.dataset.sessionId) nativeRefreshAnchor.current = {
+        scroll, id: row.dataset.sessionId, offset: row.getBoundingClientRect().top - top,
+      };
+    }
+    void queryClient.invalidateQueries({ queryKey: ['harness-sessions'] });
+  }, [discoveryHead.dataUpdatedAt, discovery.dataUpdatedAt, queryClient]);
+  useLayoutEffect(() => {
+    const anchor = nativeRefreshAnchor.current, scroll = listScroll.current;
+    nativeRefreshAnchor.current = null;
+    if (!anchor || scroll !== anchor.scroll) return;
+    const row = scroll.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(anchor.id)}"]`);
+    if (row?.getClientRects().length) scroll.scrollTop += row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - anchor.offset;
+  }, [list.dataUpdatedAt, listHarness, project, archived, recent]);
   const registered = projects.data?.flatMap((project) => project.locations.flatMap((location) => {
     const node = nodes.get(location.nodeId);
     return location.status === 'verified' && node
@@ -703,27 +735,33 @@ export function HarnessSessions({ id, harness, project: routeProject, navigation
           </Button>}
         </div>
         <div ref={listScroll} className="harness-list-scroll glass-scrollbar" data-testid="harness-list-scroll"
-          onScroll={(event) => { if (!panelOpen) listScrollTop.current = event.currentTarget.scrollTop; }}>
+          onScroll={(event) => {
+            nativeRefreshAnchor.current = null;
+            if (!panelOpen) listScrollTop.current = event.currentTarget.scrollTop;
+          }}>
           {list.error && <p role="alert" className="mb-3 px-2 text-sm text-destructive">{list.error.message}</p>}
           {metadataError && <p role="alert" className="mb-3 px-2 text-sm text-destructive">{metadataError}</p>}
           {nativeError && nativeError.project === selectedProject?.id && <p role="alert" className="mb-3 px-2 text-sm text-destructive">{nativeError.text}</p>}
           {shownRows.length > 0 && <SessionList sessions={shownRows} groupBy={groupBy} hidden={!showList} now={now}
             collapsed={collapsedSections} toggleSection={(key) => setCollapsedSections((value) => ({ ...value, [key]: !value[key] }))}
             selectedId={highlightedId} opening={opening} open={(row) => void openRow(row)} update={(sessionId, change) => void updateMetadata(sessionId, change)} />}
-          {(list.isLoading || nativeEnabled && native.isPending || discovery.isLoading) && <p role="status" className="px-2 py-4 text-sm text-muted-foreground">{t('harness.loading')}</p>}
+          {(list.isLoading || nativeEnabled && native.isPending || discoveryHead.isLoading) && <p role="status" className="px-2 py-4 text-sm text-muted-foreground">{t('harness.loading')}</p>}
           {nativeEnabled && native.error && <div className="flex flex-wrap items-center gap-2 px-2 py-3">
             <p role="alert" className="text-sm text-destructive">{native.error.message}</p>
             <Button type="button" variant="outline" size="sm" onClick={() => void native.refetch()}>{t('harness.retry')}</Button>
           </div>}
-          {!list.isLoading && !list.error && !discovery.isFetching && !rows.length && (!nativeEnabled || !native.isPending && !native.error && !native.hasNextPage) &&
+          {!list.isLoading && !list.error && !discoveryHead.isFetching && !discovery.isFetching && !rows.length && (!nativeEnabled || !native.isPending && !native.error && !native.hasNextPage) &&
             <p className="px-2 py-6 text-sm text-muted-foreground">{t(selectedProject ? 'harness.noProjectSessions' : 'harness.noSessions', { harness: selected.name, project: selectedProject?.projectName })}</p>}
           {list.hasNextPage && <Button type="button" variant="ghost" className="mt-2 min-h-11 w-full"
             disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>{t(list.isFetchingNextPage ? 'harness.loading' : 'harness.moreSessions')}</Button>}
-          {discovery.hasNextPage && <Button type="button" variant="ghost" className="mt-2 min-h-11 w-full"
-            disabled={discovery.isFetching} onClick={() => void discovery.fetchNextPage()}>{t(discovery.isFetchingNextPage ? 'harness.loading' : 'harness.moreNative')}</Button>}
-          {discovery.data?.pages.some((page) => page.errors.length) && <div className="flex items-center gap-2 px-2 py-3">
+          {moreDiscovery && <Button type="button" variant="ghost" className="mt-2 min-h-11 w-full"
+            disabled={discoveryHead.isFetching || discovery.isFetching} onClick={() => void discovery.fetchNextPage({ cancelRefetch: false })}>{t(discovery.isFetching ? 'harness.loading' : 'harness.moreNative')}</Button>}
+          {discoveryError && <div className="flex items-center gap-2 px-2 py-3">
             <p role="status" className="text-sm text-muted-foreground">{t('harness.indexError')}</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => void discovery.refetch()}>{t('harness.retry')}</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => {
+              if (discoveryHead.data?.errors.length) void discoveryHead.refetch();
+              if (discovery.data?.pages.some((page) => page.errors.length)) void discovery.refetch();
+            }}>{t('harness.retry')}</Button>
           </div>}
           {nativeEnabled && native.hasNextPage && <Button type="button" variant="ghost" className="mt-2 min-h-11 w-full"
             disabled={native.isFetching} onClick={() => void native.fetchNextPage()}>{t(native.isFetchingNextPage ? 'harness.loading' : 'harness.moreSessions')}</Button>}

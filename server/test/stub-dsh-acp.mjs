@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { appendRecords, projection, sessionDirectory, writeSession } from './dsh-fixtures.mjs';
+import { appendRecords, projection, readRecords, sessionDirectory, writeSession } from './dsh-fixtures.mjs';
 
 // A minimal `dsh --profile acp` for executor tests: the ACP subset probed on 0.2.2-rc.5, the same on-disk
 // session layout, and a stand-in for the bridge plugin that connects back to the executor's socket.
@@ -34,9 +34,10 @@ function adopted(id) {
   const file = join(home, 'storages', 'session_projcache', 'sessions', `${id}.json`);
   if (!existsSync(file)) return undefined;
   const { record } = JSON.parse(readFileSync(file, 'utf8'));
+  const turns = readRecords(sessionDirectory(home, record.identity.cwd, id)).filter((row) => row.type === 'turn/start');
   const current = { id, cwd: record.identity.cwd, model: model('stub-model'), effort: 'high', preset: record.rows.permissions.val.preset,
     createdAt: record.identity.createdAt, title: record.rows.title.val, lastPromptAt: record.rows.sessionListMetadata.val.lastPromptAt,
-    turn: 0, step: 0, running: false };
+    turn: turns.at(-1)?.data.turn ?? 0, step: 0, running: false };
   save({ ...state(), sessions: { ...state().sessions, [id]: current } });
   return current;
 }
@@ -106,15 +107,24 @@ async function stream(current, text, tools) {
     await new Promise((resolve) => setTimeout(resolve, 30));
     toBridge(commit);
   }
-  toBridge({ event: 'stream-end', sessionId: current.id, outcome: 'committed' });
+  toBridge({ event: 'stream-end', sessionId: current.id, eventType: 'assistant/message' });
 }
 
 async function run(id, text) {
   const found = session(id);
   if (!found) throw [-32602, `unknown session: ${id}`];
   if (found.running) throw [-32602, 'a prompt is already in flight for this session'];
+  const failure = process.env.HARNESS_TEST_DSH_PROMPT_FAILURE;
+  if (failure && text === 'fixture prompt failure') {
+    const attempts = process.env.HARNESS_TEST_DSH_FAILED_ATTEMPTS;
+    if (attempts) appendFileSync(attempts, 'prompt\n');
+    if (failure === 'disconnect') process.exit(0);
+    throw [-32602, 'fixture prompt rejected before admission'];
+  }
   let current = patch(id, { running: true, turn: found.turn + 1, step: 0, cancel: false });
-  record(current, { type: 'user/message', data: { content: [{ type: 'text', text }], source: { kind: 'user' }, role: 'user', id: 'user_' + randomUUID().slice(0, 8) } });
+  const messageId = 'user_' + randomUUID().slice(0, 8);
+  record(current, { type: 'user/message', data: { content: [{ type: 'text', text }], source: { kind: 'user' }, role: 'user', id: messageId } });
+  toBridge({ event: 'prompt', sessionId: id, messageId });
   record(current, { type: 'turn/start', data: { turn: current.turn } });
   update(id, { sessionUpdate: 'usage_update', used: 1_200, size: 1_000_000 });
   if (process.env.HARNESS_TEST_DSH_ASK === '1') {

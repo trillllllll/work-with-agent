@@ -98,6 +98,7 @@ export class ZCodeHarnessRuntime {
           const modelId = text(settings?.model).split('/');
           const config = settings ? {
             ...(modelId.length === 2 ? { provider: decodeURIComponent(modelId[0]), model: decodeURIComponent(modelId[1]) } : {}),
+            ...(typeof settings.effort === 'string' ? { thought: settings.effort } : {}),
             ...(typeof settings.permissionMode === 'string' ? { mode: settings.permissionMode } : {}),
             planEnabled: settings.mode === 'plan',
           } : undefined;

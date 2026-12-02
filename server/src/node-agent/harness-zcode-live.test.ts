@@ -83,10 +83,10 @@ it('preserves the desktop conversation, command IDs and streaming tool rows acro
     expect(envelope).toMatchObject({ workspace, sessionId: threadId, clientId: 'dovun' });
     if (envelope.type === 'switchModelConfig') {
       const payload = envelope.payload as { thought?: string };
-      expect(payload).toMatchObject({ provider: 'local', model: 'model-b' });
+      expect(envelope).toMatchObject({ baseRevision: revision, payload: { provider: 'local', model: 'model-b' } });
       thought = String(payload.thought);
       if (envelope.commandId === 'switch-1') {
-        expect(envelope).toMatchObject({ baseRevision: revision, commandId: 'switch-1', payload: { thought: 'high' } });
+        expect(payload).toMatchObject({ thought: 'high' });
         model = 'model-b';
       } else {
         expect(envelope.commandId).toBe('switch-effort');
@@ -150,6 +150,7 @@ it('preserves the desktop conversation, command IDs and streaming tool rows acro
     const effortPicked = await live.selectModel(undefined, 'switch-effort', changed!.revision, 'low');
     expect(effortPicked).toMatchObject({ model: 'local/model-b', effort: 'low' });
     await expect(live.selectModel(undefined, 'bad-effort', effortPicked!.revision, 'bogus')).rejects.toThrow('这个模型不支持所选思考档位');
+    await expect(live.selectModel(undefined, 'reset-effort', effortPicked!.revision, null)).rejects.toThrow('这个模型不支持所选思考档位');
     expect(changed).toMatchObject({ permissionMode: 'build', permissionModes: ['build', 'guarded', 'yolo'], planAvailable: true });
     const guarded = await live.selectPermission({ permissionMode: 'guarded' }, 'guarded-1', effortPicked!.revision);
     expect(guarded.permissionMode).toBe('guarded');

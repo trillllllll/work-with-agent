@@ -389,6 +389,70 @@ test('recent API and list keep activity order and separate cursors across view s
   }
 });
 
+test('native first-page organization refreshes while the loaded pages keep their cursor and scroll position', async ({ page }) => {
+  await mockHarness(page);
+  await page.clock.install();
+  const base = fixtureSessions()[3];
+  const rows = Array.from({ length: 60 }, (_, index) => ({ ...base, id: 'native-row-' + index,
+    threadId: 'native-thread-' + index, title: 'Indexed conversation ' + index, pinned: index < 2,
+    pinOrder: index < 2 ? index : undefined,
+    updatedAt: new Date(Date.UTC(2026, 10, 27, 12, 59 - index)).toISOString(),
+    organization: { group: { id: 'prior', name: '原生分组', order: 1 } },
+  }));
+  let indexed = 0, changed = false;
+  const cursors: Array<string | null> = [];
+  await page.route(/\/api\/v1\/harness-sessions\?.*harness=codex/, route => route.fulfill({ json: {
+    data: { harnesses, nodes: [{ ...nodes[0], harnessOrganization: true }], directories, projectPins: [],
+      sessions: rows.slice(0, indexed), nextCursor: null },
+  } }));
+  await page.route('**/api/v1/harness-sessions/native/index', route => {
+    const { cursor } = route.request().postDataJSON() as { cursor: string | null };
+    cursors.push(cursor);
+    if (!cursor) {
+      indexed = Math.max(indexed, 20);
+      if (changed) {
+        rows[0].pinOrder = 1;
+        rows[1].pinOrder = 0;
+        rows[0].organization.group = { id: 'moved', name: '更新后的分组', order: 0 };
+      }
+    } else if (cursor === 'first-page-cursor') indexed = Math.max(indexed, 40);
+    else if (cursor === 'second-page-cursor') indexed = 60;
+    return route.fulfill({ json: { data: { nextCursor: cursor === null ? changed ? 'changed-first-cursor' : 'first-page-cursor'
+      : cursor === 'first-page-cursor' ? 'second-page-cursor' : null } } });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/#/runs?tab=sessions&harness=codex');
+  await page.getByRole('button', { name: '分组', exact: true }).click();
+  const sessionRows = page.locator('.harness-session-row');
+  await expect(sessionRows).toHaveCount(20);
+  const more = page.getByRole('button', { name: '加载更多本机历史' });
+  await more.click();
+  await expect(sessionRows).toHaveCount(40);
+  expect(cursors.filter(Boolean)).toEqual(['first-page-cursor']);
+  const scroll = page.getByTestId('harness-list-scroll');
+  const anchor = sessionRows.and(page.locator('[data-session-id="native-row-25"]'));
+  const position = async () => (await anchor.boundingBox())!.y - (await scroll.boundingBox())!.y;
+  await anchor.scrollIntoViewIfNeeded();
+  await expect(anchor).toBeInViewport();
+  const before = await position();
+  await page.mouse.move(15, 15);
+  changed = true;
+  await page.clock.fastForward(31_000);
+  const moved = page.locator('.harness-session-group').filter({ has: page.getByRole('heading', { name: /^更新后的分组/ }) });
+  await expect(moved.locator('[data-session-id="native-row-0"]')).toBeVisible();
+  await expect(sessionRows).toHaveCount(40);
+  await expect(anchor).toBeInViewport();
+  expect(Math.abs(await position() - before)).toBeLessThanOrEqual(2);
+  expect(await scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(cursors.filter(Boolean)).toEqual(['first-page-cursor']);
+  await more.click();
+  expect(cursors.filter(Boolean)).toEqual(['first-page-cursor', 'second-page-cursor']);
+  await expect(sessionRows).toHaveCount(60);
+  await page.getByRole('button', { name: '按项目', exact: true }).click();
+  await expect(sessionRows.first()).toHaveAttribute('data-session-id', 'native-row-1');
+  await expect(sessionRows.nth(1)).toHaveAttribute('data-session-id', 'native-row-0');
+});
+
 type Point = { x: number; y: number };
 async function touchDrag(cdp: CDPSession, from: Point, to: Point, mid?: () => Promise<void>, cancel = false) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...from, id: 1 }] });

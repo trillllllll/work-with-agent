@@ -5,6 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NodeAgent, type NodeRunner } from './agent.js';
 import { markConfigRevoked, readPackageVersion, refuseRevokedStart } from './index.js';
+import * as dsh from './harness-dsh-client.js';
+import * as opencode from './harness-opencode-client.js';
+import * as zcode from './harness-zcode-client.js';
+import * as runtimes from './harness-runtimes.js';
+import { HARNESS_DSH_FEATURE, HARNESS_FEATURE, HARNESS_LIBRARY_FEATURE, HARNESS_WORKSPACE_FEATURE } from './harness-protocol.js';
 
 const TOKEN = 'node-token-VERY-SECRET';
 const SERVER = 'http://127.0.0.1:9';
@@ -75,6 +80,44 @@ describe('wwa-node revocation and heartbeat', () => {
     delete process.env.DOVUN_NODE_LOG;
     return dir;
   }
+
+  it('retries a failed DSH probe on the same executor after the cooldown', async () => {
+    const dir = await temp();
+    const probe = vi.spyOn(dsh, 'dshAvailable').mockResolvedValueOnce(false).mockResolvedValue(true);
+    const otherProbes = [vi.spyOn(opencode, 'opencodeAvailable').mockResolvedValue(false),
+      vi.spyOn(zcode, 'zcodeAvailable').mockResolvedValue(false), vi.spyOn(runtimes, 'grokHarnessAvailable').mockResolvedValue(null)];
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    let kinds: string[] = [];
+    const agent = new NodeAgent({ server: SERVER, token: TOKEN, roots: [dir], dataDir: dir }, async (_input, init) => {
+      kinds = JSON.parse(String(init?.body)).capabilities.harnessKinds ?? [];
+      return lease({ jobs: [], cancel: [], accepts: [HARNESS_FEATURE, HARNESS_LIBRARY_FEATURE, HARNESS_WORKSPACE_FEATURE, HARNESS_DSH_FEATURE] });
+    }, { runner: runnerFake().runner });
+    try {
+      await agent.pollOnce();
+      expect(probe).not.toHaveBeenCalled();
+      await agent.pollOnce();
+      await agent.pollOnce();
+      expect(probe).toHaveBeenCalledTimes(1);
+      expect(kinds).not.toContain('dsh');
+      clock.mockReturnValue(Date.now() + 29_999);
+      await agent.pollOnce();
+      expect(probe).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(Date.now() + 1);
+      await agent.pollOnce();
+      await agent.pollOnce();
+      expect(probe).toHaveBeenCalledTimes(2);
+      expect(kinds).toContain('dsh');
+      clock.mockReturnValue(Date.now() + 30_000);
+      await agent.pollOnce();
+      expect(probe).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+      probe.mockRestore();
+      for (const mock of otherProbes) mock.mockRestore();
+      await agent.shutdown('signal');
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 
   it('cancels unfinished runs, stops reporting, and exits 3 on NODE_REVOKED', async () => {
     const dir = await temp();

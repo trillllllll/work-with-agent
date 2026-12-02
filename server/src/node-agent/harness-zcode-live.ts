@@ -385,7 +385,9 @@ export class ZCodeLiveConversation {
     if (model !== undefined && model !== currentId && !next) throw new CodexRejected('这个模型在本机 ZCode 中不可用');
     const modelChanged = Boolean(next) && model !== currentId;
     const target = next ?? (currentId ? this.options.get(currentId) : undefined);
-    if (effort && !target?.levels.includes(effort)) throw new CodexRejected('这个模型不支持所选思考档位');
+    if (effort !== undefined && (effort === null || !target?.levels.includes(effort))) {
+      throw new CodexRejected('这个模型不支持所选思考档位');
+    }
     const currentThought = text(this.config.thought);
     // An explicit effort wins; otherwise a model change adopts the new model's native default thought.
     const targetThought = effort ? effort : modelChanged && target ? target.thought : currentThought;

@@ -66,6 +66,7 @@ export class NodeAgent {
   private kimi: Promise<boolean> | null = null;
   private dsh: Promise<void> | null = null;
   private dshInstalled = false;
+  private dshProbeAfter = 0;
   /** Feature ids from the latest lease response. Missing `accepts` means an old server: report the old result shape. */
   private serverAccepts = new Set<string>();
   private harnessWakeCursor: string | undefined;
@@ -200,7 +201,13 @@ export class NodeAgent {
       this.grok ??= grokHarnessAvailable().then((probe) => probe !== null);
       if (await this.grok) installed.push('grok');
       // Probing launches DeepSeek Harness, so report it on a later heartbeat.
-      this.dsh ??= dshAvailable().then((available) => { this.dshInstalled = available; });
+      if (!this.dshInstalled && !this.dsh && Date.now() >= this.dshProbeAfter) {
+        this.dsh = dshAvailable().then((available) => { this.dshInstalled = available; }, () => {})
+          .finally(() => {
+            this.dshProbeAfter = Date.now() + 30_000;
+            this.dsh = null;
+          });
+      }
       if (this.dshInstalled) installed.push('dsh');
     }
     if (workspace && this.serverAccepts.has(HARNESS_KIMI_FEATURE)) {

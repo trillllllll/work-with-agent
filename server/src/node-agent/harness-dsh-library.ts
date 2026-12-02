@@ -215,6 +215,12 @@ function argumentsOf(value: unknown) {
   try { return asObject(typeof value === 'string' ? JSON.parse(value) : value); } catch { return {}; }
 }
 
+// DSH retries keep the same step, but only an assistant/message commits text for that step.
+// Earlier attempts are assistant/attempt records. Stream blocks use the same slots as the durable message.
+export function dshAssistantItemId(promptId: string, turn: unknown, step: unknown, index: unknown) {
+  return [turn, step, index].every(Number.isSafeInteger) ? `dsh:${promptId}:${turn}:${step}#${index}` : '';
+}
+
 /** Dovun groups a conversation by user message; dsh records each real prompt separately from injected context. */
 export function dshTurns(records: Row[], busy: boolean, cwd = ''): TurnDraft[] {
   const turns: TurnDraft[] = [];
@@ -234,7 +240,7 @@ export function dshTurns(records: Row[], busy: boolean, cwd = ''): TurnDraft[] {
     if (record.type === 'assistant/message') {
       const blocks = codexItems(message.content);
       turn.items.push(...blocks.flatMap((block, index): Row[] => block.type === 'text'
-        ? [{ id: `${codexText(message.id) || `${turns.length}-${codexText(data.step)}`}#${index}`, type: 'agentMessage',
+        ? [{ id: dshAssistantItemId(turn.id, data.turn, data.step, index) || `${codexText(message.id) || `${turns.length}-${codexText(data.step)}`}#${index}`, type: 'agentMessage',
           text: codexText(block.text).slice(0, 24_000),
           phase: blocks.some((other) => other.type === 'tool-call') ? 'commentary' : 'final_answer' }] : []));
     } else if (record.type === 'tool/call') {
@@ -259,24 +265,28 @@ export function dshTurns(records: Row[], busy: boolean, cwd = ''): TurnDraft[] {
 const cache = new Map<string, { stamp: string; turns: TurnDraft[] }>();
 
 /** Reads a session's own log. Pages are turn slices from the newest end, so the cursor is the oldest turn's position. */
-export async function readDshTurns(threadId: string, cwd: string, cursor: string | null, limit: number) {
+export async function readDshTurns(threadId: string, cwd: string, cursor: string | null, limit: number, ownsSession = false) {
   const found = await locate(threadId, cwd);
   if (!found) throw new CodexRejected('找不到 DSH 原会话，无法恢复');
   const info = await stat(found.file);
   const stamp = `${info.mtimeMs}:${info.size}`;
-  let entry = cache.get(threadId);
+  let entry = cache.get(found.file);
   if (!entry || entry.stamp !== stamp) {
     const rows = decodeZstd(await readFile(found.file)).toString('utf8').split('\n').flatMap((line) => {
       try { return [asObject(JSON.parse(line))]; } catch { return []; }
     });
-    entry = { stamp, turns: dshTurns(rows, await lockHeld(found.directory).catch(() => false), cwd) };
-    cache.set(threadId, entry);
+    entry = { stamp, turns: dshTurns(rows, true, cwd) };
+    cache.set(found.file, entry);
     for (const key of cache.keys()) if (cache.size > CACHED_SESSIONS) cache.delete(key);
   }
   const end = cursor ? Number(cursor) : entry.turns.length;
   if (!Number.isInteger(end) || end < 0 || end > entry.turns.length) throw new CodexRejected('历史页已变化，请从最新一页重新读取');
   const start = Math.max(0, end - limit);
-  return { data: entry.turns.slice(start, end).reverse(), nextCursor: start > 0 ? String(start) : null };
+  const data = entry.turns.slice(start, end).reverse();
+  if (end === entry.turns.length && data[0]?.status === 'inProgress' && !ownsSession && !await lockHeld(found.directory)) {
+    data[0] = { ...data[0], status: 'interrupted' };
+  }
+  return { data, nextCursor: start > 0 ? String(start) : null };
 }
 
 export async function readDshLibrary(task: Exclude<HarnessReadTask, { kind: 'files' }>, roots: string[]): Promise<DshLibraryPage> {

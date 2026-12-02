@@ -735,11 +735,14 @@ it('indexes DSH by project and resumes the native session without sending a dupl
     { type: 'assistant/message', data: { turn: 1, step: 1, message: { id: 'assistant-old', role: 'assistant', content: [{ type: 'text', text: 'Old DSH answer' }] } } },
     { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
   ] });
-  const names = ['DOVUN_DSH_BIN', 'DSH_HOME', 'HARNESS_TEST_DSH_STORE'] as const;
+  const names = ['DOVUN_DSH_BIN', 'DSH_HOME', 'HARNESS_TEST_DSH_STORE', 'HARNESS_TEST_DSH_PROMPT_FAILURE', 'HARNESS_TEST_DSH_FAILED_ATTEMPTS'] as const;
   const previous = Object.fromEntries(names.map((key) => [key, process.env[key]]));
   process.env.DOVUN_DSH_BIN = fileURLToPath(new URL('../test/stub-dsh-acp.mjs', import.meta.url));
   process.env.DSH_HOME = home;
   process.env.HARNESS_TEST_DSH_STORE = join(root, 'dsh-store.json');
+  process.env.HARNESS_TEST_DSH_PROMPT_FAILURE = 'disconnect';
+  const failedAttempts = join(root, 'dsh-failed-attempts');
+  process.env.HARNESS_TEST_DSH_FAILED_ATTEMPTS = failedAttempts;
   let loseReceipt = true;
   const config = { server: origin, token, roots: [cwd], dataDir: join(folder, 'dsh-node') };
   const agent = new NodeAgent(config, async (url, init) => {
@@ -788,8 +791,9 @@ it('indexes DSH by project and resumes the native session without sending a dupl
       await until(agent, async () => (await owner.get(url + '/commands/' + command.commandId).then(data)).status === 'accepted');
       data(await owner.post(url + '/commands').send(command));
       await until(agent, async () => {
-        const turn = (await detail()).snapshot?.view.turn;
-        return turn?.status === 'completed' && turn.id === 'continue-dsh';
+        const view = (await detail()).snapshot?.view;
+        return view?.turn?.status === 'completed' && view.messages.some((row: { clientCommandId?: string; turnId: string }) =>
+          row.clientCommandId === command.commandId && row.turnId === view.turn.id);
       });
       expect(loseReceipt).toBe(false);
       const final = await detail();
@@ -797,6 +801,18 @@ it('indexes DSH by project and resumes the native session without sending a dupl
       expect(final.snapshot.view.messages.at(-1).text).toBe('DSH stub 记得 Continue the original chat');
       const history = await whilePolling(owner.post(url + '/history').send({}));
       expect(history.view.messages.filter((row: { text: string }) => row.text === command.text)).toHaveLength(1);
+      const nativeId = final.snapshot.view.turn.id;
+      expect(history.view.messages.filter((row: { turnId: string }) => row.turnId === nativeId).map((row: { id: string }) => row.id))
+        .toEqual(final.snapshot.view.messages.filter((row: { turnId: string }) => row.turnId === nativeId).map((row: { id: string }) => row.id));
+
+      const uncertain = { ...command, commandId: 'dsh-transport-loss', text: 'fixture prompt failure', expectedEpoch: final.snapshot.epoch };
+      data(await owner.post(url + '/commands').send(uncertain));
+      await until(agent, async () => data(await owner.get(url + '/commands/' + uncertain.commandId)).status === 'unknown');
+      expect(data(await owner.post(url + '/commands').send(uncertain))).toMatchObject({ status: 'unknown' });
+      await agent.pollOnce();
+      expect(await readFile(failedAttempts, 'utf8')).toBe('prompt\n');
+      const recovered = await whilePolling(owner.post(url + '/history').send({}));
+      expect(recovered.view.messages).toEqual(history.view.messages);
     } finally { await reader.cancel(); }
   } finally {
     await agent.shutdown('signal');

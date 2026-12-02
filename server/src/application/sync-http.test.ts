@@ -10,6 +10,8 @@ import { PrismaClient } from '@prisma/client';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import sharp from 'sharp';
+import { HARNESS_FEATURE, HARNESS_LIBRARY_FEATURE, HARNESS_WORKSPACE_FEATURE, type HarnessReadTask } from '../node-agent/harness-protocol.js';
+import { NODE_PROTOCOL_VERSION } from '../node-agent/protocol.js';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -92,7 +94,7 @@ async function selectiveSyncFailure(hubPort: number) {
 
 describe('task sync across independent HTTP processes', () => {
   beforeAll(() => {
-    for (const name of ['hub', 'local', 'hub-shared', 'local-shared', 'hub-stop', 'local-stop']) {
+    for (const name of ['hub', 'local', 'hub-shared', 'local-shared', 'hub-stop', 'local-stop', 'hub-harness', 'local-harness']) {
       const data = join(directory, name); mkdirSync(data);
       writeFileSync(join(data, 'test.db'), '');
       execFileSync(process.execPath, [require.resolve('prisma/build/index.js'), 'migrate', 'deploy', '--schema', 'prisma/schema.prisma'], { cwd: root, env: { ...process.env, DATABASE_URL: `file:${join(data, 'test.db')}` }, stdio: 'pipe' });
@@ -254,6 +256,112 @@ describe('task sync across independent HTTP processes', () => {
     expect(afterRestart.status).toBe(502); expect(afterRestart.headers.get('x-dovun-offline')).toBe(null);
     await stop(local);
   }, 60_000);
+
+  it('relays one native Harness session and resumes its event cursor across independent databases', async () => {
+    const hub = await start('hub-harness'), local = await start('local-harness');
+    const localDb = new PrismaClient({ datasourceUrl: `file:${join(directory, 'local-harness', 'test.db')}` });
+    const base = '/api/v1/harness-sessions';
+    const updatedAt = new Date().toISOString();
+    const cwd = join(directory, 'hub-harness');
+    const thread = { threadId: 'native-fixture-thread', title: 'Shared native session', updatedAt };
+    const emptyView = { messages: [], turn: null, approvals: [], error: null };
+    try {
+      await localDb.harnessSession.create({ data: { id: 'standalone', nodeId: 'local-fixture', projectName: 'Standalone',
+        locationId: 'local-fixture', startCommandId: 'standalone-open', threadId: 'local-native', createdAt: updatedAt, updatedAt } });
+      expect((await local.request(base)).data.sessions).toMatchObject([{ id: 'standalone' }]);
+      const binding = await hub.request('/api/v1/sync/devices', { name: 'Harness desktop fixture' });
+      expect((await local.request('/api/v1/sync/bind', { url: `http://127.0.0.1:${hub.port}`, token: binding.data.token })).status).toBe(200);
+      const { node, token } = (await hub.request('/api/nodes', { name: 'Harness executor fixture' })).data;
+      const nodePost = async (path: string, body: unknown) => {
+        const response = await fetch(`http://127.0.0.1:${hub.port}/api/v1/node${path}`, {
+          method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Node ' + token,
+            'x-dovun-node-features': HARNESS_FEATURE, 'x-dovun-harness-library': HARNESS_LIBRARY_FEATURE,
+            'x-dovun-harness-workspace': HARNESS_WORKSPACE_FEATURE }, body: JSON.stringify(body),
+        });
+        expect(response.status).toBe(200);
+        return (await response.json()).data;
+      };
+      const lease = () => nodePost('/lease', { max: 0, capabilities: { protocol: NODE_PROTOCOL_VERSION, allowedRoots: [cwd],
+        harnessSessions: HARNESS_FEATURE, harnessLibrary: HARNESS_LIBRARY_FEATURE, harnessWorkspace: HARNESS_WORKSPACE_FEATURE } });
+      await lease();
+      async function readThroughDesktop(path: string, body: object, kind: HarnessReadTask['kind'], result: object) {
+        const request = local.request(path, body);
+        let task: HarnessReadTask | undefined;
+        await expect.poll(async () => {
+          const data = await lease();
+          task = data.harnessReads?.find((item: HarnessReadTask) => item.kind === kind);
+          return Boolean(task);
+        }).toBe(true);
+        await nodePost('/harness-library/' + task!.id, result);
+        return await request;
+      }
+      expect((await readThroughDesktop(base + '/native/index', { nodeId: node.id }, 'index',
+        { threads: [{ ...thread, cwd, name: 'Fixture project' }], nextCursor: null })).status).toBe(200);
+      const desktop = (await local.request(base)).data.sessions;
+      expect(desktop).toMatchObject([{ threadId: thread.threadId }]);
+      expect((await hub.request(base)).data.sessions).toEqual(desktop);
+      const [{ id, locationId }] = desktop;
+      const path = base + '/' + id;
+      expect((await readThroughDesktop(base + '/native/open', { nodeId: node.id, locationId, threadId: thread.threadId }, 'thread', thread))
+        .data.sessionId).toBe(id);
+      expect((await readThroughDesktop(path + '/history', { cursor: null }, 'history', { view: emptyView, nextCursor: null })).status).toBe(200);
+      const nodeSession = '/harness-sessions/' + id + '/sync';
+      const snapshot = { type: 'snapshot', threadId: thread.threadId, epoch: 1, seq: 0, view: emptyView };
+      await nodePost(nodeSession, snapshot);
+      expect((await local.request(path + '?timeline=1')).data.snapshot).toMatchObject(snapshot);
+      const command = { operation: 'send', expectedEpoch: 1, commandId: 'synchronized-prompt', text: 'one submitted prompt' };
+      const desktopCommand = `http://127.0.0.1:${local.port}${path}/commands`;
+      expect((await fetch(desktopCommand, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(command) })).status).toBe(401);
+      expect((await fetch(desktopCommand, { method: 'POST', headers: { 'content-type': 'application/json', cookie: local.cookie },
+        body: JSON.stringify(command) })).status).toBe(403);
+      const posted = await local.request(path + '/commands?advancedPermissions=1', command);
+      expect(posted).toMatchObject({ status: 200, data: { commandId: command.commandId, status: 'queued' } });
+      expect((await hub.request(path + '/commands', command)).data).toEqual(posted.data);
+      const delivery = (await lease()).harnesses.find((item: { sessionId: string }) => item.sessionId === id);
+      expect(delivery.commands.map((item: { command: unknown }) => item.command)).toEqual([command]);
+      await nodePost(nodeSession, { type: 'receipt', commandId: command.commandId, status: 'accepted' });
+      const accepted = await hub.request(path + '/commands/' + command.commandId);
+      expect(accepted.data.status).toBe('accepted');
+      expect((await local.request(path + '/commands/' + command.commandId)).data).toEqual(accepted.data);
+      expect((await local.request(path + '/commands', command)).data).toEqual(accepted.data);
+      expect((await lease()).harnesses ?? []).not.toContainEqual(expect.objectContaining({ sessionId: id,
+        commands: expect.arrayContaining([expect.objectContaining({ command })]) }));
+
+      const reply = { id: 'native-answer', turnId: 'native-turn', role: 'assistant', text: 'one shared native answer' };
+      await nodePost(nodeSession, { type: 'events', epoch: 1, events: [{ seq: 1, event: { kind: 'message', message: reply } }] });
+      async function replay(peer: Peer, lastEventId?: string) {
+        const abort = new AbortController();
+        try {
+          const stream = await fetch(`http://127.0.0.1:${peer.port}${path}/events?timeline=1&after=${lastEventId ? '1:1' : '1:0'}`, {
+            headers: { cookie: peer.cookie, ...(lastEventId ? { 'last-event-id': lastEventId } : {}) },
+            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(5_000)]),
+          });
+          expect(stream.headers.get('content-type')).toContain('text/event-stream');
+          const reader = stream.body!.getReader(), decoder = new TextDecoder();
+          let frames = '';
+          while (!frames.includes('caughtUp')) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            frames += decoder.decode(chunk.value, { stream: true });
+          }
+          return frames;
+        } finally { abort.abort(); }
+      }
+      const fromDesktop = await replay(local, '1:0');
+      expect(fromDesktop).toBe(await replay(hub));
+      expect(fromDesktop).toContain('id: 1:1');
+      expect(fromDesktop).toContain(reply.text);
+      expect(fromDesktop).toContain('caughtUp');
+      expect(await localDb.harnessSession.findUnique({ where: { id } })).toBeNull();
+      await stop(hub);
+      expect(await local.request(base)).toMatchObject({ status: 502, code: 'SYNC_UNAVAILABLE' });
+    } finally {
+      await localDb.$disconnect();
+      await stop(local);
+      await stop(hub);
+    }
+  }, 30_000);
 
   it('stops the real hub run while task synchronization is failing', async () => {
     const hub = await start('hub-stop'), local = await start('local-stop');

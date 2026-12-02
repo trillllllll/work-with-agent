@@ -184,6 +184,7 @@ export const en: Record<string, string> = {
   "DSH 原会话正在被占用，结束后可以继续": "This DSH conversation is in use by another app. Continue after it finishes.",
   "DSH 连接已断开，操作结果待核实": "The DSH connection closed. The result of the operation is pending verification.",
   "DSH 响应超时，操作结果待核实": "DSH did not answer in time. The result of the operation is pending verification.",
+  "DSH 尚未确认收件，操作结果待核实": "DSH has yet to confirm receipt. The result is pending verification.",
   "DSH 桥接已关闭": "The DSH bridge has closed.",
   "DSH 权限桥接未加载，暂时无法切换权限档位": "The DSH permission bridge is not loaded, so the permission preset cannot be changed right now.",
   "DSH 当前模型不支持图片附件": "The current DSH model does not accept image attachments.",
