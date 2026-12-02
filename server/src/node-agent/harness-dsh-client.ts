@@ -13,7 +13,7 @@ import { CodexRejected } from './harness-codex.js';
 
 const exec = promisify(execFile);
 const asRecord = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-const bundle = 'DeepSeek Harness.app/Contents';
+const bundle = 'DeepSeek Harness.app/Contents/Resources';
 const launcher = 'runtime/cli/bin/dsh';
 
 export function DSH_HOME() { return process.env.DSH_HOME?.trim() || resolve(homedir(), '.dsh'); }
