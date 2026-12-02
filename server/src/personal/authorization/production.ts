@@ -8,7 +8,7 @@ import { selectionSchema } from '../../node-agent/personal-read.js';
 import type { LeasedJob } from '../../node-agent/protocol.js';
 import { deviceIntent } from '../device-intent.js';
 import { currentOwnerTimeline } from '../store.js';
-import { assertRuntimeWrite, contractVersion, runtimeConflict, runtimeMissing } from '../runtime/authority.js';
+import { assertRuntimeWrite, runtimeConflict, runtimeMissing } from '../runtime/authority.js';
 import type { AdvanceOutcome, CheckpointV1, ClaimedWork, PersonalInput, ScheduleIntent, Scope, Selection } from '../runtime/contracts.js';
 import { sameScope } from '../runtime/encoding.js';
 import { persistedCheckpoint } from '../runtime/inbox.js';
@@ -315,13 +315,13 @@ export function createReadNodeAdapter(runtime: PersonalRuntime, role: RuntimePor
     clock,
     async lease(tx: Tx, node: AgentNode, input: { advertised: boolean; capable: boolean; slots: number; activeJobIds: string[] }, now: string) {
       const line = await currentOwnerTimeline(tx);
-      if (!input.advertised || !line || node.platform !== 'darwin' || role() !== 'coordinator' || await contractVersion(tx, line.workspaceId) !== 2) return;
+      if (!input.advertised || node.platform !== 'darwin' || role() !== 'coordinator') return;
+      const jobs: LeasedJob[] = [];
+      const cancel: string[] = [];
+      if (!line || !input.capable) return { jobs, cancel };
       const scope = { ownerId: (await tx.personalTimeline.findUniqueOrThrow({ where: { id: line.id } })).ownerId,
         workspaceId: line.workspaceId, timelineId: line.id };
       await assertRuntimeWrite(tx, scope, role);
-      const jobs: LeasedJob[] = [];
-      const cancel: string[] = [];
-      if (!input.capable) return { jobs, cancel };
       const waiting = await tx.personalRuntimeTask.findMany({
         where: { ...scope, state: { in: ['waiting', 'running'] }, waitId: { not: null },
           checkpointJson: { contains: '"nodeId":' + JSON.stringify(node.id) } },

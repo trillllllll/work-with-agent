@@ -1,12 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { type PersonalTurn, Prisma } from '@prisma/client';
 import { personalStore as db } from '../infrastructure/prisma.js';
-import { contractVersion, runtimeConflict } from './runtime/authority.js';
 import { DomainError } from '../domain/task.js';
 import { ownerActor } from '../application/security.js';
 import { visibleReplies } from './sources.js';
 import { personalReplyText, withoutCitations } from './reply-text.js';
-import type { DeviceOptions } from './device.js';
 import type { Selection } from '../node-agent/personal-read.js';
 
 export const now = () => new Date().toISOString();
@@ -31,64 +29,6 @@ export async function timelineFor(ownerId: string, expectedWorkspace?: string) {
     const key = { ownerId, workspaceId };
     return tx.personalTimeline.upsert({ where: { ownerId_workspaceId: key }, create: key, update: {} });
   });
-}
-
-export async function acceptTurn(
-  tx: Prisma.TransactionClient,
-  timelineId: string,
-  requestKey: string,
-  kind: string,
-  question: string,
-  parameters: unknown,
-) {
-  const line = await tx.personalTimeline.findUniqueOrThrow({ where: { id: timelineId }, select: { workspaceId: true } });
-  if (await contractVersion(tx, line.workspaceId) !== 1) throw runtimeConflict('PERSONAL_CONTRACT_MISMATCH');
-  const inputHash = createHash('sha256')
-    .update(JSON.stringify([kind, question, parameters]))
-    .digest('hex');
-  const existing = await tx.personalTurn.findUnique({
-    where: { timelineId_requestKey: { timelineId, requestKey } },
-  });
-  if (existing) {
-    if (existing.inputHash !== inputHash)
-      throw new DomainError('IDEMPOTENCY_CONFLICT', '相同请求标识对应不同内容', 409);
-    return { row: existing, fresh: false };
-  }
-  if (
-    kind === 'chat' &&
-    (await tx.personalTurn.findFirst({
-      where: { timelineId, status: 'running', kind },
-      select: { seq: true },
-    }))
-  ) {
-    throw new DomainError('PERSONAL_BUSY', '另一端正在回复，请稍后发送', 409);
-  }
-  const stamp = now();
-  // A newer turn dismisses a chooser or unapproved offer. Already approved
-  // reads can still finish in their original turn.
-  await tx.personalDeviceRead.updateMany({
-    where: { timelineId, status: 'awaiting_approval' }, data: { status: 'revoked' },
-  });
-  await tx.personalTurn.updateMany({
-    where: { timelineId, kind: 'device', status: { in: ['choosing', 'awaiting_approval'] } },
-    data: { status: 'revoked', error: '已取消上一项读取请求。', deviceOptions: '', updatedAt: stamp },
-  });
-  const row = await tx.personalTurn.create({
-    data: {
-      timelineId,
-      requestKey,
-      inputHash,
-      kind,
-      question,
-      topic: '',
-      answer: '',
-      status: kind === 'chat' ? 'running' : 'pending',
-      updatedAt: stamp,
-      createdAt: stamp,
-    },
-  });
-  if (kind === 'chat') await indexText(tx, row, question);
-  return { row, fresh: true };
 }
 
 export function publicTurn({
@@ -121,7 +61,7 @@ export function publicTurn({
     createdAt,
     kind,
     requestKey,
-    deviceChoices: status === 'choosing' ? (JSON.parse(deviceOptions || '{"candidates":[]}') as DeviceOptions).candidates.map(
+    deviceChoices: status === 'choosing' ? (JSON.parse(deviceOptions || '{"candidates":[]}') as { candidates: Array<{ id: string; nodeId: string; name: string; computer: string; path: string }> }).candidates.map(
       ({ id, nodeId, name, computer, path }) => ({ id, nodeId, name, computer, path }),
     ) : undefined,
   };
@@ -197,11 +137,8 @@ export async function findOriginals(
   from?: string,
   until?: string,
   before?: number,
-  includeDevice = false,
 ) {
-  const originals = includeDevice
-    ? Prisma.sql`kind IN ('chat','device') AND status IN ('completed','failed','revoked')`
-    : Prisma.sql`kind='chat' AND status IN ('completed','failed')`;
+  const originals = Prisma.sql`kind IN ('chat','device') AND status IN ('completed','failed','revoked')`;
   const upper = before ?? Number.MAX_SAFE_INTEGER;
   if (!q) {
     // The cursor is the last displayed row, including its timestamp when clocks tie.
@@ -240,21 +177,6 @@ export async function findOriginals(
     rows: exact.slice(0, 20),
     before: exact.length > 20 ? exact[19].seq : candidates.length > 80 ? window[79].seq : null,
   };
-}
-
-export async function recallOriginals(timelineId: string, words: string[], after: number) {
-  if (!words.length) return [];
-  const terms = [...new Set(words.map((word) => Array.from(word).slice(0, 3).join('')))];
-  const postings = terms.map((term) => Prisma.sql`SELECT seq FROM (
-    SELECT seq FROM PersonalTerm WHERE timelineId=${timelineId} AND token=${term} AND seq>${after}
-    ORDER BY seq DESC LIMIT 24
-  )`);
-  const rows = await db.$queryRaw<PersonalTurn[]>`
-    WITH hits AS (${Prisma.join(postings, ' UNION ALL ')})
-    SELECT t.* FROM hits JOIN PersonalTurn t ON t.seq=hits.seq
-    WHERE t.timelineId=${timelineId} AND t.kind='chat' AND t.status='completed' AND t.topic NOT LIKE 'reference:%'
-    GROUP BY t.seq ORDER BY count(*) DESC, t.seq DESC LIMIT 12`;
-  return rows.filter((row) => words.some((word) => (row.question + '\n' + row.answer).toLowerCase().includes(word))).slice(0, 3);
 }
 
 export async function visibleGrants(timelineId: string, rows: PersonalTurn[], read: Prisma.TransactionClient = db) {

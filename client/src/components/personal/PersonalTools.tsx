@@ -36,7 +36,6 @@ type Project = {
 export function PersonalTools({
   tool,
   line,
-  v2,
   draft,
   sourceSeq,
   close,
@@ -46,7 +45,6 @@ export function PersonalTools({
 }: {
   tool: Tool;
   line: string;
-  v2: boolean;
   draft: string;
   sourceSeq?: number;
   close: () => void;
@@ -76,7 +74,7 @@ export function PersonalTools({
   const inFlight = useRef(false);
   const storageKey = 'dovun.personal.operation:' + line + ':' + tool;
   const [pending, setPending] = useState<PendingTool | null>(() =>
-    v2 && tool === 'device' ? null : JSON.parse(sessionStorage.getItem(storageKey) ?? 'null'),
+    tool === 'device' ? null : JSON.parse(sessionStorage.getItem(storageKey) ?? 'null'),
   );
   const facts = useQuery({
     queryKey: ['personal', line, 'facts', factCursor],
@@ -120,12 +118,12 @@ export function PersonalTools({
   async function submit(route: string, body: Record<string, unknown>) {
     const operation = pending ?? { route, body, requestKey: crypto.randomUUID() };
     if (pending && (route !== pending.route || JSON.stringify(body) !== JSON.stringify(pending.body))) return;
-    if (!v2 || tool !== 'device') sessionStorage.setItem(storageKey, JSON.stringify(operation));
+    if (tool !== 'device') sessionStorage.setItem(storageKey, JSON.stringify(operation));
     setPending(operation);
     try {
       await api(
         personalPath('/' + route, line),
-        contractPost({ ...body, requestKey: operation.requestKey }, v2),
+        contractPost({ ...body, requestKey: operation.requestKey }),
       );
       sessionStorage.removeItem(storageKey);
       setPending(null);
@@ -322,10 +320,10 @@ export function PersonalTools({
               }))}
               computers={projects.data?.computers ?? []}
               browse={(nodeId, path) =>
-                api(personalPath('/directories/browse', line), contractPost({ nodeId, path }, v2))
+                api(personalPath('/directories/browse', line), contractPost({ nodeId, path }))
               }
               selectDirectory={(nodeId, path) =>
-                api(personalPath('/directories/select', line), contractPost({ nodeId, path }, v2))
+                api(personalPath('/directories/select', line), contractPost({ nodeId, path }))
               }
             />
             {project && <p className="break-all text-xs text-muted-foreground">{project.path}</p>}

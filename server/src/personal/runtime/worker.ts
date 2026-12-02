@@ -40,8 +40,8 @@ export async function runPersonalWork(runtime: PersonalRuntime, scope: Scope, pr
   return true;
 }
 
-// Start only once model, context, and node adapters have been wired. The
-// resolver must return authenticated local authority scopes using contract V2.
+// The resolver returns the current owner timeline. The coordinator gate
+// also protects each write if the workspace is paused or bound during a tick.
 export function startPersonalWorker(options: {
   runtime: PersonalRuntime;
   scopes: () => Promise<Scope[]>;

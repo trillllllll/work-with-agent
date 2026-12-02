@@ -1,7 +1,7 @@
 import { PERSONAL_READ_V2 } from '../personal/authorization/rules.js';
 import { handlePersonalReadJob, resumePersonalRead, type PersonalReadPorts } from './personal-read-v2/index.js';
 import { personalReadFiles } from './personal-read-v2/journal.js';
-import { personalTaskSchema, executePersonalRead, PERSONAL_READ } from './personal-read.js';
+import { executePersonalRead } from './personal-read.js';
 import { runtimeEnv } from '../shared/runtime-env.js';
 /**
  * wwa-node: the local executor. Pulls jobs from a (possibly remote) WWA server over outbound HTTPS,
@@ -122,7 +122,7 @@ export class NodeAgent {
       response = await this.http(`${this.config.server.replace(/\/$/, '')}/api/v1/node${path}`, {
         method: 'POST', headers: {
           'Content-Type': 'application/json', Authorization: `Node ${this.config.token}`,
-          ...(path === '/lease' ? { 'X-Dovun-Node-Features': HARNESS_FEATURE, 'X-Dovun-Directory-Browser': DIRECTORY_FEATURE, 'X-Dovun-Personal-Read': this.personalReadFeature(),
+          ...(path === '/lease' ? { 'X-Dovun-Node-Features': HARNESS_FEATURE, 'X-Dovun-Directory-Browser': DIRECTORY_FEATURE, ...(process.platform === 'darwin' && { 'X-Dovun-Personal-Read': PERSONAL_READ_V2 }),
             'X-Dovun-Harness-Timeline': HARNESS_TIMELINE_FEATURE, 'X-Dovun-Harness-Library': HARNESS_LIBRARY_FEATURE,
             'X-Dovun-Harness-Settings': HARNESS_SETTINGS_FEATURE, 'X-Dovun-Harness-OpenCode-Settings': HARNESS_OPENCODE_SETTINGS_FEATURE, 'X-Dovun-Harness-Model-Selection': HARNESS_MODEL_SELECTION_FEATURE, 'X-Dovun-Harness-Workspace': HARNESS_WORKSPACE_FEATURE,
             'X-Dovun-Harness-Large-Images': HARNESS_LARGE_IMAGES_FEATURE,
@@ -140,7 +140,7 @@ export class NodeAgent {
             ...(harnessWaitMs > 0 ? { 'X-Dovun-Harness-Wait-Ms': String(harnessWaitMs) } : {}) } : {}),
         },
         body: JSON.stringify(body),
-        ...(/^\/(harness-sessions|harness-library|directories|personal-reads)\//.test(path) || /^\/jobs\/[^/]+\/personal-read\//.test(path) || personalReadResult ? { signal: AbortSignal.timeout(8_000) } : {}),
+        ...(/^\/(harness-sessions|harness-library|directories)\//.test(path) || /^\/jobs\/[^/]+\/personal-read\//.test(path) || personalReadResult ? { signal: AbortSignal.timeout(8_000) } : {}),
       });
     } catch (error) {
       this.rememberError(error);
@@ -246,9 +246,8 @@ export class NodeAgent {
         if (this.serverAccepts.has(HARNESS_ZCODE_CREATE_FEATURE)) body.harnessZCodeCreate = HARNESS_ZCODE_CREATE_FEATURE;
       }
     }
-    const readFeature = this.personalReadFeature();
-    if (this.serverAccepts.has(readFeature)) {
-      body.personalRead = readFeature;
+    if (this.personalReadEnabled()) {
+      body.personalRead = PERSONAL_READ_V2;
       // Directory selections use canonical paths. Report roots in the same
       // form so the offer can check membership without a device-side read.
       const roots = await Promise.all(this.config.roots.map((root) => realpath(root).catch(() => null)));
@@ -259,12 +258,12 @@ export class NodeAgent {
     const logPath = runtimeEnv('NODE_LOG')?.trim() || null;
     return { ...body, managedBy: runtimeEnv('NODE_MANAGED') === 'desktop' ? 'desktop' : 'cli', logPath: logPath ? logPath.slice(0, 4096) : null, lastError: this.lastError, startedAt: this.startedAt };
   }
-  private personalReadFeature() {
-    return process.platform === 'darwin' && this.serverAccepts.has(PERSONAL_READ_V2) ? PERSONAL_READ_V2 : PERSONAL_READ;
+  private personalReadEnabled() {
+    return process.platform === 'darwin' && this.serverAccepts.has(PERSONAL_READ_V2);
   }
 
   private runPersonalRead(id: string, job?: LeasedJob) {
-    if (this.active.has(id) || this.personalReadFeature() !== PERSONAL_READ_V2) return;
+    if (this.active.has(id) || !this.personalReadEnabled()) return;
     const controller = new AbortController();
     this.readControllers.set(id, controller);
     const path = '/jobs/' + encodeURIComponent(id);
@@ -317,7 +316,7 @@ export class NodeAgent {
     const max = Math.max(0, (this.config.maxConcurrent ?? 2) - activeJobIds.length);
     const capabilities = await this.capabilities();
     const lease = await this.api('/lease', { capabilities, activeJobIds, max }, harnessWaitMs) as { jobs: LeasedJob[]; cancel: string[]; accepts?: unknown; nodeId?: unknown;
-      personalRead?: unknown; harness?: unknown; harnesses?: unknown; harnessReads?: unknown; directoryRequests?: unknown; harnessWakeCursor?: unknown };
+      harness?: unknown; harnesses?: unknown; harnessReads?: unknown; directoryRequests?: unknown; harnessWakeCursor?: unknown };
     this.harnessWakeCursor = typeof lease.harnessWakeCursor === 'string' ? lease.harnessWakeCursor : undefined;
     this.serverAccepts = new Set(Array.isArray(lease.accepts) ? lease.accepts.filter((item): item is string => typeof item === 'string') : []);
     if (typeof lease.nodeId === 'string' && lease.nodeId) await this.writeState(lease.nodeId).catch((error) => console.error(`[wwa-node] 无法写入 state.json：${this.summary(error)}`));
@@ -362,16 +361,6 @@ export class NodeAgent {
         const parsed = directoryTaskSchema.safeParse(raw);
         if (parsed.success && !this.readingDirectories.has(parsed.data.id)) void this.answerDirectory(parsed.data);
       }
-    }
-    if (typeof lease.personalRead === 'string' && capabilities.personalRead) {
-      const path = '/personal-reads/' + encodeURIComponent(lease.personalRead);
-      try {
-        const task = personalTaskSchema.parse(await this.api(path+'/begin', {}));
-        await this.refreshSharedRoots();
-        const result = await executePersonalRead(task.root, task.selection, this.config.roots)
-          .then(value=>({value}), ()=>({failed:true}));
-        await this.api(path+'/result', result);
-      } catch (error) { this.rememberError(error); }
     }
     const parking = [];
     for (const [id, controller] of this.harnesses) {

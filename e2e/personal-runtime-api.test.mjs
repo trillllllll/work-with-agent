@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaClient } from '@prisma/client';
 import { invokeHttp } from './personal-runtime-transport.mjs';
 
@@ -14,6 +16,9 @@ const resumeAt = '2026-12-02T08:00:02.000Z';
 const socketless = process.env.PERSONAL_FIXTURE_TRANSPORT === 'ipc';
 const env = Object.fromEntries(['PATH', 'PRISMA_SCHEMA_ENGINE_BINARY', 'PRISMA_QUERY_ENGINE_LIBRARY']
   .flatMap(key => process.env[key] ? [[key, process.env[key]]] : []));
+for (const file of ['.env', 'server/.env']) {
+  assert.equal(existsSync(file), false, 'Run this fixture in a checkout without dotenv configuration');
+}
 
 function launch(file, extra, tsx = false) {
   return spawn(process.execPath, [...(tsx ? ['--import', 'tsx'] : []), file], {
@@ -51,13 +56,17 @@ async function stop(child) {
 test('personal HTTP acceptance survives a process exit and records the resumed provider payload', { timeout: 60_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'dovun-personal-api-'));
   const databaseUrl = `file:${join(directory, 'fixture.db')}`;
+  const home = join(directory, 'home');
+  await mkdir(home);
+  const isolated = { HOME: home, USERPROFILE: home, DOVUN_DATA_DIR: directory, AGENT_WORKSPACE_ROOT: directory,
+    KNOWLEDGE_STORAGE_ROOT: join(directory, 'blobs'), DOVUN_RUNNER_DIR: join(directory, 'runner') };
   const db = new PrismaClient({ datasourceUrl: databaseUrl });
   t.after(async () => {
     await db.$disconnect();
     await rm(directory, { recursive: true, force: true });
   });
   const migrate = spawn(process.execPath, ['--import', 'tsx', 'server/src/db-migrate.ts'], {
-    env: { ...env, DATABASE_URL: databaseUrl, DOVUN_DATA_DIR: directory }, stdio: ['ignore', 'ignore', 'inherit'],
+    env: { ...env, ...isolated, DATABASE_URL: databaseUrl }, stdio: ['ignore', 'ignore', 'inherit'],
   });
   assert.deepEqual(await once(migrate, 'exit'), [0, null]);
 
@@ -70,7 +79,7 @@ test('personal HTTP acceptance survives a process exit and records the resumed p
     providerOrigin = 'http://127.0.0.1:1';
     providerRequest = request => invokeHttp(mockOpenAIHandler, request);
   } else {
-    const mock = launch('e2e/mock-openai.mjs', { MOCK_OPENAI_PERSONAL_CAPTURE: '1' });
+    const mock = launch('e2e/mock-openai.mjs', { ...isolated, MOCK_OPENAI_PERSONAL_CAPTURE: '1' });
     t.after(() => stop(mock));
     const { port } = await message(mock, value => value.port);
     providerOrigin = `http://127.0.0.1:${port}`;
@@ -87,10 +96,10 @@ test('personal HTTP acceptance survives a process exit and records the resumed p
   const question = `[personal-e2e:${marker}] 样例甲编号为甲七`;
   const json = (response) => JSON.parse(response.body);
 
-  async function startApi(now, portToReuse = 0, version = 2) {
+  async function startApi(now, portToReuse = 0) {
     const child = launch('e2e/personal-runtime-api.ts', {
-      NODE_ENV: 'test', PERSONAL_RUNTIME_FIXTURE: '1', PERSONAL_FIXTURE_CONTRACT: String(version), PERSONAL_FIXTURE_TRANSPORT: socketless ? 'ipc' : 'http',
-      DOVUN_DATA_DIR: directory, DATABASE_URL: databaseUrl, PERSONAL_FIXTURE_PROVIDER: providerOrigin,
+      NODE_ENV: 'test', PERSONAL_RUNTIME_FIXTURE: '1', PERSONAL_FIXTURE_TRANSPORT: socketless ? 'ipc' : 'http',
+      ...isolated, DATABASE_URL: databaseUrl, PERSONAL_FIXTURE_PROVIDER: providerOrigin,
       PERSONAL_FIXTURE_SESSION: session, PERSONAL_FIXTURE_CLOCK: now, PERSONAL_FIXTURE_PORT: String(portToReuse),
     }, true);
     t.after(() => stop(child));
@@ -115,7 +124,7 @@ test('personal HTTP acceptance survives a process exit and records the resumed p
         path: path.startsWith('/api/v1/node/') ? path : `/api/personal${path}${path.includes('?') ? '&' : '?'}line=${line}`, method: body ? 'POST' : 'GET',
         headers: {
           cookie: 'dovun_session=' + session, 'x-csrf-token': csrf,
-          'x-dovun-personal-contract': String(version), 'content-type': 'application/json', ...custom,
+          'x-dovun-personal-contract': '2', 'content-type': 'application/json', ...custom,
         },
         body: body ? JSON.stringify(body) : undefined,
       };
@@ -126,20 +135,16 @@ test('personal HTTP acceptance survives a process exit and records the resumed p
     return { child, command, http, line, port };
   }
 
-  const legacy = await startApi(start, 0, 1);
+  const api = await startApi(start);
+  assert.equal(json(await api.http('/', undefined, { 'x-dovun-personal-contract': '1' })).data.contractVersion, 2);
   const legacyInput = { requestKey: randomUUID(), question: '旧版合成原话' };
-  assert.equal(json(await legacy.http('/')).data.contractVersion, 1);
-  const legacySeq = json(await legacy.http('/send', legacyInput)).data.seq;
-  let legacyTurn;
-  for (let retry = 0; retry < 100; retry++) {
-    legacyTurn = json(await legacy.http('/turns/' + legacySeq)).data;
-    if (legacyTurn.status === 'completed') break;
-    await new Promise(resolve => setTimeout(resolve, 20));
-  }
-  assert.match(legacyTurn.answer, /Mock 模型回复/);
+  const legacyTurn = await db.personalTurn.create({ data: {
+    ...legacyInput, timelineId: api.line, inputHash: 'legacy', kind: 'chat', topic: '',
+    answer: '旧版合成答复', status: 'completed', createdAt: '2026-12-01T08:00:00.000Z', updatedAt: '2026-12-01T08:00:00.000Z',
+  } });
+  const legacySeq = legacyTurn.seq;
+  await db.personalTerm.create({ data: { timelineId: api.line, seq: legacySeq, token: '旧版合' } });
   assert.equal(await db.personalInbox.count(), 0);
-  await stop(legacy.child);
-  const api = await startApi(start, legacy.port ?? 0);
   const input = { requestKey: randomUUID(), question };
   assert.equal((await api.http('/', undefined, { cookie: '' })).status, 401);
   assert.equal((await api.http('/send', input, { 'x-csrf-token': 'invalid' })).status, 403);
@@ -232,9 +237,9 @@ test('personal HTTP acceptance survives a process exit and records the resumed p
   assert.equal(followMessages.filter(row => row.content === follow).length, 1);
   const packed = followMessages.slice(1, -1).map(message => JSON.parse(message.content));
   const recent = packed.filter(row => row.kind === 'recent');
-  assert.deepEqual(recent.map(row => row.seq), [seq, betaTurn.seq]);
+  assert.deepEqual(recent.map(row => row.seq), [legacySeq, seq, betaTurn.seq]);
   const originals = packed.flatMap(row => row.parts.filter(part => part.role === 'user').map(part => part.text));
-  assert.deepEqual(originals, [question, beta]);
+  assert.deepEqual(originals, [legacyInput.question, question, beta]);
   assert.ok(!JSON.stringify(followMessages).includes('withdrawn-fixture'));
   assert.equal(json(await restarted.http('/turns/' + followTurn.seq)).data.activity.state, 'completed');
   assert.equal((await restarted.http('/preview', { question: follow, quote: seq })).status, 200);
@@ -560,4 +565,191 @@ test('personal HTTP acceptance survives a process exit and records the resumed p
   assert.equal(timedTurn.activity.state, 'completed');
   assert.match(timedTurn.answer, /Mock 模型回复/);
   t.diagnostic(JSON.stringify({ transport: socketless ? 'ipc' : 'loopback', taskId, seq, eventId: first.event.id, leaseEpochs: runs.map(run => run.leaseEpoch) }));
+});
+
+async function eventually(query, matches) {
+  for (let i = 0; i < 150; i++) {
+    const value = await query();
+    if (matches(value)) return value;
+    await delay(100);
+  }
+  assert.fail('Fixture condition did not become true');
+}
+
+test('normal startup migrates the workspace and a bound desktop forwards V2 writes only to the authority', { timeout: 60_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dovun-personal-startup-'));
+  const children = [];
+  const clients = [];
+  const home = join(directory, 'home');
+  await mkdir(home);
+  t.after(async () => {
+    await Promise.all(children.map(stop));
+    await Promise.all(clients.map(client => client.$disconnect()));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const hubPort = Number(process.env.PERSONAL_FIXTURE_HUB_PORT ?? 32971);
+  const replicaPort = Number(process.env.PERSONAL_FIXTURE_REPLICA_PORT ?? 32972);
+  assert.ok([hubPort, replicaPort].every(port => Number.isInteger(port) && port >= 1024 && port <= 65535));
+  assert.notEqual(hubPort, replicaPort);
+  const hubOrigin = 'http://127.0.0.1:' + hubPort;
+  const hash = value => createHash('sha256').update(value).digest('hex');
+
+  async function startApp(label, port, hub) {
+    const root = join(directory, label);
+    const databaseUrl = 'file:' + join(root, 'dovun.db');
+    await mkdir(root, { recursive: true });
+    const isolated = {
+      HOME: home, USERPROFILE: home, DOVUN_DATA_DIR: root, DATABASE_URL: databaseUrl, PORT: String(port),
+      DOVUN_BIND_HOST: '127.0.0.1', AGENT_WORKSPACE_ROOT: root, KNOWLEDGE_STORAGE_ROOT: join(root, 'blobs'),
+      DOVUN_RUNNER_DIR: join(root, 'runner'), DOVUN_OWNER_KEY: 'synthetic-owner-' + randomUUID(),
+      ...(hub ? { DOVUN_PACKAGED: '1', PERSONAL_FIXTURE_HUB: hubOrigin } : { DOVUN_SERVER_MODE: '1', DOVUN_PUBLIC_URL: hubOrigin }),
+    };
+    const child = spawn(process.execPath, [
+      ...(socketless ? ['--import', './e2e/personal-startup-ipc.mjs'] : []),
+      '--import', 'tsx', 'server/src/index.ts',
+    ], { env: { ...env, ...isolated }, stdio: ['pipe', 'pipe', 'inherit', 'ipc'] });
+    children.push(child);
+    let localOutput = '';
+    const ready = socketless ? message(child, value => value.listening, 20_000) : new Promise((resolve, reject) => {
+      child.once('exit', code => reject(new Error('Startup exited: ' + code)));
+      child.stdout.on('data', chunk => {
+        localOutput += chunk.toString();
+        if (localOutput.includes('API listening on http://127.0.0.1:' + port)) resolve();
+      });
+    });
+    if (socketless) child.stdout.resume();
+    if (hub && socketless) child.on('message', async value => {
+      if (value.fetchId === undefined) return;
+      try {
+        const data = await hub.dispatch(value.request);
+        if (child.connected) child.send({ fetchResult: value.fetchId, data });
+      } catch (error) {
+        if (child.connected) child.send({ fetchResult: value.fetchId, error: String(error) });
+      }
+    });
+    await ready;
+    const db = new PrismaClient({ datasourceUrl: databaseUrl + '?connection_limit=1' });
+    clients.push(db);
+    const session = randomUUID();
+    const csrf = hash('csrf:' + session);
+    await db.localSession.create({ data: {
+      id: session, tokenHash: hash(session), csrfHash: hash(csrf),
+      expiresAt: '2099-01-01T00:00:00.000Z', createdAt: new Date().toISOString(),
+    } });
+    let next = 0;
+    async function dispatch(request) {
+      if (!socketless) {
+        const response = await fetch('http://127.0.0.1:' + port + request.path, request);
+        return { status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() };
+      }
+      const id = ++next;
+      const response = message(child, value => value.id === id);
+      child.send({ id, request });
+      const { data, error } = await response;
+      if (error) throw new Error(error);
+      return data;
+    }
+    async function http(path, body, headers = {}) {
+      const response = await dispatch({
+        path, method: body === undefined ? 'GET' : 'POST', body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { cookie: 'dovun_session=' + session, 'x-csrf-token': csrf, 'content-type': 'application/json',
+          'x-dovun-personal-contract': '2', ...headers },
+      });
+      return { status: response.status, ...JSON.parse(response.body) };
+    }
+    return { db, child, dispatch, http };
+  }
+
+  const first = await startApp('hub', hubPort);
+  const empty = await first.http('/api/personal', undefined, { 'x-dovun-personal-contract': '' });
+  assert.equal(empty.status, 200, empty.code);
+  assert.equal(empty.data.contractVersion, 2);
+  assert.deepEqual(empty.data.rows, []);
+  const { timelineId } = empty.data;
+  const line = await first.db.personalTimeline.findUniqueOrThrow({ where: { id: timelineId } });
+  const schedule = { requestKey: randomUUID(), firstAt: new Date().toISOString(), timeZone: 'UTC', repeat: null,
+    intent: { kind: 'remind', text: '正常启动的一次提醒' } };
+  const added = await first.http('/api/personal/schedules?line=' + timelineId, schedule);
+  assert.equal(added.status, 200, added.code);
+  await eventually(() => first.http('/api/personal/schedules'), reply => reply.data[0].status === 'completed');
+  const finished = await eventually(() => first.http('/api/personal'), reply => reply.data.rows.length === 1);
+  assert.equal(finished.data.rows[0].answer, schedule.intent.text);
+  await stop(first.child);
+
+  // The cutover adds no columns. Seed the exact pre-cutover schema and its
+  // migration history so the normal startup runs Prisma deploy on old rows.
+  const stamp = '2026-12-01T08:00:00.000Z';
+  const legacy = { timelineId, inputHash: 'legacy', topic: '', createdAt: stamp, updatedAt: stamp };
+  const oldTurns = await first.db.$transaction(async tx => {
+    await tx.$executeRaw`DELETE FROM _prisma_migrations WHERE migration_name = '20261202040000_personal_v2_only'`;
+    await tx.personalRuntimeAuthority.update({ where: { workspaceId: line.workspaceId }, data: { contractVersion: 1 } });
+    const chat = await tx.personalTurn.create({ data: {
+      ...legacy, requestKey: randomUUID(), kind: 'chat', question: '历史原话', status: 'completed', answer: '历史答复',
+    } });
+    const running = await tx.personalTurn.create({ data: {
+      ...legacy, requestKey: randomUUID(), kind: 'chat', question: '未结束的历史请求', status: 'running', answer: '已收到半句',
+    } });
+    const grant = { timelineId, nodeId: 'old-node', locationId: 'old-location', tokenHash: hash('fixture'),
+      projectRoot: '/synthetic/old', selection: JSON.stringify({ operation: { kind: 'branch' }, nodeName: '旧电脑', projectName: '旧项目' }),
+      expiresAt: stamp };
+    const received = await tx.personalTurn.create({ data: {
+      ...legacy, requestKey: randomUUID(), kind: 'device', question: '已收到的旧读取', status: 'completed', answer: 'legacy/branch',
+    } });
+    await tx.personalDeviceRead.create({ data: { ...grant, seq: received.seq, status: 'completed' } });
+    const dispatched = await tx.personalTurn.create({ data: {
+      ...legacy, requestKey: randomUUID(), kind: 'device', question: '已派的旧读取', status: 'pending',
+    } });
+    await tx.personalDeviceRead.create({ data: { ...grant, seq: dispatched.seq, status: 'dispatched' } });
+    return { chat, running, received, dispatched };
+  });
+
+  const hub = await startApp('hub', hubPort);
+  const migrated = await hub.http('/api/personal');
+  assert.equal(migrated.data.timelineId, timelineId);
+  assert.equal(migrated.data.contractVersion, 2);
+  const turnAt = seq => hub.http('/api/personal/turns/' + seq).then(reply => reply.data);
+  const chat = await turnAt(oldTurns.chat.seq);
+  assert.equal(chat.answer, oldTurns.chat.answer);
+  assert.equal(chat.createdAt, stamp);
+  const running = await turnAt(oldTurns.running.seq);
+  assert.equal(running.status, 'failed');
+  assert.equal(running.answer, oldTurns.running.answer);
+  assert.equal((await hub.http('/api/personal/sources/personal_read/' + oldTurns.received.seq)).data.content, 'legacy/branch');
+  const unknown = await turnAt(oldTurns.dispatched.seq);
+  assert.equal(unknown.grant.status, 'unknown');
+  assert.match(unknown.error, /执行结果未知/);
+  assert.equal(await hub.db.nodeJob.count(), 0);
+  assert.equal(await hub.db.personalInbox.count(), 1);
+  await stop(hub.child);
+
+  const again = await startApp('hub', hubPort);
+  assert.deepEqual((await again.http('/api/personal/turns/' + unknown.seq)).data, unknown);
+  assert.equal(await again.db.personalInbox.count(), 1);
+  const paired = await again.http('/api/v1/sync/devices', { name: '合成桌面副本' });
+  assert.equal(paired.status, 200, paired.code);
+  const replicaRoot = join(directory, 'replica');
+  await mkdir(replicaRoot);
+  await writeFile(join(replicaRoot, 'sync-device.json'), JSON.stringify({
+    url: hubOrigin, workspaceId: line.workspaceId, token: paired.data.token,
+  }), { mode: 0o600 });
+  const replica = await startApp('replica', replicaPort, again);
+  const relay = '/api/personal/schedules?line=' + timelineId;
+  const fromReplica = { ...schedule, requestKey: randomUUID(), firstAt: new Date().toISOString(),
+    intent: { kind: 'remind', text: '绑定桌面发往权威端' } };
+  assert.equal((await replica.http(relay, fromReplica, { 'x-csrf-token': 'invalid' })).status, 403);
+  assert.equal((await again.http('/api/v1/sync/relay' + relay, fromReplica, { authorization: 'Bearer synthetic-invalid' })).status, 401);
+  assert.equal((await replica.http(relay, fromReplica, { 'x-dovun-personal-contract': '1' })).code, 'PERSONAL_CONTRACT_MISMATCH');
+  assert.equal((await replica.http('/api/personal/schedules?line=wrong-timeline', fromReplica)).code, 'SCOPE_CHANGED');
+  const forwarded = await replica.http(relay, fromReplica, { 'x-dovun-workspace-id': 'forged' });
+  assert.equal(forwarded.status, 200, forwarded.code);
+  assert.equal((await replica.http(relay, fromReplica)).data.id, forwarded.data.id);
+  await eventually(() => again.http('/api/personal/schedules'), reply => reply.data.find(row => row.id === forwarded.data.id)?.status === 'completed');
+  const visible = await eventually(() => replica.http('/api/personal'), reply => reply.data?.rows.some(row => row.answer === fromReplica.intent.text));
+  assert.equal(visible.data.rows.filter(row => row.answer === fromReplica.intent.text).length, 1);
+  assert.equal(await again.db.personalSchedule.count({ where: { requestKey: fromReplica.requestKey } }), 1);
+  assert.equal(await replica.db.personalTimeline.count(), 0);
+  assert.equal(await replica.db.personalSchedule.count(), 0);
+  assert.equal(await replica.db.personalInbox.count(), 0);
+  assert.equal(await replica.db.nodeJob.count(), 0);
+  t.diagnostic('Normal index.ts boot, migration and restart; bound route exercised through both Express applications (' + (socketless ? 'IPC' : 'localhost') + ')');
 });

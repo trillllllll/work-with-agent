@@ -3,7 +3,7 @@ import type { ModelMessage } from '../agent.js';
 import { personalStore as db } from '../infrastructure/prisma.js';
 import { DomainError } from '../domain/task.js';
 import { z } from 'zod';
-import { acceptTurn, currentOwnerTimeline, missing, now, publicTurn } from './store.js';
+import { currentOwnerTimeline, missing } from './store.js';
 
 export const factInput = z
   .object({
@@ -19,22 +19,6 @@ export const factInput = z
       .default([]),
   })
   .strict();
-export async function changeFact(timelineId: string, input: z.infer<typeof factInput>, original?: string) {
-  const question =
-    original ??
-    (input.action === 'retire' ? '移除记忆' : (input.action === 'remember' ? '记住：' : '更正记忆：') + input.content);
-  return db.$transaction(async (tx) => {
-    const { row, fresh } = await acceptTurn(tx, timelineId, input.requestKey, 'memory', question, input);
-    if (!fresh) return publicTurn(row);
-    const stamp = now();
-    const answer = await applyFact(tx, row, input, stamp);
-    return publicTurn(await tx.personalTurn.update({
-      where: { seq: row.seq },
-      data: { answer, status: 'completed', updatedAt: stamp },
-    }));
-  });
-}
-
 export async function applyFact(tx: Prisma.TransactionClient, row: PersonalTurn, input: z.infer<typeof factInput>, stamp: string) {
   const { action, audiences, memoryId, revision } = input;
   const { timelineId } = row;

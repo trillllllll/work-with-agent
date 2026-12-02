@@ -85,7 +85,7 @@ app.use('/api/v1/reviews', createReviewsRouter(reviewService));
 app.use('/api', identityMiddleware, ownerMiddleware, legacyMutationMiddleware);
 app.use('/api/plugins', pluginRouter);
 app.use('/api/v1/learning', createLearningPracticeRouter());
-app.use('/api/personal', personalRouter(undefined, personalIntegration.runtime, personalIntegration.clock));
+app.use('/api/personal', personalRouter(personalIntegration.runtime, personalIntegration.clock));
 app.use('/api', createOrchestrationRouter());
 
 const queryText = (value: unknown) => typeof value === 'string' ? value : undefined;

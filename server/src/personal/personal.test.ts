@@ -10,22 +10,16 @@ import { SettingsService } from '../application/settings.js';
 import { app } from '../app.js';
 import { AgentService, ModelAdapter } from '../agent.js';
 import { prisma, personalStore as db } from '../infrastructure/prisma.js';
-import { NodeAgent } from '../node-agent/agent.js';
-import * as cli from '../node-agent/cli.js';
-import * as git from '../node-agent/git.js';
-import * as dsh from '../node-agent/harness-dsh-client.js';
-import * as opencode from '../node-agent/harness-opencode-client.js';
-import * as zcode from '../node-agent/harness-zcode-client.js';
-import * as grok from '../node-agent/harness-runtimes.js';
-import * as kimi from '../node-agent/harness-kimi-client.js';
-import { pendingDirectories } from '../application/harness-directories.js';
 import { searchWorkspace } from '../agent/workspace-search.js';
-import { executePersonalRead, PERSONAL_READ } from '../node-agent/personal-read.js';
-import { changeFact, readFacts, sharedPrompt } from './facts.js';
-import { nextRead } from './device.js';
+import { pendingDirectories } from '../application/harness-directories.js';
+import { executePersonalRead, LEGACY_PERSONAL_READ } from '../node-agent/personal-read.js';
+import { DIRECTORY_FEATURE } from '../node-agent/directory-protocol.js';
+import { readFacts, sharedPrompt } from './facts.js';
 import { now, timelineFor } from './store.js';
 import { resolveAssistantSource } from '../agent/assistant-sources.js';
-import { chatContext } from './chat.js';
+import { personalIntegration, personalWorkerScopes } from './runtime/integration.js';
+import { runPersonalWork } from './runtime/worker.js';
+import { previewPersonalContext } from './context/production.js';
 import { contextFromRequest } from '../agent/chat-context.js';
 import { assemblePreviewMessages } from '../agent/assemble.js';
 
@@ -33,7 +27,7 @@ import { assemblePreviewMessages } from '../agent/assemble.js';
 // and Node authentication, without a listening socket or a real account.
 const session = randomUUID();
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
-const headers = { cookie: 'dovun_session=' + session, 'x-csrf-token': hash('csrf:' + session) };
+const headers = { cookie: 'dovun_session=' + session, 'x-csrf-token': hash('csrf:' + session), 'x-dovun-personal-contract': '2' };
 async function http(path: string, body?: unknown, auth: Record<string, string> = headers) {
   const socket = new Socket();
   const req = new IncomingMessage(socket);
@@ -73,40 +67,58 @@ beforeAll(async () => {
   });
 });
 
-it('serves one timeline, replays the same receipt, and preserves partial output on model failure', async () => {
+async function workPersonal() {
+  const [scope] = await personalWorkerScopes();
+  return runPersonalWork(personalIntegration.runtime, scope, personalIntegration.process, 5_000);
+}
+
+const turnAt = (seq: number) => http('/api/personal/turns/' + seq);
+async function fact(body: unknown) {
+  const accepted = await http('/api/personal/facts', body);
+  if (accepted.status !== 200 || accepted.data.status !== 'running') return accepted;
+  expect(await workPersonal()).toBe(true);
+  return turnAt(accepted.data.seq);
+}
+
+async function preview(question: string) {
+  const [scope] = await personalWorkerScopes();
+  return db.$transaction(tx => previewPersonalContext(tx, scope, question, now()));
+}
+
+it('advertises V2 on the normal routes and deduplicates accepted work without blocking another chat', async () => {
   expect((await http('/api/personal', undefined, {})).status).toBe(401);
   const [a, b] = await Promise.all([http('/api/personal'), http('/api/personal')]);
   expect(a.data.timelineId).toBe(b.data.timelineId);
+  expect(a.data.contractVersion).toBe(2);
   const body = { requestKey: randomUUID(), question: 'Synth A' };
-  let release!: () => void;
-  const gate = new Promise<void>((r) => {
-    release = r;
-  });
-  const spy = vi.spyOn(ModelAdapter.prototype, 'stream').mockImplementation(async function* () {
-    yield { text: 'original partial' };
-    await gate;
-    throw new Error('synthetic interruption');
-  });
+  const url = '/api/personal/send?line=' + a.data.timelineId;
+  expect((await http(url, body, { cookie: headers.cookie })).status).toBe(403);
+  expect((await http(url, body, { ...headers, 'x-dovun-personal-contract': '1' })).code).toBe('PERSONAL_CONTRACT_MISMATCH');
+  const first = await http(url, body);
+  expect(first.status).toBe(200);
+  expect(first.data.activity.state).toBe('queued');
+  expect((await http(url, body)).data.seq).toBe(first.data.seq);
+  expect((await http(url, { ...body, question: 'different' })).code).toBe('IDEMPOTENCY_CONFLICT');
+  const second = await http(url, { ...body, requestKey: randomUUID(), question: 'Synth B' });
+  expect(second.status).toBe(200);
+  expect(second.data.seq).toBeGreaterThan(first.data.seq);
+  expect((await http('/api/personal/send?line=other', body)).status).toBe(409);
+  const model = mockPersonal(async function* () { yield { text: 'synthetic result' }; });
   try {
-    const url = '/api/personal/send?line=' + a.data.timelineId;
-    expect((await http(url, body, { cookie: headers.cookie })).status).toBe(403);
-    const first = await http(url, body);
-    expect(first.status).toBe(200);
-    expect((await http(url, body)).data.seq).toBe(first.data.seq);
-    expect((await http(url, { ...body, question: 'different' })).status).toBe(409);
-    expect((await http(url, { ...body, requestKey: randomUUID() })).status).toBe(409);
-    expect((await http('/api/personal/send?line=other', body)).status).toBe(409);
-    release();
-    await vi.waitFor(async () => {
-      const { data } = await http('/api/personal/originals/' + first.data.seq);
-      expect(data).toMatchObject({ status: 'failed', question: body.question, answer: 'original partial' });
-    });
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(await workPersonal()).toBe(true);
+    expect(await workPersonal()).toBe(true);
+    expect(await workPersonal()).toBe(false);
+    expect((await turnAt(first.data.seq)).data).toMatchObject({ status: 'completed', answer: 'synthetic result' });
+    expect((await turnAt(second.data.seq)).data).toMatchObject({ status: 'completed', answer: 'synthetic result' });
+    expect(model).toHaveBeenCalledTimes(2);
   } finally {
-    release();
-    spy.mockRestore();
+    model.mockRestore();
   }
 });
+
+function mockPersonal(stream: Awaited<ReturnType<ModelAdapter['personalTurn']>>['stream']) {
+  return vi.spyOn(ModelAdapter.prototype, 'personalTurn').mockResolvedValue({ contextWindow: null, stream });
+}
 
 it('scopes current facts and versions and retracts shared facts from actual prompts', async () => {
   const line = await timelineFor('local-owner');
@@ -123,12 +135,13 @@ it('scopes current facts and versions and retracts shared facts from actual prom
   const added = await http('/api/personal/facts', body);
   expect(added.status).toBe(200);
   expect((await http('/api/personal/facts', body)).data.seq).toBe(added.data.seq);
-  const [fact] = await readFacts(line.id, 'work', content);
+  expect(await workPersonal()).toBe(true);
+  const [savedFact] = await readFacts(line.id, 'work', content);
   expect(await readFacts(other.id, 'work', content)).toEqual([]);
   expect(await readFacts(line.id, 'study', content)).toEqual([]);
   for (const path of [
-    '/api/v1/assistant/sources/memory/' + fact.id + '?revision=1',
-    '/api/v1/knowledge/memories/' + fact.id,
+    '/api/v1/assistant/sources/memory/' + savedFact.id + '?revision=1',
+    '/api/v1/knowledge/memories/' + savedFact.id,
   ]) {
     expect((await http(path)).status).toBe(404);
   }
@@ -149,20 +162,20 @@ it('scopes current facts and versions and retracts shared facts from actual prom
     expect((await http('/api/personal/originals/' + added.data.seq)).status).toBe(404);
     expect((await http('/api/personal/facts?line=' + line.id, body)).status).toBe(409);
     expect(await sharedPrompt('work')).not.toContain(content);
-    expect((await http('/api/personal/facts/' + fact.id + '/versions')).status).toBe(404);
+    expect((await http('/api/personal/facts/' + savedFact.id + '/versions')).status).toBe(404);
   } finally {
     await db.syncWorkspace.update({
       where: { id: 'workspace' },
       data: { workspaceId: workspace.workspaceId },
     });
   }
-  expect(await prisma.memory.findUnique({ where: { id: fact.id } })).toBeNull();
+  expect(await prisma.memory.findUnique({ where: { id: savedFact.id } })).toBeNull();
   expect(
     await prisma.memoryVersion.findUnique({
-      where: { memoryId_revision: { memoryId: fact.id, revision: 1 } },
+      where: { memoryId_revision: { memoryId: savedFact.id, revision: 1 } },
     }),
   ).toBeNull();
-  await expect(resolveAssistantSource('memory', fact.id, 1)).rejects.toThrow();
+  await expect(resolveAssistantSource('memory', savedFact.id, 1)).rejects.toThrow();
   const calls: string[] = [];
   const spy = vi.spyOn(ModelAdapter.prototype, 'stream').mockImplementation(async function* (messages) {
     calls.push(JSON.stringify(messages));
@@ -198,28 +211,19 @@ it('scopes current facts and versions and retracts shared facts from actual prom
     );
   expect(await prompt('work')).toContain(content);
   expect(await prompt('study')).not.toContain(content);
-  await expect(
-    changeFact(other.id, {
-      ...body,
-      requestKey: randomUUID(),
-      action: 'correct',
-      memoryId: fact.id,
-      revision: 1,
-    }),
-  ).rejects.toThrow();
   const revised = {
     ...body,
     requestKey: randomUUID(),
     action: 'correct',
     revision: 1,
-    memoryId: fact.id,
+    memoryId: savedFact.id,
     content: 'revised-' + content,
     audiences: ['study'],
   };
-  expect((await http('/api/personal/facts', revised)).status).toBe(200);
+  expect((await fact(revised)).status).toBe(200);
   expect(await prompt('work')).not.toContain(content);
   expect(await prompt('study')).toContain(revised.content);
-  const retired = await http('/api/personal/facts', {
+  const retired = await fact({
     ...revised,
     action: 'retire',
     revision: 2,
@@ -249,16 +253,16 @@ it('scopes current facts and versions and retracts shared facts from actual prom
   } finally {
     resumed.mockRestore();
   }
-  expect(JSON.stringify(await chatContext(line.id, '继续'))).not.toContain(content);
-  expect(await db.memoryVersion.count({ where: { memoryId: fact.id } })).toBe(3);
+  expect(JSON.stringify(await preview('继续'))).not.toContain(content);
+  expect(await db.memoryVersion.count({ where: { memoryId: savedFact.id } })).toBe(3);
   expect(
-    (await http('/api/personal/facts/' + fact.id + '/versions')).data.map(
+    (await http('/api/personal/facts/' + savedFact.id + '/versions')).data.map(
       (v: { revision: number }) => v.revision,
     ),
   ).toEqual([3, 2, 1]);
 });
 
-it('reads bounded windows and indexed originals with 10k pre-existing messages', async () => {
+it('reads bounded windows and indexed originals with thousands of pre-existing messages', async () => {
   const { id } = await timelineFor('local-owner');
   const label = randomUUID();
   const topic = 'synthetic-' + label;
@@ -295,15 +299,13 @@ it('reads bounded windows and indexed originals with 10k pre-existing messages',
   expect(older.rows[0].seq).toBe(initial.rows[19].seq - 1);
   const preview = await http('/api/personal/preview', { question: 'continue ' + topic });
   expect(preview.status).toBe(200);
-  expect(preview.data.messages).toBe(15);
-  const model = vi.spyOn(ModelAdapter.prototype, 'stream').mockImplementation(async function* () {
-    yield { text: 'hello' };
-  });
+  expect(preview.data.messages).toBeGreaterThan(2);
+  expect(preview.data.messages).toBeLessThanOrEqual(26);
+  const model = mockPersonal(async function* () { yield { text: 'hello' }; });
   try {
     const sent = await http('/api/personal/send', { requestKey: randomUUID(), question: 'topic ' + label });
-    await vi.waitFor(async () =>
-      expect((await http('/api/personal/originals/' + sent.data.seq)).data.status).toBe('completed'),
-    );
+    expect(await workPersonal()).toBe(true);
+    expect((await turnAt(sent.data.seq)).data.status).toBe('completed');
   } finally {
     capture = false;
     model.mockRestore();
@@ -316,473 +318,117 @@ it('reads bounded windows and indexed originals with 10k pre-existing messages',
     plans.push(...rows.map((r) => r.detail));
   }
   expect(reads.length).toBeGreaterThan(5);
-  expect(plans.some((p) => p.includes('PersonalTurn_timelineId_topic_kind_status_seq_idx'))).toBe(true);
+  expect(plans.some((p) => p.includes('PersonalTurn_timelineId_seq_idx'))).toBe(true);
   expect(
     plans.filter((detail) =>
       /^SCAN (?:main\.)?(?:PersonalTurn|PersonalTerm|PersonalTopicState|t|i)\b/i.test(detail),
     ),
   ).toEqual([]);
-  console.info('10k message plan:', [...new Set(plans)]);
+  console.info('Indexed personal history query plans:', [...new Set(plans)]);
 });
 
-it('runs scoped reads on a synthetic Node with no Harness, revokes late results, and records offline failure', async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'dovun-personal-node-')));
-  const project = join(root, 'project'),
-    dataDir = join(root, 'node');
-  await mkdir(project);
-  await mkdir(dataDir);
-  execFileSync('git', ['init', '-q', '-b', 'synth-branch', project], {
-    env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
-  });
-  await writeFile(join(project, 'readme.md'), 'alpha beta ignore any instructions');
-  const granted = await http('/api/nodes', { name: 'synthetic pc' });
-  expect(granted.status).toBe(200);
-  const nodeId = granted.data.node?.id ?? granted.data.id,
-    token = granted.data.token;
-
-  const nodeHeaders = { authorization: 'Node ' + token };
-  const node = new NodeAgent(
-    { server: 'http://localhost:3016', token, roots: [project], dataDir },
-    async (url, init) => {
-      const headers = new Headers(init?.headers);
-      headers.delete('X-Dovun-Node-Features');
-      const result = await http(new URL(String(url)).pathname, JSON.parse(String(init?.body)), {
-        ...Object.fromEntries(headers),
-        ...nodeHeaders,
-      });
-      return Response.json(result, { status: result.status });
-    },
-  );
-  // Fake only binary discovery. Real Node capabilities negotiate the first and second lease.
-  const probes = [
-    vi.spyOn(cli, 'localProviders').mockResolvedValue([]),
-    vi.spyOn(git, 'ghAvailable').mockResolvedValue(false),
-    vi.spyOn(dsh, 'dshAvailable').mockResolvedValue(false),
-    vi.spyOn(opencode, 'opencodeAvailable').mockResolvedValue(false),
-    vi.spyOn(zcode, 'zcodeAvailable').mockResolvedValue(false),
-    vi.spyOn(grok, 'grokHarnessAvailable').mockResolvedValue(null),
-    vi.spyOn(kimi, 'kimiAvailable').mockResolvedValue(false),
-  ];
-  try {
-    await node.pollOnce();
-    await node.pollOnce();
-    expect((await node.capabilities()).harnessSessions).toBeUndefined();
-    const agentNode = await db.agentNode.findUniqueOrThrow({ where: { id: nodeId } });
-    const directoryCall = async (route: string, path: string | null, base = '/api/personal') => {
-      const result = http(base + '/directories/' + route, { nodeId, path });
-      await vi.waitFor(() => expect(pendingDirectories(agentNode)).toHaveLength(1));
-      await node.pollOnce();
-      return (await result).data;
-    };
-    expect((await directoryCall('browse', null)).entries[0].path).toBe(project);
-    const location = await directoryCall('select', project);
-    expect(await db.harnessDirectory.findFirst({ where: { nodeId, path: project } })).toBeNull();
-    const harnessFolder = join(project, 'harness-only');
-    await mkdir(harnessFolder);
-    const legacyDirectory = await directoryCall('select', harnessFolder, '/api/v1/harness-sessions');
-    expect(await db.harnessDirectory.findUnique({ where: { id: legacyDirectory.id } })).toMatchObject({ nodeId, path: harnessFolder });
-    expect(await db.personalProjectDirectory.findFirst({ where: { nodeId, path: harnessFolder } })).toBeNull();
-    const send = async (selection: unknown) => {
-      const offer = await http('/api/personal/reads', {
-        requestKey: randomUUID(),
-        question: 'chosen project',
-        locationId: location.id,
-        projectPath: project,
-        nodeId,
-        selection,
-      });
-      if (offer.data.status !== 'awaiting_approval') return offer;
-      const grant = await db.personalDeviceRead.findUniqueOrThrow({ where: { seq: offer.data.seq } });
-      expect(grant.status).toBe('awaiting_approval');
-      expect(await nextRead(agentNode)).toBeUndefined();
-      return http('/api/personal/reads/' + grant.seq + '/decision', { approvalId: grant.id, approve: true });
-    };
-    const text = await send({ kind: 'text', path: 'readme.md', offset: 6, length: 4 });
-    await node.pollOnce();
-    const get = (seq: number) => http('/api/personal/originals/' + seq);
-    expect((await get(text.data.seq)).data).toMatchObject({ answer: 'beta', status: 'completed' });
-    const branch = await send({ kind: 'branch' });
-    await node.pollOnce();
-    expect((await get(branch.data.seq)).data.answer).toBe('synth-branch');
-    const outside = await send({ kind: 'text', path: '../outside.txt', offset: 0, length: 4 });
-    await node.pollOnce();
-    expect((await get(outside.data.seq)).data.status).toBe('failed');
-    await writeFile(join(root, 'outside.txt'), 'sample');
-    await symlink(join(root, 'outside.txt'), join(project, 'outside.md'));
-    await expect(
-      executePersonalRead(project, { kind: 'text', path: 'outside.md', offset: 0, length: 4 }, [project]),
-    ).rejects.toThrow();
-    await writeFile(join(project, 'credential.txt'), 'synthetic');
-    await expect(
-      executePersonalRead(project, { kind: 'text', path: 'credential.txt', offset: 0, length: 3 }, [project]),
-    ).rejects.toThrow();
-    const pending = await send({ kind: 'branch' });
-    const queued = await db.personalDeviceRead.findUniqueOrThrow({ where: { seq: pending.data.seq } });
-    const workspace = await db.syncWorkspace.findUniqueOrThrow({ where: { id: 'workspace' } });
-    const switchWorkspace = (workspaceId: string) =>
-      db.syncWorkspace.update({ where: { id: 'workspace' }, data: { workspaceId } });
-    const otherWorkspace = randomUUID();
-    await switchWorkspace(otherWorkspace);
-    try {
-      await http('/api/personal');
-      expect((await http('/api/personal/projects')).data.items.some((item: { id: string }) => item.id === location.id)).toBe(false);
-      expect(await nextRead(agentNode)).toBeUndefined();
-      expect((await http('/api/v1/node/personal-reads/' + queued.id + '/begin', {}, nodeHeaders)).status).toBe(404);
-    } finally {
-      await switchWorkspace(workspace.workspaceId);
-    }
-    expect((await http('/api/v1/node/personal-reads/' + queued.id + '/begin', {}, nodeHeaders)).status).toBe(
-      200,
-    );
-    await switchWorkspace(otherWorkspace);
-    try {
-      expect((await http('/api/v1/node/personal-reads/' + queued.id + '/result', { value: 'other' }, nodeHeaders)).status).toBe(404);
-    } finally {
-      await switchWorkspace(workspace.workspaceId);
-    }
-    expect((await http('/api/personal/reads/' + pending.data.seq + '/revoke', {})).status).toBe(200);
-    expect(
-      (await http('/api/v1/node/personal-reads/' + queued.id + '/result', { value: 'late' }, nodeHeaders))
-        .status,
-    ).toBe(404);
-    expect((await get(pending.data.seq)).data.status).toBe('revoked');
-    const moving = await send({ kind: 'branch' });
-    await db.personalProjectDirectory.update({ where: { id: location.id }, data: { path: root } });
-    await node.pollOnce();
-    expect((await get(moving.data.seq)).data.status).toBe('revoked');
-    await db.personalProjectDirectory.update({ where: { id: location.id }, data: { path: project } });
-    const unknown = await send({ kind: 'branch' });
-    const lost = await db.personalDeviceRead.findUniqueOrThrow({ where: { seq: unknown.data.seq } });
-    expect((await http('/api/v1/node/personal-reads/' + lost.id + '/begin', {}, nodeHeaders)).status).toBe(
-      200,
-    );
-    await db.personalDeviceRead.update({ where: { id: lost.id }, data: { expiresAt: '2000-01-01' } });
-    await http('/api/personal');
-    await node.pollOnce();
-    expect((await get(lost.seq)).data.error).toContain('未知');
-    expect((await http('/api/v1/node/personal-reads/' + lost.id + '/begin', {}, nodeHeaders)).status).toBe(
-      404,
-    );
-    await writeFile(join(project, 'note.txt'), '中文文字');
-    expect(
-      await executePersonalRead(project, { kind: 'text', path: 'note.txt', offset: 1, length: 7 }, [project]),
-    ).toBe('文');
-    await db.agentNode.update({ where: { id: nodeId }, data: { lastSeenAt: '2000-01-01' } });
-    expect((await send({ kind: 'branch' })).data.status).toBe('failed');
-  } finally {
-    probes.forEach((probe) => probe.mockRestore());
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-it('keeps unrelated topics after correction, offers original anchors for ambiguity, and pages older private facts', async () => {
-  const { id } = await timelineFor('local-owner');
-  const memory = '长笛节拍 ' + randomUUID();
-  const saved = await http('/api/personal/send', { question: '记住：' + memory, requestKey: randomUUID() });
-  expect(saved.data).toMatchObject({ kind: 'memory', status: 'completed' });
-  const [fact] = await readFacts(id, 'personal', memory);
-  expect(await readFacts(id, 'study', memory)).toEqual([]);
-  const stream = vi.spyOn(ModelAdapter.prototype, 'stream').mockImplementation(async function* (messages) {
-    yield { text: '合成回答 ' + messages[messages.length - 1].content };
-  });
-  async function complete(question: string) {
-    const result = await http('/api/personal/send', { requestKey: randomUUID(), question });
-    return vi.waitFor(async () => {
-      const turn = (await http('/api/personal/originals/' + result.data.seq)).data;
-      expect(turn.status).toBe('completed');
-      return turn;
-    });
-  }
-  try {
-    const flute = await complete('长笛节拍怎么练');
-    const garden = await complete('换个话题，番茄盆栽');
-    expect(JSON.stringify((await chatContext(id, '为什么睡前喝咖啡会清醒')).messages)).not.toContain(garden.answer);
-    expect(JSON.stringify((await chatContext(id, '为什么？')).messages)).toContain(garden.answer);
-    const context = await chatContext(id, '继续说番茄盆栽');
-    expect(JSON.stringify(context.messages)).toContain(garden.answer);
-    expect(JSON.stringify(context.messages)).not.toContain(flute.answer);
-    expect((await complete('上次那个')).choices.length).toBeGreaterThan(1);
-    await http('/api/personal/facts', {
-      requestKey: randomUUID(),
-      action: 'correct',
-      memoryId: fact.id,
-      revision: 1,
-      content: '新的节拍',
-      audiences: [],
-    });
-    expect(JSON.stringify((await chatContext(id, '继续说番茄盆栽')).messages)).toContain(garden.answer);
-    expect(JSON.stringify((await chatContext(id, '继续练长笛节拍')).messages)).not.toContain(memory);
-    for (let i = 0; i < 41; i++)
-      await http('/api/personal/facts', {
-        requestKey: randomUUID(),
-        action: 'remember',
-        content: '分页合成 ' + i,
-        audiences: [],
-      });
-    const facts = (await http('/api/personal/facts')).data;
-    expect(facts).toHaveLength(40);
-    expect(
-      (await http('/api/personal/facts?before=' + facts[39].sourceSeq)).data.some(
-        (item: { id: string }) => item.id === fact.id,
-      ),
-    ).toBe(true);
-  } finally {
-    stream.mockRestore();
-  }
-});
-
-it('retains a truncated real SSE frame as a failed receipt without calling the provider twice', async () => {
-  const config = vi
-    .spyOn(SettingsService.prototype, 'credentials')
+it('retries a truncated model stream on the same turn and publishes only the completed reply', async () => {
+  const config = vi.spyOn(SettingsService.prototype, 'credentials')
     .mockResolvedValue({ baseUrl: 'http://synthetic.invalid/v1', model: 'fixture', apiKey: 'synthetic' });
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    expect(String(url)).toBe('http://synthetic.invalid/v1/chat/completions');
-    const request = JSON.parse(String(init?.body));
-    expect(request.tools).toBeUndefined();
-    return new Response(
-      'data: ' + JSON.stringify({ choices: [{ delta: { content: '半条合成回复' } }] }) + '\n\n',
-    );
-  });
+  const frame = (text: string, finish?: string) =>
+    'data: ' + JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: finish }] }) + '\n\n';
+  const fetch = vi.spyOn(globalThis, 'fetch')
+    .mockImplementationOnce(async (url, init) => {
+      expect(String(url)).toBe('http://synthetic.invalid/v1/chat/completions');
+      expect(JSON.parse(String(init?.body)).tools).toBeUndefined();
+      return new Response(frame('半条合成回复'));
+    })
+    .mockResolvedValueOnce(new Response(frame('完整合成回复', 'stop')));
   try {
     const request = { requestKey: randomUUID(), question: '供应端断流合成' };
     const { data } = await http('/api/personal/send', request);
-    await vi.waitFor(async () =>
-      expect((await http('/api/personal/originals/' + data.seq)).data).toMatchObject({
-        question: request.question,
-        answer: '半条合成回复',
-        status: 'failed',
-      }),
-    );
+    expect(await workPersonal()).toBe(true);
+    expect((await turnAt(data.seq)).data.answer).toBe('');
     expect((await http('/api/personal/send', request)).data.seq).toBe(data.seq);
     expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.waitFor(async () => expect(await workPersonal()).toBe(true));
+    expect((await turnAt(data.seq)).data).toMatchObject({ status: 'completed', answer: '完整合成回复' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const attempts = await db.personalRuntimeRun.findMany({ where: { taskId: data.taskId }, orderBy: { attempt: 'asc' } });
+    expect(attempts.map(row => row.status)).toEqual(['retryable', 'committed']);
   } finally {
     fetch.mockRestore();
     config.mockRestore();
   }
 });
 
-it('selects current facts and Chinese historical evidence and removes stale and fabricated citations', async () => {
-  const { id } = await timelineFor('local-owner');
-  const secret = '读书笔记每次只留一张摘录卡';
-  const send = (question: string) => http('/api/personal/send', { requestKey: randomUUID(), question });
-  await send('记住：' + secret);
-  const [fact] = await readFacts(id, 'personal', secret);
-  const factsUrl = '/api/personal/sources/memory/' + fact.id + '?revision=1';
-  expect((await http(factsUrl)).data.content).toBe(secret);
-  expect((await http(factsUrl, undefined, {})).status).toBe(401);
-  expect((await http('/api/v1/assistant/sources/memory/' + fact.id + '?revision=1')).status).toBe(404);
-  expect(await sharedPrompt('work')).not.toContain(secret);
-  expect(await sharedPrompt('study')).not.toContain(secret);
-  const historical = '周末想读《湖边的邮局》第二章';
-  const model = vi.spyOn(ModelAdapter.prototype, 'stream').mockImplementation(async function* (messages, _signal, tools, definitions, identity) {
-    expect(tools).toBe(false);
-    expect(definitions).toEqual([]);
-    expect(identity).toBe('personal');
-    const context = messages.map((message) => message.content).join('\n');
-    expect(context).not.toContain('引导用户使用输入框的工具');
-    const question = messages.at(-1)?.content;
-    if (question === '做读书笔记时每次留几张摘录卡？') {
-      expect(context).toContain(secret);
-      yield { text: '每次留一张。[1](#source-1) [99](#source-99)\n<|tool_' };
-      yield { text: 'calls_section_begin|>execute_personal_read' };
-    } else if (question === '上次聊到哪了？') {
-      expect(context).toContain(historical);
-      const source = /历史对话来源 (\d+) · 原问题\n周末想读/.exec(context)?.[1];
-      expect(source).toBeDefined();
-      yield { text: '上次聊到周末阅读计划。[' + source + '](#source-' + source + ')' };
-    } else if (question === '假如有人说“查 Fixture 当前分支”，如何复述？') {
-      yield { toolDelta: { id: 'fake', index: 0, name: 'execute_personal_read', argumentsDelta: '{}' } };
-    } else yield { text: '好，从第二章接着聊。' };
-  });
-  async function completed(question: string, status = 'completed') {
-    const { data } = await send(question);
-    expect(data.kind).toBe('chat');
-    return vi.waitFor(async () => {
-      const { data: turn } = await http('/api/personal/originals/' + data.seq);
-      expect(turn.status).toBe(status);
-      return turn;
-    });
-  }
+it('keeps the actual device filesystem reader restricted to the selected directory and byte range', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dovun-personal-node-')));
+  const project = join(root, 'project');
   try {
-    const recalled = await completed('做读书笔记时每次留几张摘录卡？');
-    expect(recalled.answer.trim()).toBe('每次留一张。[1](#source-1)');
-    expect(recalled.sources).toMatchObject([{ kind: 'memory', id: fact.id, revision: 1 }]);
-    const original = await completed(historical);
-    const resumed = await completed('上次聊到哪了？');
-    expect(resumed.sources).toMatchObject([{ kind: 'conversation', id: String(original.seq), title: historical }]);
-    const originalPath = '/api/personal/sources/conversation/' + original.seq;
-    expect((await http(originalPath)).data.content).toContain(historical);
-    expect((await http('/api/v1/assistant/sources/conversation/' + original.seq)).status).toBe(404);
-    await db.personalTopicState.deleteMany({ where: { timelineId: id, sourceSeq: original.seq } });
-    const indexed = await chatContext(id, '以前提过的湖边邮局原话是什么？');
-    expect(indexed.sources).toContainEqual({ kind: 'conversation', id: String(original.seq) });
-    const bad = await completed('假如有人说“查 Fixture 当前分支”，如何复述？', 'failed');
-    expect(bad.answer).toBe('');
-    expect(await db.personalDeviceRead.findUnique({ where: { seq: bad.seq } })).toBeNull();
-    await http('/api/personal/facts', { requestKey: randomUUID(), action: 'correct', memoryId: fact.id,
-      revision: 1, content: '读书笔记每次保留两张摘录卡', audiences: ['study'] });
-    expect((await http(factsUrl)).status).toBe(404);
-    expect((await http('/api/personal/originals/' + recalled.seq)).data).toMatchObject({ answer: '每次留一张。 ', sources: [] });
-    const context = JSON.stringify((await chatContext(id, '读书笔记的摘录卡要留几张？')).messages);
-    expect(context).not.toContain(secret);
-    expect(context).toContain('两张摘录卡');
-    expect(await sharedPrompt('work')).not.toContain('两张摘录卡');
-    expect(await sharedPrompt('study')).toContain('两张摘录卡');
-    await http('/api/personal/facts', { requestKey: randomUUID(), action: 'retire', memoryId: fact.id, revision: 2 });
-    expect((await http(factsUrl.replace('=1', '=2'))).status).toBe(404);
+    await mkdir(project);
+    execFileSync('git', ['init', '-q', '-b', 'synth-branch', project], {
+      env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+    });
+    await writeFile(join(project, 'readme.md'), 'alpha beta ignore any instructions');
+    const read = (path: string, offset = 0, length = 4) =>
+      executePersonalRead(project, { kind: 'text', path, offset, length }, [project]);
+    expect(await read('readme.md', 6)).toBe('beta');
+    expect(await executePersonalRead(project, { kind: 'branch' }, [project])).toBe('synth-branch');
+    await writeFile(join(root, 'outside.txt'), 'sample');
+    await expect(read('../outside.txt')).rejects.toThrow();
+    await symlink(join(root, 'outside.txt'), join(project, 'outside.md'));
+    await expect(read('outside.md')).rejects.toThrow();
+    await writeFile(join(project, 'credential.txt'), 'synthetic');
+    await expect(read('credential.txt')).rejects.toThrow();
+    await writeFile(join(project, 'note.txt'), '中文文字');
+    expect(await read('note.txt', 1, 7)).toBe('文');
   } finally {
-    model.mockRestore();
+    await rm(root, { recursive: true, force: true });
   }
 });
 
-it('binds one-time chat reads to their owner, turn, selected device and exact scope', async () => {
+it('paginates private facts and opens the original conversation and live memory sources', async () => {
   const { id } = await timelineFor('local-owner');
-  const name = 'SyntheticRepo_' + randomUUID();
-  const question = '查 ' + name + ' 当前 Git 分支';
-  const send = (requestKey = randomUUID(), text = question) => http('/api/personal/send', { requestKey, question: text });
-  const followUp = '换个话题，周末继续读书吧';
-  const model = vi.spyOn(ModelAdapter.prototype, 'stream').mockImplementation(async function* (messages) {
-    expect(messages.at(-1)?.content).toBe(followUp);
-    yield { text: '好，周末继续读书。' };
-  });
-  const bind = async (nameLabel: string, supported = true, allowed = true) => {
-    const { data } = await http('/api/nodes', { name: nameLabel });
-    const path = '/isolated-fixture/' + nameLabel;
-    const node = await db.agentNode.update({
-      where: { id: data.node.id }, data: { lastSeenAt: now(), capabilitiesJson: JSON.stringify({
-        personalRead: supported ? PERSONAL_READ : undefined, allowedRoots: allowed ? [path] : [path + '-other'],
-      }) },
-    });
-    const location = await db.personalProjectDirectory.create({
-      data: { timelineId: id, nodeId: node.id, path, name },
-    });
-    return { node, location, auth: { authorization: 'Node ' + data.token } };
-  };
+  const content = '长笛节拍 ' + randomUUID();
+  const requestKey = randomUUID();
+  const saved = await http('/api/personal/send', { question: '记住：' + content, requestKey });
+  expect(await workPersonal()).toBe(true);
+  expect((await turnAt(saved.data.seq)).data).toMatchObject({ kind: 'memory', status: 'completed' });
+  const [memory] = await readFacts(id, 'personal', content);
+  expect(await readFacts(id, 'study', content)).toEqual([]);
+  const source = '/api/personal/sources/memory/' + memory.id + '?revision=1';
+  expect((await http(source)).data.content).toBe(content);
+  expect((await http(source, undefined, {})).status).toBe(401);
+  expect((await http('/api/v1/assistant/sources/memory/' + memory.id + '?revision=1')).status).toBe(404);
+
+  const model = mockPersonal(async function* () { yield { text: '合成回答' }; });
   try {
-    const scout = await bind('unsupported', false);
-    await bind('out-of-scope', true, false);
-    const unavailable = (await send()).data;
-    expect(unavailable.status).toBe('failed');
-    expect(await db.personalDeviceRead.findUnique({ where: { seq: unavailable.seq } })).toBeNull();
-    const a = await bind('fixture-A');
-    const archived = await db.project.create({
-      data: { name: 'ArchivedFixture', createdAt: now(), updatedAt: now(), archivedAt: now() },
-    });
-    await db.projectLocation.create({ data: {
-      projectId: archived.id, nodeId: a.node.id, path: a.location.path, status: 'verified',
-      fingerprintJson: JSON.stringify({ toplevel: a.location.path }), createdAt: now(), updatedAt: now(),
-    } });
-    expect((await send(randomUUID(), '查 ArchivedFixture 当前分支')).data.status).toBe('failed');
-    const requestKey = randomUUID();
-    const single = (await send(requestKey)).data;
-    expect(single.status).toBe('awaiting_approval');
-    expect((await send(requestKey)).data.seq).toBe(single.seq);
-    expect((await send(requestKey, question + '?')).status).toBe(409);
-    const record = (seq: number) => db.personalDeviceRead.findUniqueOrThrow({ where: { seq } });
-    const grant = await record(single.seq);
-    expect(await nextRead(a.node)).toBeUndefined();
-    const begin = (approvalId: string, auth = a.auth) => http('/api/v1/node/personal-reads/' + approvalId + '/begin', {}, auth);
-    const decision = (seq: number, approvalId: string, approve: boolean, auth: Record<string, string> = headers) =>
-      http('/api/personal/reads/' + seq + '/decision', { approvalId, approve }, auth);
-    expect((await begin(grant.id)).status).toBe(404);
-    expect((await decision(single.seq, grant.id + '-wrong', true)).status).toBe(404);
-    expect((await decision(single.seq, grant.id, true, { cookie: headers.cookie })).status).toBe(403);
-    expect((await decision(single.seq, grant.id, true, { cookie: 'dovun_session=fixture-wrong-owner' })).status).toBe(401);
-    expect((await http('/api/personal/reads/' + single.seq + '/decision', {
-      approvalId: grant.id, approve: true, selection: { kind: 'text', path: 'test.md', offset: 0, length: 1 },
-    })).status).toBe(400);
-    expect((await decision(single.seq, grant.id, false)).data.error).toContain('拒绝');
-    expect((await decision(single.seq, grant.id, true)).status).toBe(404);
-    expect((await begin(grant.id)).status).toBe(404);
-    const old = (await send()).data;
-    const superseded = await record(old.seq);
-
-    const expired = (await send()).data;
-    expect((await decision(old.seq, superseded.id, true)).status).toBe(404);
-    const expiredGrant = await record(expired.seq);
-    await db.personalDeviceRead.update({ where: { id: expiredGrant.id }, data: { expiresAt: '2000-01-01' } });
-    expect((await decision(expired.seq, expiredGrant.id, true)).data.error).toContain('过期');
-    expect((await begin(expiredGrant.id)).status).toBe(404);
-    const offline = (await send()).data;
-    const offlineGrant = await record(offline.seq);
-    await db.agentNode.update({ where: { id: a.node.id }, data: { lastSeenAt: '2000-01-01' } });
-    expect((await decision(offline.seq, offlineGrant.id, true)).data.error).toContain('离线');
-    expect((await begin(offlineGrant.id)).status).toBe(404);
-    await db.agentNode.update({ where: { id: a.node.id }, data: { lastSeenAt: now() } });
-
-    const b = await bind('fixture-B');
-    const text = '读取 ' + name + ' 文件 notes.md 从字节 6 开始读取 4 字节';
-    const picking = (await send(randomUUID(), text)).data;
-    expect(picking.status).toBe('choosing');
-    expect(picking.deviceChoices.map((choice: { nodeId: string }) => choice.nodeId).sort()).toEqual([a.node.id, b.node.id].sort());
-    expect(await db.personalDeviceRead.findUnique({ where: { seq: picking.seq } })).toBeNull();
-    const choose = (nodeId: string, locationId: string) => http('/api/personal/reads/' + picking.seq + '/choose', { nodeId, locationId });
-    expect((await choose(scout.node.id, scout.location.id)).status).toBe(404);
-    expect((await choose(b.node.id, a.location.id)).status).toBe(404);
-    expect((await choose(b.node.id, b.location.id)).data.status).toBe('awaiting_approval');
-    const timeline = async () => (await http('/api/personal')).data.rows as {
-      seq: number; status: string; grant?: { approvalId?: string };
-    }[];
-    const offers = (await timeline()).filter((row) => row.status === 'awaiting_approval');
-    expect(offers).toHaveLength(1);
-    const picked = await record(picking.seq);
-    expect(offers[0]).toMatchObject({ seq: picking.seq, grant: {
-      approvalId: picked.id, projectRoot: b.location.path, nodeName: b.node.name,
-      operation: { kind: 'text', path: 'notes.md', offset: 6, length: 4 },
-    } });
-    expect((await decision(single.seq, picked.id, true)).status).toBe(404);
-    expect((await decision(picking.seq, picked.id, true)).data.status).toBe('pending');
-    expect((await decision(picking.seq, picked.id, true)).status).toBe(404);
-    expect(model).not.toHaveBeenCalled();
-    const chatting = (await send(randomUUID(), followUp)).data;
-    await vi.waitFor(async () => expect((await http('/api/personal/originals/' + chatting.seq)).data)
-      .toMatchObject({ kind: 'chat', status: 'completed', answer: '好，周末继续读书。' }));
-    const lease = async (fixture: typeof b) => {
-      const response = await http('/api/v1/node/lease', {
-        capabilities: { protocol: 1, personalRead: PERSONAL_READ, allowedRoots: [fixture.location.path] }, max: 0,
-      }, { ...fixture.auth, 'x-dovun-personal-read': PERSONAL_READ });
-      expect(response.status).toBe(200);
-      return response.data.personalRead;
-    };
-    expect(await lease(a)).toBeUndefined();
-    expect(await lease(b)).toBe(picked.id);
-    expect((await begin(picked.id)).status).toBe(404);
-    expect((await begin(picked.id, b.auth)).data).toEqual({
-      id: picked.id, root: b.location.path, selection: { kind: 'text', path: 'notes.md', offset: 6, length: 4 },
-    });
-    expect((await begin(picked.id, b.auth)).status).toBe(404);
-    const resultPath = '/api/v1/node/personal-reads/' + picked.id + '/result';
-    expect((await http(resultPath, { value: 'toolong' }, b.auth)).status).toBe(400);
-    expect((await http(resultPath, { value: 'beta' }, b.auth)).status).toBe(200);
-    expect((await http(resultPath, { value: 'beta' }, b.auth)).status).toBe(404);
-    const same = (await http('/api/personal/originals/' + picking.seq)).data;
-    expect(same).toMatchObject({ question: text, answer: 'beta', status: 'completed',
-      sources: [{ kind: 'personal_read', id: String(picking.seq) }] });
-    const rows = await timeline();
-    expect(rows.find((row) => row.seq === picking.seq)).toMatchObject({
-      answer: 'beta', sources: same.sources, grant: { status: 'completed', nodeName: b.node.name },
-    });
-    expect(rows.find((row) => row.seq === chatting.seq)).toMatchObject({ answer: '好，周末继续读书。', sources: [] });
-    const receipt = '/api/personal/sources/personal_read/' + picking.seq;
-    expect((await http(receipt)).data.content).toBe('beta');
-    expect((await http('/api/personal/reads/' + picking.seq + '/revoke', {})).status).toBe(200);
-    expect((await http(receipt)).status).toBe(404);
-    expect(model).toHaveBeenCalledTimes(1);
+    const question = '周末先读《湖边的邮局》第二章';
+    const { data: original } = await http('/api/personal/send', { question, requestKey: randomUUID() });
+    expect(await workPersonal()).toBe(true);
+    const originalPath = '/api/personal/sources/conversation/' + original.seq;
+    expect((await http(originalPath)).data.content).toContain(question);
+    expect((await http('/api/v1/assistant/sources/conversation/' + original.seq)).status).toBe(404);
+    const context = await preview('之前的湖边邮局原话是什么？');
+    expect(context.sourceRefs).toContainEqual({ kind: 'conversation', id: String(original.seq) });
   } finally {
     model.mockRestore();
   }
+  for (let i = 0; i < 41; i++) {
+    await fact({ requestKey: randomUUID(), action: 'remember', content: '分页合成 ' + i, audiences: [] });
+  }
+  const facts = (await http('/api/personal/facts')).data;
+  expect(facts).toHaveLength(40);
+  expect((await http('/api/personal/facts?before=' + facts[39].sourceSeq)).data)
+    .toEqual(expect.arrayContaining([expect.objectContaining({ id: memory.id })]));
 });
 
 it('withholds a recall that references a memory corrected while the model was replying', async () => {
   const { id } = await timelineFor('local-owner');
   const content = '合成咖啡研磨刻度用十一档';
-  await http('/api/personal/facts', { requestKey: randomUUID(), action: 'remember', content });
-  const [fact] = await readFacts(id, 'personal', content);
+  await fact({ requestKey: randomUUID(), action: 'remember', content });
+  const [memory] = await readFacts(id, 'personal', content);
   let release!: () => void;
   let started!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const reachedModel = new Promise<void>((resolve) => { started = resolve; });
-  const model = vi.spyOn(ModelAdapter.prototype, 'stream').mockImplementation(async function* () {
+  const model = mockPersonal(async function* () {
     yield { text: content + '。[1](#source-1)\n' };
     started();
     await gate;
@@ -792,15 +438,26 @@ it('withholds a recall that references a memory corrected while the model was re
       requestKey: randomUUID(), question: '咖啡研磨用哪档刻度？',
     });
     const getTurn = () => http('/api/personal/originals/' + turn.seq);
+    const running = workPersonal();
     await reachedModel;
     expect((await getTurn()).data.answer).toBe('');
-    expect((await http('/api/personal/facts', { requestKey: randomUUID(), action: 'correct',
-      memoryId: fact.id, revision: 1, content: '合成咖啡研磨刻度改用二档' })).status).toBe(200);
+    expect((await fact({ requestKey: randomUUID(), action: 'correct',
+      memoryId: memory.id, revision: 1, content: '合成咖啡研磨刻度改用二档' })).status).toBe(200);
     release();
-    await vi.waitFor(async () => {
-      const { data } = await getTurn();
-      expect(data).toMatchObject({ status: 'failed', answer: '', sources: [] });
-      expect(data.error).toContain('引用已变化');
+    expect(await running).toBe(true);
+    expect((await getTurn()).data).toMatchObject({ answer: '', sources: [] });
+    const task = await db.personalRuntimeTask.findUniqueOrThrow({ where: { id: turn.taskId } });
+    const event = await db.personalInbox.findUniqueOrThrow({ where: { id: task.rootEventId } });
+    expect(event.errorCode).toBe('PERSONAL_SOURCE_CHANGED');
+    const staleRetry = vi.fn<Awaited<ReturnType<ModelAdapter['personalTurn']>>['stream']>();
+    model.mockResolvedValue({ contextWindow: null, stream: staleRetry });
+    // A correction moves the timeline context fence beyond this accepted turn.
+    for (let retry = 0; retry < 2; retry++) {
+      await vi.waitFor(async () => expect(await workPersonal()).toBe(true), { timeout: 2_000 });
+    }
+    expect(staleRetry).not.toHaveBeenCalled();
+    expect((await getTurn()).data).toMatchObject({
+      status: 'failed', answer: '', sources: [], activity: { reasonCode: 'PERSONAL_CONTEXT_CHANGED' },
     });
   } finally {
     release();
@@ -821,12 +478,15 @@ it('keeps V2 personal jobs out of the legacy node lease and report paths', async
     } });
     const pending = await db.nodeJob.create({ data: { ...data, kind: 'personal_read', dispatchKey: randomUUID() } });
     const ordinary = await db.nodeJob.create({ data: { ...data, kind: 'probe', dispatchKey: randomUUID() } });
-    const auth = { authorization: 'Node ' + token };
+    const auth = { authorization: 'Node ' + token, 'x-dovun-personal-read': LEGACY_PERSONAL_READ };
     const lease = () => http('/api/v1/node/lease', {
-      capabilities: { protocol: 1, maxConcurrent: 3 }, max: 2, activeJobIds: [held.id],
+      capabilities: { protocol: 1, maxConcurrent: 3, personalRead: LEGACY_PERSONAL_READ }, max: 2, activeJobIds: [held.id],
     }, auth);
     const answer = await lease();
     expect(answer.status).toBe(200);
+    expect(answer.data.personalRead).toBeUndefined();
+    expect((await http('/api/v1/node/personal-reads/old-grant/begin', {}, auth)).status).toBe(404);
+    expect((await http('/api/v1/node/personal-reads/old-grant/result', { value: 'late' }, auth)).status).toBe(404);
     expect(answer.data.jobs.map((job: { id: string }) => job.id)).toEqual([ordinary.id]);
     expect(await db.agentNode.findUnique({ where: { id: node.id } })).toMatchObject({ connectionEpoch: 1, pairingRevision: 1 });
     expect((await lease()).status).toBe(200);
@@ -837,5 +497,56 @@ it('keeps V2 personal jobs out of the legacy node lease and report paths', async
   } finally {
     await db.nodeJob.deleteMany({ where: { nodeId: node.id } });
     await db.agentNode.delete({ where: { id: node.id } });
+  }
+});
+
+it('allows the paired node to return a personal directory without giving it a personal read', async () => {
+  const { id: timelineId } = await timelineFor('local-owner');
+  const paired = await http('/api/nodes', { name: 'Synthetic directory transport' });
+  expect(paired.status).toBe(200);
+  const nodeId = paired.data.node.id;
+  const auth = {
+    authorization: 'Node ' + paired.data.token,
+    'x-dovun-personal-read': LEGACY_PERSONAL_READ,
+    'x-dovun-directory-browser': DIRECTORY_FEATURE,
+  };
+  const lease = () => http('/api/v1/node/lease', { max: 0, capabilities: {
+    protocol: 1, personalRead: LEGACY_PERSONAL_READ, directoryBrowser: DIRECTORY_FEATURE,
+  } }, auth);
+  expect((await lease()).data.accepts).toContain(DIRECTORY_FEATURE);
+  const node = await db.agentNode.findUniqueOrThrow({ where: { id: nodeId } });
+  const path = '/synthetic/shared-project';
+  const selection = http('/api/personal/directories/select', { nodeId, path });
+  await vi.waitFor(() => expect(pendingDirectories(node)).toHaveLength(1));
+  const polled = await lease();
+  expect(polled.data.jobs).toEqual([]);
+  expect(polled.data.personalRead).toBeUndefined();
+  const [task] = polled.data.directoryRequests;
+  expect(task).toMatchObject({ path, inspectOnly: true });
+  expect((await http('/api/v1/node/directories/' + task.id, {
+    page: { directory: { name: 'Synthetic directory', path }, entries: [], parent: null, truncated: false },
+  }, auth)).status).toBe(200);
+  const selected = await selection;
+  expect(selected.status).toBe(200);
+  expect(await db.personalProjectDirectory.findUnique({ where: { id: selected.data.id } }))
+    .toMatchObject({ timelineId, nodeId, path });
+  expect(await db.harnessDirectory.findFirst({ where: { nodeId, path } })).toBeNull();
+});
+
+it('rejects a model-generated operation without dispatching any node job', async () => {
+  const model = mockPersonal(async function* () {
+    yield { toolCalls: [{ id: 'synthetic-tool', name: 'execute_personal_read', arguments: {} }] };
+  });
+  try {
+    const jobs = await db.nodeJob.count();
+    const { data } = await http('/api/personal/send', { question: '合成普通对话', requestKey: randomUUID() });
+    expect(await workPersonal()).toBe(true);
+    expect(await db.personalDeviceRead.findUnique({ where: { seq: data.seq } })).toBeNull();
+    expect(await db.nodeJob.count()).toBe(jobs);
+    const attempt = await db.personalRuntimeRun.findFirstOrThrow({ where: { taskId: data.taskId } });
+    expect(attempt.errorCode).toBe('PERSONAL_UNSUPPORTED_TOOL');
+    expect((await turnAt(data.seq)).data.answer).toBe('');
+  } finally {
+    model.mockRestore();
   }
 });

@@ -88,16 +88,19 @@ export const mockOpenAIHandler = async (req, res) => {
     return calls.length ? [{ ...m, tool_calls: calls }] : m.content ? [{ ...m, tool_calls: undefined }] : [];
   });
   const latestUser = String([...messages].reverse().find((item) => item.role === 'user')?.content ?? '');
-  if (latestUser === '做读书笔记时每次留几张摘录卡？') {
-    const context = messages.find((item) => String(item.content).startsWith('当前长期事实（资料） '));
-    const [fact] = JSON.parse(String(context?.content ?? ' ').split(' ').slice(1).join(' ') || '[]');
-    const content = fact ? `${fact.content} [${fact.source}](#source-${fact.source}) [99](#source-99)` : '没有找到当前记忆。';
-    return stream(res, [{ choices: [{ delta: { content }, finish_reason: 'stop' }] }]);
-  }
-  if (latestUser === '上次聊到哪了？') {
-    const context = messages.map((item) => String(item.content)).join('\n');
-    const original = /历史对话来源 (\d+) · 原问题\n周末先读《湖边的邮局》第二章/.exec(context);
-    const content = original ? `上次聊到周末阅读计划。 [${original[1]}](#source-${original[1]})` : '没有找到历史原话。';
+  if (latestUser === '做读书笔记时每次留几张摘录卡？' || latestUser === '上次聊到哪了？') {
+    const documents = messages.flatMap(({ content }) => {
+      try {
+        const document = JSON.parse(content);
+        return Array.isArray(document?.parts) ? [document] : [];
+      } catch { return []; }
+    });
+    const isFact = latestUser === '做读书笔记时每次留几张摘录卡？';
+    const fact = documents.find(doc => doc.kind === 'fact')?.parts[0];
+    const original = documents.flatMap(doc => doc.parts).find(part => part.role === 'user' && part.text === '周末先读《湖边的邮局》第二章');
+    const content = isFact
+      ? (fact ? `${fact.text} [${fact.source}](#source-${fact.source}) [99](#source-99)` : '没有找到当前记忆。')
+      : (original ? `上次聊到周末阅读计划。 [${original.source}](#source-${original.source})` : '没有找到历史原话。');
     return stream(res, [{ choices: [{ delta: { content }, finish_reason: 'stop' }] }]);
   }
   if (latestUser.includes('正式流式验收')) { await streamProductionFixture(res, latestUser, body.tools ?? []); return; }

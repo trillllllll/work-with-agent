@@ -26,30 +26,29 @@ const approval: Turn = {
 };
 
 describe('personal assistant contracts', () => {
-  it('negotiates write versions without changing the legacy wire shape', () => {
+  it('sends only versioned writes and allows historical receipt redaction', () => {
     expect(personalPath('/reads/12/decision', 'line & test')).toBe('/api/personal/reads/12/decision?line=line+%26+test');
     const action = { step: 'decision', approve: true } as const;
-    expect(contractPost(readActionBody(approval, action, true, at), true)).toEqual({
+    expect(contractPost(readActionBody(approval, action, at))).toEqual({
       method: 'POST', body: '{"approvalId":"fixture-grant","grantRevision":7,"approve":true}',
       headers: { 'X-Dovun-Personal-Contract': '2' },
     });
-    expect(contractPost(readActionBody(approval, action, false, at))).toEqual({
-      method: 'POST', body: '{"approvalId":"fixture-grant","approve":true}',
-    });
+    expect(readActionBody({ ...approval, activity: undefined }, action, at)).toBeNull();
+    expect(readActionBody({ ...approval, status: 'completed', activity: undefined, answer: 'old receipt' }, { step: 'revoke' }, at)).toEqual({});
   });
 
   it('binds device choice to the wait, with separate cancellation and expiry', () => {
     const choice: Turn = { ...row, status: 'choosing', activity: {
       state: 'choosing', revision: 2, waitId: 'fixture-wait', expiresAt: grant.expiresAt,
     } };
-    expect(readActionBody(choice, { step: 'choose', choice: { nodeId: 'fixture-node', locationId: 'fixture-loc' } }, true, at))
+    expect(readActionBody(choice, { step: 'choose', choice: { nodeId: 'fixture-node', locationId: 'fixture-loc' } }, at))
       .toEqual({ nodeId: 'fixture-node', locationId: 'fixture-loc', waitId: 'fixture-wait' });
-    expect(readActionBody(choice, { step: 'choose', choice: { cancel: true } }, true, at))
+    expect(readActionBody(choice, { step: 'choose', choice: { cancel: true } }, at))
       .toEqual({ cancel: true, waitId: 'fixture-wait' });
-    expect(readActionBody({ ...choice, activity: undefined }, { step: 'choose', choice: { cancel: true } }, true, at)).toBeNull();
-    expect(readActionBody(choice, { step: 'choose', choice: { cancel: true } }, true, Date.parse(grant.expiresAt))).toBeNull();
-    expect(readActionBody(approval, { step: 'decision', approve: false }, true, Date.parse(grant.expiresAt))).toBeNull();
-    expect(readActionBody({ ...approval, grant: { ...grant, grantRevision: undefined } }, { step: 'decision', approve: true }, true, at))
+    expect(readActionBody({ ...choice, activity: undefined }, { step: 'choose', choice: { cancel: true } }, at)).toBeNull();
+    expect(readActionBody(choice, { step: 'choose', choice: { cancel: true } }, Date.parse(grant.expiresAt))).toBeNull();
+    expect(readActionBody(approval, { step: 'decision', approve: false }, Date.parse(grant.expiresAt))).toBeNull();
+    expect(readActionBody({ ...approval, grant: { ...grant, grantRevision: undefined } }, { step: 'decision', approve: true }, at))
       .toBeNull();
   });
 
@@ -71,14 +70,14 @@ describe('personal assistant contracts', () => {
     const revoked: Turn = { ...completed, status: 'revoked', answer: '', sources: [], grant: undefined,
       activity: { state: 'cancelled', revision: 7, reasonCode: 'APPROVAL_REVOKED' } };
     expect(canQuote(completed)).toBe(true);
-    expect(readActionBody(completed, { step: 'revoke' }, true, Date.parse(grant.expiresAt))).toEqual({
+    expect(readActionBody(completed, { step: 'revoke' }, Date.parse(grant.expiresAt))).toEqual({
       approvalId: 'fixture-grant', grantRevision: 7,
     });
     expect(newerTurn(revoked, completed)).toBe(revoked);
     expect(newerTurn(revoked, { ...row, activity: undefined })).toBe(revoked);
     expect(canQuote(revoked)).toBe(false);
     const unknown: Turn = { ...completed, activity: { state: 'reconciling', revision: 8, reasonCode: 'APPROVAL_REVOKED' } };
-    expect(readActionBody(unknown, { step: 'revoke' }, true, at)).toBeNull();
+    expect(readActionBody(unknown, { step: 'revoke' }, at)).toBeNull();
   });
 
   it('only persists opted-in plain chat and strips revision, activity and evidence fields', () => {
@@ -161,7 +160,7 @@ function renderTurn(turn: Turn, now: number) {
   try {
     const noop = () => {};
     return renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
-      <PersonalTurnRow row={turn} v2 readOnly={false} acting={false} suggestRemember={false}
+      <PersonalTurnRow row={turn} readOnly={false} acting={false} suggestRemember={false}
         actOnRead={noop} onChoose={noop} onOriginal={noop} onQuote={noop} onRemember={noop} onSource={noop} />
     </QueryClientProvider>);
   } finally {

@@ -1905,7 +1905,7 @@ model PluginInvocation {
   @@unique([grantId, requestKey])
 }
 
-/// Personal protocol is selected per authoritative workspace. Missing rows use V1.
+/// Cutover marker and SQLite writer lock for the authoritative personal runtime.
 model PersonalRuntimeAuthority {
   workspaceId     String @id
   contractVersion Int    @default(1)

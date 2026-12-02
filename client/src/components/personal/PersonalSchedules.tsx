@@ -58,7 +58,7 @@ export function PersonalSchedules({ line, close, returnFocus }: {
       const json = JSON.stringify(input);
       if (pending.current?.input !== json) pending.current = { input: json, requestKey: crypto.randomUUID() };
       try {
-        await api(personalPath('/schedules', line), contractPost({ ...input, requestKey: pending.current.requestKey }, true));
+        await api(personalPath('/schedules', line), contractPost({ ...input, requestKey: pending.current.requestKey }));
       } catch (e) {
         if (e instanceof ApiError && e.status && e.status < 500) pending.current = undefined;
         throw e;
@@ -117,7 +117,7 @@ export function PersonalSchedules({ line, close, returnFocus }: {
               {item.status === 'active' && <Button type="button" variant="outline" className="min-h-11 justify-self-start"
                 disabled={busy} onClick={() => void perform(async () => {
                   await api(personalPath('/schedules/' + encodeURIComponent(item.id) + '/cancel', line),
-                    contractPost({ expectedRevision: item.revision }, true));
+                    contractPost({ expectedRevision: item.revision }));
                 })}>{p('cancel')}</Button>}
             </Surface>
           ))}

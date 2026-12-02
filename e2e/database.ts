@@ -17,9 +17,13 @@ export async function resetE2eDatabase() {
 }
 
 async function resetOnce() {
-  for (const model of ['personalRuntimeRun', 'personalInbox', 'personalRuntimeTask', 'personalSchedule', 'personalRuntimeAuthority', 'personalTerm', 'personalDeviceRead', 'personalProjectDirectory', 'personalTopicState', 'personalFactAccess', 'personalTurn', 'personalTimeline'] as const) {
-    await e2eDatabase[model].deleteMany();
-  }
+  // The normal startup always runs the personal worker. Reset its rows
+  // together so a tick cannot create a receipt between table deletions.
+  await e2eDatabase.$transaction(async tx => {
+    for (const model of ['personalRuntimeRun', 'personalInbox', 'personalRuntimeTask', 'personalSchedule', 'personalRuntimeAuthority', 'personalTerm', 'personalDeviceRead', 'personalProjectDirectory', 'personalTopicState', 'personalFactAccess', 'personalTurn', 'personalTimeline'] as const) {
+      await tx[model].deleteMany();
+    }
+  });
   await e2eDatabase.resourceReference.deleteMany();
   await e2eDatabase.resourceWriteReceipt.deleteMany();
   await e2eDatabase.resourceLegacyAlias.deleteMany();

@@ -1,7 +1,7 @@
 import { Prisma, type PersonalTurn } from '@prisma/client';
 import { appKnowledgePrompt } from '../../agent/app-knowledge.js';
 import { publishedRead } from '../authorization/production-store.js';
-import { assertScope, contractVersion } from '../runtime/authority.js';
+import { assertScope } from '../runtime/authority.js';
 import type { ClaimedWork } from '../runtime/contracts.js';
 import { decodeEvent, sameScope, sourceRef } from '../runtime/encoding.js';
 import { persistedCheckpoint } from '../runtime/inbox.js';
@@ -146,7 +146,6 @@ export function personalContextReads(tx: Tx, modelWindowTokens?: number | null, 
     async sourcesStillCurrent(input, refs) {
       const { scope } = input;
       const line = await readTimeline({ scope, cutoffAt: input.mode === 'foreground' ? input.cutoffAt : input.event.acceptedAt });
-      if (await contractVersion(tx, scope.workspaceId) !== 2) return false;
       if (input.mode === 'background') {
         const cp = await currentTask(tx, input);
         if (!cp || (cp.goalRef.kind === 'schedule' && !await currentScheduleIntent(tx, cp))) return false;

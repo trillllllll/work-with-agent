@@ -14,7 +14,7 @@ export function PersonalDevicePicker({ choices, busy, expired, error, choose, ca
   error: string;
   choose: (choice: DeviceChoice) => void;
   cancel: () => void;
-  dismiss?: () => void;
+  dismiss: () => void;
   returnFocus: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation('chat');
@@ -22,7 +22,7 @@ export function PersonalDevicePicker({ choices, busy, expired, error, choose, ca
   const opener = useRef<HTMLElement | null>(null);
   const choiceKey = (choice: DeviceChoice) => JSON.stringify([choice.nodeId, choice.id]);
   const selected = choices.find((choice) => choiceKey(choice) === selection);
-  return <Dialog open onOpenChange={(open) => { if (!open && !busy) (dismiss ?? cancel)(); }}>
+  return <Dialog open onOpenChange={(open) => { if (!open && !busy) dismiss(); }}>
     <DialogContent showCloseButton={false} className="max-h-[85dvh] overflow-y-auto"
       onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
       onCloseAutoFocus={(event) => {
@@ -44,7 +44,7 @@ export function PersonalDevicePicker({ choices, busy, expired, error, choose, ca
       {expired && <p role="status">{t('personal.choiceExpired')}</p>}
       {error && <p role="alert">{error}</p>}
       <DialogFooter>
-        {dismiss && <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={dismiss}>{t('personal.chooseLater')}</Button>}
+        <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={dismiss}>{t('personal.chooseLater')}</Button>
         <Button type="button" variant="outline" className="min-h-11" disabled={busy || expired} onClick={cancel}>{t('actions.cancel')}</Button>
         <Button type="button" className="min-h-11" disabled={busy || expired || !selected} onClick={() => { if (selected) choose(selected); }}>{t('personal.continue')}</Button>
       </DialogFooter>

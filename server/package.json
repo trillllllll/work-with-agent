@@ -5,7 +5,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "test": "vitest run",
-    "db:migrate": "tsx src/db-migrate.ts",
+    "db:migrate": "node --import tsx src/db-migrate.ts",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma",
     "mcp": "node dist/mcp/index.js"
   },

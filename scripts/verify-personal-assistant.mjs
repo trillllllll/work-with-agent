@@ -25,6 +25,7 @@ const databasePath = resolve(root, 'e2e/.data', browserDb);
 const env = Object.fromEntries([
   'PATH', 'TMPDIR', 'TMP', 'TEMP', 'SystemRoot', 'ComSpec', 'PLAYWRIGHT_BROWSERS_PATH',
   'E2E_API_PORT', 'E2E_UI_PORT', 'E2E_MOCK_PORT',
+  'PRISMA_SCHEMA_ENGINE_BINARY', 'PRISMA_QUERY_ENGINE_LIBRARY',
 ].flatMap((key) => process.env[key] ? [[key, process.env[key]]] : []));
 // Use the installed Playwright binaries, but give the server, browsers and
 // package tools a disposable home without the operator's settings.
@@ -42,7 +43,7 @@ Object.assign(env, {
   KNOWLEDGE_STORAGE_ROOT: resolve(scratch, 'blobs'),
   DOVUN_RUNNER_DIR: resolve(scratch, 'runner'),
   AGENT_WORKSPACE_ROOT: scratch,
-  BIND_HOST: '127.0.0.1',
+  DOVUN_BIND_HOST: '127.0.0.1',
   E2E_API_PORT: env.E2E_API_PORT ?? '32715',
   E2E_UI_PORT: env.E2E_UI_PORT ?? '32716',
   E2E_MOCK_PORT: env.E2E_MOCK_PORT ?? '32717',

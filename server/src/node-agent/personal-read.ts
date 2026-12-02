@@ -6,7 +6,8 @@ import { dirname, extname, isAbsolute, join, parse } from 'node:path';
 import { z } from 'zod';
 import { assertAllowed, inside } from './git.js';
 
-export const PERSONAL_READ = 'personal_project_read_v1';
+// Older nodes may use this header for directory transport and V2 negotiation.
+export const LEGACY_PERSONAL_READ = 'personal_project_read_v1';
 export const selectionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('branch') }).strict(),
   z
@@ -18,9 +19,6 @@ export const selectionSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
 ]);
-export const personalTaskSchema = z
-  .object({ id: z.string(), root: z.string(), selection: selectionSchema })
-  .strict();
 export type Selection = z.infer<typeof selectionSchema>;
 export async function executePersonalRead(root: string, selection: Selection, roots: string[]) {
   const remote = (path: string) => /^[\\/]{2}/.test(path);

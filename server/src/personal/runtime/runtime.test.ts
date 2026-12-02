@@ -5,14 +5,15 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { assertRebindable, contractVersion, enableV2, executionRole } from './authority.js';
+import { assertRebindable, executionRole } from './authority.js';
 import { dispatchKey } from './encoding.js';
 import type { AdvanceOutcome, ClaimedWork, ReadGrantV2, Scope } from './contracts.js';
 import { PersonalRuntime, type RuntimePorts } from './runtime.js';
 import { runPersonalWork } from './worker.js';
 
 const migrations = fileURLToPath(new URL('../../../prisma/migrations/', import.meta.url));
-const latest = '20261202030000_personal_runtime';
+const runtimeMigration = '20261202030000_personal_runtime';
+const cutover = '20261202040000_personal_v2_only';
 const sql = (name: string) => readFileSync(join(migrations, name, 'migration.sql'), 'utf8');
 const scope: Scope = { workspaceId: 'synthetic-workspace', ownerId: 'local-owner', timelineId: 'synthetic-timeline' };
 const start = '2026-12-02T08:00:00.000Z';
@@ -80,7 +81,6 @@ beforeEach(async () => {
   copyFileSync(join(directory, 'base.db'), database);
   db = connect(database);
   await seed(db);
-  await enableV2(db, scope, coordinator, now);
   runtime = instance(db);
 });
 afterEach(async () => { await Promise.all(clients.map(client => client.$disconnect())); });
@@ -290,7 +290,6 @@ describe('authority and schedule', () => {
     copyFileSync(join(directory, 'base.db'), secondFile);
     const replicaDb = connect(secondFile);
     await seed(replicaDb);
-    await enableV2(replicaDb, scope, coordinator, now);
     const replica = instance(replicaDb, { role: () => executionRole({ bound: true, disabled: false }) });
     await expect(chat('duplicate', undefined, replica)).rejects.toMatchObject({ code: 'PERSONAL_COORDINATOR_UNAVAILABLE' });
     await expect(replica.claimNext(scope)).rejects.toMatchObject({ code: 'PERSONAL_COORDINATOR_UNAVAILABLE' });
@@ -401,7 +400,7 @@ describe('authority and schedule', () => {
   });
 });
 
-it('migrates old rows additively and interrupts only unfinished V1 work on explicit cutover', async () => {
+it('migrates old rows additively and interrupts only unfinished V1 work when the database is migrated', async () => {
   const file = join(directory, 'migration-case.db');
   copyFileSync(join(directory, 'legacy-copy.db'), file);
   const old = new DatabaseSync(file);
@@ -412,33 +411,44 @@ it('migrates old rows additively and interrupts only unfinished V1 work on expli
       INSERT INTO PersonalTurn(seq,timelineId,requestKey,inputHash,kind,topic,question,answer,status,updatedAt,createdAt,sourcesJson)
         VALUES (9,'synthetic-timeline','old','hash','chat','before','question','old answer','completed','${start}','${start}','[{"kind":"conversation","id":"8"}]'),
                (10,'synthetic-timeline','old-running','hash','chat','','unfinished','partial','running','${start}','${start}','[]'),
-               (11,'synthetic-timeline','old-device','hash','device','','read','','pending','${start}','${start}','[]');
+               (11,'synthetic-timeline','old-device','hash','device','','read','','pending','${start}','${start}','[]'),
+               (12,'synthetic-timeline','old-choice','hash','device','','choose','','choosing','${start}','${start}','[]'),
+               (13,'synthetic-timeline','old-offer','hash','device','','offer','','awaiting_approval','${start}','${start}','[]'),
+               (14,'synthetic-timeline','old-approved','hash','device','','approved','','pending','${start}','${start}','[]');
       INSERT INTO PersonalTerm(timelineId,token,seq) VALUES ('synthetic-timeline','question',9);
       INSERT INTO PersonalDeviceRead(id,timelineId,seq,nodeId,locationId,projectRoot,tokenHash,selection,status,expiresAt)
-         VALUES ('old-grant','synthetic-timeline',11,'node','loc','/synthetic','synthetic','{}','dispatched','${start}');
+         VALUES ('old-grant','synthetic-timeline',11,'node','loc','/synthetic','synthetic','{}','dispatched','${start}'),
+                ('old-offer','synthetic-timeline',13,'node','loc','/synthetic','synthetic','{}','awaiting_approval','${start}'),
+                ('old-approved','synthetic-timeline',14,'node','loc','/synthetic','synthetic','{}','pending','${start}');
       INSERT INTO Memory(id,identity_id,kind,title,content,revision,createdAt,updatedAt)
          VALUES ('fact-1','personal','fact','合成事实','最新版',2,'${start}','${start}');
       INSERT INTO MemoryVersion(id,memoryId,revision,title,content,kind,status,health,evidence,importance,reason,createdAt)
          VALUES ('fact-v1','fact-1',1,'合成事实','旧版本','fact','active','current','[]',3,'synthetic','${start}');
       INSERT INTO PersonalFactAccess(memoryId,timelineId,sourceSeq) VALUES ('fact-1','synthetic-timeline',9);
     `);
-    old.exec(sql(latest));
+    old.exec(sql(runtimeMigration));
+    old.exec(sql(cutover));
+    const snapshot = old.prepare('SELECT * FROM PersonalTurn ORDER BY seq').all();
+    old.exec(sql(cutover));
+    expect(old.prepare('SELECT * FROM PersonalTurn ORDER BY seq').all()).toEqual(snapshot);
     expect(old.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   } finally {
     old.close();
   }
   const client = connect(file);
-  expect(await contractVersion(client, scope.workspaceId)).toBe(1);
-  await enableV2(client, scope, coordinator, now);
-  expect(await contractVersion(client, scope.workspaceId)).toBe(2);
+  expect(await client.personalRuntimeAuthority.findUnique({ where: { workspaceId: scope.workspaceId } })).toMatchObject({ contractVersion: 2 });
   expect(await client.personalTurn.findUnique({ where: { seq: 9 } })).toMatchObject({
     status: 'completed', answer: 'old answer', createdAt: start, updatedAt: start, sourcesJson: '[{"kind":"conversation","id":"8"}]',
   });
   expect(await client.personalTerm.findMany()).toEqual([{ timelineId: scope.timelineId, token: 'question', seq: 9 }]);
-  expect(await client.personalTurn.findUnique({ where: { seq: 10 } })).toMatchObject({ status: 'failed', answer: '' });
+  expect(await client.personalTurn.findUnique({ where: { seq: 10 } })).toMatchObject({ status: 'failed', answer: 'partial' });
   expect(await client.personalDeviceRead.findUnique({ where: { id: 'old-grant' } })).toMatchObject({ status: 'unknown', grantRevision: 1 });
+  expect(await client.personalDeviceRead.findMany({ where: { seq: { in: [13, 14] } }, orderBy: { seq: 'asc' }, select: { status: true } }))
+    .toEqual([{ status: 'revoked' }, { status: 'revoked' }]);
+  expect(await client.personalTurn.findMany({ where: { seq: { in: [12, 13, 14] } }, orderBy: { seq: 'asc' }, select: { status: true } }))
+    .toEqual([{ status: 'revoked' }, { status: 'revoked' }, { status: 'revoked' }]);
   expect(await client.personalFactAccess.findUnique({ where: { memoryId: 'fact-1' } })).toMatchObject({ sourceSeq: 9 });
   expect(await client.memoryVersion.findUnique({ where: { id: 'fact-v1' } })).toMatchObject({ revision: 1, content: '旧版本' });
   const accepted = await chat('new-record', undefined, instance(client));
-  expect(accepted.turn.seq).toBeGreaterThan(11);
+  expect(accepted.turn.seq).toBeGreaterThan(14);
 });

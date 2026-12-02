@@ -1,9 +1,9 @@
 import type { createReadNodeAdapter } from '../personal/authorization/production.js';
 import { personalStore } from '../infrastructure/prisma.js';
 import { PERSONAL_READ_V2 } from '../personal/authorization/rules.js';
-import { nextRead, beginRead, finishRead, reportSchema } from '../personal/device.js';
-import { PERSONAL_READ } from '../node-agent/personal-read.js';
+import { LEGACY_PERSONAL_READ } from '../node-agent/personal-read.js';
 import { Router, type Request, type Response, type NextFunction } from 'express';
+import { DomainError } from '../domain/task.js';
 import { NodeService, authenticateNode, getNode, nodeMiddleware } from '../application/orchestration/nodes.js';
 import { ProjectService } from '../application/orchestration/projects.js';
 import { OrchestrationService } from '../application/orchestration/service.js';
@@ -116,14 +116,10 @@ export function createNodeRouter(personal?: ReturnType<typeof createReadNodeAdap
     const cursor = wakeAfter ? harnessWakeCursor() : undefined;
     const feature = req.get('X-Dovun-Personal-Read');
     const response = await nodes.lease(node, req.body, personal && {
-      adapter: personal, advertised: feature === PERSONAL_READ || feature === PERSONAL_READ_V2, requested: feature === PERSONAL_READ_V2,
+      adapter: personal, advertised: feature === PERSONAL_READ_V2 || feature === LEGACY_PERSONAL_READ, requested: feature === PERSONAL_READ_V2,
     });
-    if (feature === PERSONAL_READ) {
-      response.accepts.push(PERSONAL_READ);
-      if (req.body.capabilities.personalRead === PERSONAL_READ) Object.assign(response, { personalRead: await nextRead(node) });
-    }
     if (req.get('X-Dovun-Node-Features') !== HARNESS_FEATURE) {
-      if ((feature === PERSONAL_READ || response.accepts.includes(PERSONAL_READ_V2)) && req.get('X-Dovun-Directory-Browser') === DIRECTORY_FEATURE) {
+      if ((feature === LEGACY_PERSONAL_READ || response.accepts.includes(PERSONAL_READ_V2)) && req.get('X-Dovun-Directory-Browser') === DIRECTORY_FEATURE) {
         response.accepts.push(DIRECTORY_FEATURE);
         if (req.body.capabilities.directoryBrowser === DIRECTORY_FEATURE) return {...response, directoryRequests:pendingDirectories(node)};
       }
@@ -163,9 +159,11 @@ export function createNodeRouter(personal?: ReturnType<typeof createReadNodeAdap
     return { ...response, accepts, ...(cursor ? { harnessWakeCursor: cursor } : {}), ...(harness ? { harness } : {}), ...(harnesses.length ? { harnesses } : {}),
       ...(harnessReads.length ? { harnessReads } : {}), ...(directoryRequests.length ? { directoryRequests } : {}) };
   }));
-  router.post('/personal-reads/:id/begin', route(req=>beginRead(getNode(req),String(req.params.id))));
-  router.post('/personal-reads/:id/result', route(req=>finishRead(getNode(req),String(req.params.id),reportSchema.parse(req.body))));
   router.post('/directories/:id', route(async (req) => reportDirectory(getNode(req), String(req.params.id), req.body)));
+  // Old nodes can still heartbeat and browse directories, but receive no V1 work.
+  router.post(['/personal-reads/:id/begin', '/personal-reads/:id/result'], route(() => {
+    throw new DomainError('NOT_FOUND', '任务不存在', 404);
+  }));
   router.post('/harness-library/:id', route(async (req) => reportHarnessRead(getNode(req), String(req.params.id), req.body)));
   router.post('/harness-sessions/:id/sync', route((req) => syncHarness(getNode(req), String(req.params.id), req.body)));
   router.post('/jobs/:id/progress', route((req) => nodes.progress(getNode(req), String(req.params.id), req.body)));

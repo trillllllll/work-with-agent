@@ -1,15 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from './fixtures.js';
 import { e2eDatabase as db, resetE2eDatabase } from './database.js';
-import { enableV2 } from '../server/src/personal/runtime/authority.js';
 import { PERSONAL_READ_V2 } from '../server/src/personal/authorization/rules.js';
-import { PERSONAL_READ } from '../server/src/node-agent/personal-read.js';
 import type { ActivityState, Schedule, ScheduleInput, Turn } from '../client/src/components/personal/personal-contract.js';
 
 const api = process.env.E2E_API_URL!;
 
-const legacyTest = test.extend<{ legacyApi: void }>({
-  legacyApi: [async ({ request }, use) => {
+const personalTest = test.extend<{ personalApi: void }>({
+  personalApi: [async ({ request }, use) => {
     await resetE2eDatabase();
     const response = await request.patch(api + '/api/settings', {
       data: {
@@ -53,7 +51,7 @@ async function sendTurn(page: Page, question: string) {
   return turn;
 }
 
-legacyTest('从桌面与手机主导航进入同一条个人时间线', async ({ page, browser, baseURL }) => {
+personalTest('从桌面与手机主导航进入同一条个人时间线', async ({ page, browser, baseURL }) => {
   const text = '合成原话 ' + randomUUID();
   await enter(page);
   const panel = page.getByTestId('personal-assistant');
@@ -85,12 +83,15 @@ legacyTest('从桌面与手机主导航进入同一条个人时间线', async ({
   }
 });
 
-legacyTest('自然引用当前记忆和历史原话，支持打开来源', async ({ page, request }) => {
+personalTest('自然引用当前记忆和历史原话，支持打开来源', async ({ page, request }) => {
   const content = '读书笔记每次只留一张摘录卡';
   const response = await request.post(api + '/api/personal/facts', {
+    headers: { 'X-Dovun-Personal-Contract': '2' },
     data: { requestKey: randomUUID(), action: 'remember', content, audiences: [] },
   });
   expect(response.ok()).toBe(true);
+  const { data: saved } = await response.json();
+  await expect.poll(async () => (await (await request.get(api + '/api/personal/turns/' + saved.seq)).json()).data.status).toBe('completed');
   await enter(page);
   const recalled = await sendTurn(page, '做读书笔记时每次留几张摘录卡？');
   await expect(recalled.locator('[data-role="assistant"] p').first()).toContainText(content);
@@ -114,23 +115,23 @@ async function pair(request: APIRequestContext, computer: string, path: string, 
   const paired = await request.post(api + '/api/nodes', { data: { name: computer } });
   expect(paired.ok()).toBe(true);
   const { data } = await paired.json();
-  const headers = { Authorization: 'Node ' + data.token, 'X-Dovun-Personal-Read': PERSONAL_READ };
+  const headers = { Authorization: 'Node ' + data.token, 'X-Dovun-Personal-Read': PERSONAL_READ_V2 };
   const location = await db.personalProjectDirectory.create({
     data: { nodeId: data.node.id, timelineId: line, path, name: 'Fixture' },
   });
   const pulse = async () => {
     const response = await request.post(api + '/api/v1/node/lease', {
       headers,
-      data: { capabilities: { protocol: 1, personalRead: PERSONAL_READ, allowedRoots: [path] }, max: 0 },
+      data: { capabilities: { protocol: 2, personalRead: PERSONAL_READ_V2, allowedRoots: [path], platform: 'darwin', providers: [] }, max: 1 },
     });
     expect(response.ok()).toBe(true);
-    return (await response.json()).data.personalRead as string | undefined;
+    return (await response.json()).data.jobs[0];
   };
   expect(await pulse()).toBeUndefined();
   return { headers, pulse, location };
 }
 
-legacyTest('选择设备后只出现一张单次审批卡，回执回到这一轮', async ({ page, request }) => {
+personalTest('选择设备后只出现一张单次审批卡，回执回到这一轮', async ({ page, request }) => {
   const { data: { timelineId } } = await (await request.get(api + '/api/personal')).json();
   const desk = await pair(request, '合成工作机', '/fixture/desk', timelineId);
   const laptop = await pair(request, '合成笔记本', '/fixture/laptop', timelineId);
@@ -140,15 +141,18 @@ legacyTest('选择设备后只出现一张单次审批卡，回执回到这一�
   const cancelled = await sendTurn(page, branch);
   const chooser = page.getByRole('dialog', { name: '选择查询设备' });
   const approval = panel.getByRole('region', { name: '需要你决定' });
+  const openChooser = (turn: ReturnType<Page['locator']>) => turn.getByRole('button', { name: '选择查询设备', exact: true }).click();
+  await openChooser(cancelled);
   await expect(chooser).toBeVisible();
   await expect(approval).toHaveCount(0);
   await expect(chooser.getByRole('button', { name: '继续', exact: true })).toBeDisabled();
   expect(await laptop.pulse()).toBeUndefined();
-  await chooser.press('Escape');
+  await chooser.getByRole('button', { name: '取消', exact: true }).click();
   await expect(chooser).toHaveCount(0);
-  await expect(cancelled).toContainText('已取消选择');
+  await expect(cancelled).toContainText('已取消这次选择');
 
   const read = await sendTurn(page, branch);
+  await openChooser(read);
   const option = chooser.getByRole('radio', { name: /合成笔记本/ });
   await option.focus();
   await option.press('Space');
@@ -169,12 +173,23 @@ legacyTest('选择设备后只出现一张单次审批卡，回执回到这一�
   const chatting = await sendTurn(page, '等待期间继续聊点别的');
   await expect(chatting.getByText('Mock 模型回复。')).toBeVisible();
   expect(await desk.pulse()).toBeUndefined();
-  const id = await laptop.pulse();
-  expect(id).toBe(approvalId);
-  const url = api + '/api/v1/node/personal-reads/' + id;
-  const begin = await request.post(url + '/begin', { headers: laptop.headers, data: {} });
-  expect((await begin.json()).data).toEqual({ id, root: laptop.location.path, selection: { kind: 'branch' } });
-  const reported = await request.post(url + '/result', { headers: laptop.headers, data: { value: 'fixture-branch' } });
+  let job: Awaited<ReturnType<typeof laptop.pulse>>;
+  await expect.poll(async () => {
+    job = await laptop.pulse();
+    return job?.payload.approvalId;
+  }).toBe(approvalId);
+  const url = api + '/api/v1/node/jobs/' + job.id;
+  const ref = { leaseToken: job.leaseToken, dispatchKey: job.payload.dispatchKey, grantRevision: job.payload.grantRevision };
+  const begin = await request.post(url + '/personal-read/begin', { headers: laptop.headers, data: ref });
+  expect(begin.ok()).toBe(true);
+  const { data: admitted } = await begin.json();
+  expect(admitted).toMatchObject({ root: laptop.location.path, selection: { kind: 'branch' } });
+  const reported = await request.post(url + '/result', { headers: laptop.headers, data: {
+    leaseToken: job.leaseToken, ok: true, result: {
+      version: 2, dispatchKey: ref.dispatchKey, grantRevision: ref.grantRevision, admissionId: admitted.admissionId,
+      outcome: { kind: 'ok', value: 'fixture-branch' },
+    },
+  } });
   expect(reported.ok()).toBe(true);
   await expect(read.getByTestId('personal-read-receipt')).toHaveText('fixture-branch');
   await expect(panel.getByTestId('personal-read-receipt')).toHaveCount(1);
@@ -194,8 +209,9 @@ legacyTest('选择设备后只出现一张单次审批卡，回执回到这一�
   await expect(rejected).toContainText('已拒绝本次读取');
   expect(await laptop.pulse()).toBeUndefined();
 
+  await db.personalProjectDirectory.delete({ where: { id: desk.location.id } });
   await db.agentNode.update({ where: { id: laptop.location.nodeId }, data: { lastSeenAt: '2000-01-01' } });
-  await expect(await sendTurn(page, branch)).toContainText('离线');
+  await expect(await sendTurn(page, branch)).toContainText('等待电脑重新上线');
   await expect(approval).toHaveCount(0);
   await expect(chooser).toHaveCount(0);
 
@@ -205,7 +221,7 @@ legacyTest('选择设备后只出现一张单次审批卡，回执回到这一�
   await tools.press('Escape');
   if ((page.viewportSize()?.width ?? 1200) >= 1024) await expect(panel.getByTestId('personal-tools')).toBeFocused();
 });
-legacyTest.afterAll(() => db.$disconnect());
+personalTest.afterAll(() => db.$disconnect());
 
 const fixtureLine = 'synthetic-personal-line';
 const notification = '合成通知：纸张仍为蓝色';
@@ -273,13 +289,12 @@ async function mockPersonal(page: Page, version: 1 | 2 = 2) {
       const body = req.postDataJSON();
       const contract = req.headers()['x-dovun-personal-contract'];
       requests.push({ path, body, contract });
-      if (version === 2 && contract !== '2') return fail('PERSONAL_CONTRACT_MISMATCH');
+      if (contract !== '2') return fail('PERSONAL_CONTRACT_MISMATCH');
       if (path === '/send' || path === '/reads') {
         const replay = [...rows.values()].find((row) => row.requestKey === body.requestKey);
         if (replay) return done(replay);
         const isDevice = path === '/reads' || String(body.question).startsWith('查电脑');
         const row = add(body.question, { requestKey: body.requestKey, ...(isDevice && { kind: 'device', answer: '', offlineReadable: false }) });
-        if (version === 1) return done(row);
         return done(isDevice ? advance(row.seq, 'choosing', { deviceChoices: computers }) : advance(row.seq, 'queued', { answer: '', offlineReadable: false }));
       }
       const action = path.match(/^\/reads\/(\d+)\/(choose|decision|revoke)$/);
@@ -558,7 +573,7 @@ test.describe('Always-on DTO', () => {
     await mock.attach('定时创建与取消');
   });
 
-  test('旧接口保留原话、引用和发送形状', async ({ page }) => {
+  test('旧服务仍能查看原话，发送在 V2 工作区使用引用和协议头', async ({ page }) => {
     const mock = await mockPersonal(page, 1);
     const old = mock.add('旧接口合成原话');
     await enter(page);
@@ -570,20 +585,30 @@ test.describe('Always-on DTO', () => {
     await dialog.getByRole('button', { name: '查找', exact: true }).click();
     await dialog.getByRole('button', { name: new RegExp(old.question) }).click();
     await dialog.getByRole('button', { name: '引用到下一条消息' }).click();
-    await sendTurn(page, '引用上一条继续聊');
-    expect(mock.requests.at(-1)).toMatchObject({ path: '/send', body: { quote: old.seq }, contract: undefined });
+    await panel.getByLabel('向 AI 提问').fill('引用上一条继续聊');
+    await expect(panel.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+    expect(mock.requests).toHaveLength(0);
     expect(mock.pointReads).toHaveLength(0);
-    await mock.attach('旧接口兼容');
+    const current = await mockPersonal(page);
+    const historical = current.add(old.question, { answer: old.answer });
+    await page.reload();
+    await expect(panel.getByRole('button', { name: '活动事项' })).toBeVisible();
+    await panel.getByRole('button', { name: '查原话' }).click();
+    await dialog.getByLabel('关键词').fill(historical.question);
+    await dialog.getByRole('button', { name: '查找', exact: true }).click();
+    await dialog.getByRole('button', { name: new RegExp(historical.question) }).click();
+    await dialog.getByRole('button', { name: '引用到下一条消息' }).click();
+    await sendTurn(page, '引用上一条继续聊');
+    expect(current.requests.at(-1)).toMatchObject({ path: '/send', body: { quote: historical.seq }, contract: '2' });
+    await current.attach('历史原话与 V2 引用');
   });
 });
 
 
-legacyTest('V2 正式入口保留跨话题原话并把 Mac 回执送回原消息', async ({ page, request }) => {
-  test.skip(process.env.DOVUN_E2E_PERSONAL_V2 !== '1', 'V2 fixture must be enabled explicitly');
+personalTest('V2 正式入口保留跨话题原话并把 Mac 回执送回原消息', async ({ page, request }) => {
   const timeline = (await (await request.get(api + '/api/personal')).json()).data;
   const line = await db.personalTimeline.findUniqueOrThrow({ where: { id: timeline.timelineId } });
-  await enableV2(db, { ownerId: line.ownerId, workspaceId: line.workspaceId, timelineId: line.id },
-    () => 'coordinator', new Date().toISOString());
+  expect(timeline.contractVersion).toBe(2);
   const marker = randomUUID();
   const capture = 'http://127.0.0.1:' + (process.env.E2E_MOCK_PORT ?? '4010') + '/personal-capture/' + marker;
   expect((await request.post(capture)).ok()).toBe(true);

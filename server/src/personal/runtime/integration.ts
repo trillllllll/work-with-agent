@@ -8,7 +8,6 @@ import { deviceIntent } from '../device-intent.js';
 import { contextInput, personalContextReads } from '../context/production.js';
 import { personalReplyText } from '../reply-text.js';
 import { currentOwnerTimeline } from '../store.js';
-import { contractVersion } from './authority.js';
 import type { AdvanceOutcome, Scope } from './contracts.js';
 import { PersonalRuntime, type RuntimePorts } from './runtime.js';
 import { workspaceExecutionRole, type ProcessWork } from './worker.js';
@@ -127,7 +126,7 @@ export const personalIntegration = createPersonalIntegration();
 export async function personalWorkerScopes(): Promise<Scope[]> {
   return db.$transaction(async tx => {
     const line = await currentOwnerTimeline(tx);
-    if (!line || await contractVersion(tx, line.workspaceId) !== 2) return [];
+    if (!line) return [];
     const { ownerId, workspaceId, id } = await tx.personalTimeline.findUniqueOrThrow({ where: { id: line.id } });
     return [{ ownerId, workspaceId, timelineId: id }];
   });

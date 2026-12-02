@@ -93,12 +93,8 @@ function PersonalTimeline({ scope, mobile, openNavigation }: PersonalPageProps) 
     return current ? [current] : [];
   });
   const candidate = pickerRow && displayed(pickerRow);
-  const choosing = v2
-    ? (candidate && turnState(candidate) === 'choosing' && candidate.deviceChoices?.length ? candidate : undefined)
-    : (!cursor && !menu && !tool && !source && !original
-      ? rows.find((row) => row.status === 'choosing' && row.deviceChoices?.length) : undefined);
+  const choosing = candidate && turnState(candidate) === 'choosing' && candidate.deviceChoices?.length ? candidate : undefined;
   const choiceExpired = useExpired(choosing && readDeadline(choosing));
-  const busy = !v2 && !!latest.data?.rows.some((row) => row.status === 'running');
   const visibleOriginal = original && displayed(original);
   const quoteCurrent = quote && displayed(quote);
   const sourceRow = source && displayed(source.row);
@@ -123,14 +119,14 @@ function PersonalTimeline({ scope, mobile, openNavigation }: PersonalPageProps) 
     );
   }, [line]);
   async function actOnRead(row: Turn, action: ReadAction) {
-    if (!line || !latest.data || deviceAction.current || (!v2 && posting.current)) return;
-    const body = readActionBody(row, action, v2);
+    if (!line || !v2 || deviceAction.current) return;
+    const body = readActionBody(row, action);
     if (!body) return;
     deviceAction.current = true;
     setActing(true);
     setError('');
     try {
-      await api(personalPath(`/reads/${row.seq}/${action.step}`, line), contractPost(body, v2));
+      await api(personalPath(`/reads/${row.seq}/${action.step}`, line), contractPost(body));
       if (action.step === 'choose') setPickerRow(undefined);
       if (action.step === 'revoke') {
         if (quote?.seq === row.seq) setQuote(undefined);
@@ -145,7 +141,7 @@ function PersonalTimeline({ scope, mobile, openNavigation }: PersonalPageProps) 
       await Promise.allSettled([
         latest.refetch(),
         ...(cursor ? [history.refetch()] : []),
-        ...(v2 ? [timeline.refreshTurn(row.seq), activity.refetch()] : []),
+        timeline.refreshTurn(row.seq), activity.refetch(),
       ]);
       deviceAction.current = false;
       setActing(false);
@@ -194,11 +190,12 @@ function PersonalTimeline({ scope, mobile, openNavigation }: PersonalPageProps) 
         void latest.refetch();
         return;
       }
+      if (!v2) throw new ApiError(p('stateChanged'), 'PERSONAL_CONTRACT_MISMATCH', 409);
       savePending(body);
-      const accepted = await api<Turn | { turn: Turn }>(personalPath('/send', line),
-        contractPost({ requestKey: body.requestKey, question: body.question, quote: body.quote }, v2));
+      const accepted = await api<Turn>(personalPath('/send', line),
+        contractPost({ requestKey: body.requestKey, question: body.question, quote: body.quote }));
       if (!live.current) return;
-      if (v2) await timeline.acceptTurn(line, 'turn' in accepted ? accepted.turn : accepted);
+      await timeline.acceptTurn(line, accepted);
       savePending(null);
       if (localStorage.getItem(prefix + ':draft')?.trim() === body.question) changeDraft('');
       setQuote(undefined);
@@ -279,7 +276,7 @@ function PersonalTimeline({ scope, mobile, openNavigation }: PersonalPageProps) 
           {pending && (
             <div role="status">
               <span>{p('queued')} · {pending.question}</span>{' '}
-              <Button disabled={sending || !latest.data || (!!pending.line && line !== pending.line)} onClick={() => send(pending)}>
+              <Button disabled={sending || !v2 || (!!pending.line && line !== pending.line)} onClick={() => send(pending)}>
                 {p('retry')}
               </Button>
             </div>
@@ -295,7 +292,7 @@ function PersonalTimeline({ scope, mobile, openNavigation }: PersonalPageProps) 
         <ChatComposer input={draft} busy={false} onChange={changeDraft}
           onSend={(e) => { e.preventDefault(); void send(); }}
           listenForAssistantFocus={false} maxLength={8000} placeholder={p(rows.length ? 'keepTalking' : 'welcome')}
-          sendDisabled={sending || busy || !!pending}
+          sendDisabled={sending || !!pending || !!latest.data && !v2}
           tools={<ComposerToolsButton ref={toolsTrigger} testId="personal-tools" open={menu} onClick={() => setMenu(true)} />}
         />
       }
@@ -304,10 +301,10 @@ function PersonalTimeline({ scope, mobile, openNavigation }: PersonalPageProps) 
           {menu && (
             <ConversationSheet title={t('chatPanel.inputTools')} returnFocus={toolsTrigger} onClose={() => setMenu(false)}>
               <Surface tone="sheet" className="workspace-rows">
-                <Button type="button" variant="row" size="bare" className="workspace-row min-h-11 gap-2" disabled={!line} onClick={() => choose('facts')}>
+                <Button type="button" variant="row" size="bare" className="workspace-row min-h-11 gap-2" disabled={!line || !v2} onClick={() => choose('facts')}>
                   <BookOpen size={17} aria-hidden="true" />{p('facts')}
                 </Button>
-                <Button type="button" variant="row" size="bare" className="workspace-row min-h-11 gap-2" disabled={!line} onClick={() => choose('device')}>
+                <Button type="button" variant="row" size="bare" className="workspace-row min-h-11 gap-2" disabled={!line || !v2} onClick={() => choose('device')}>
                   <Laptop size={17} aria-hidden="true" />{p('device')}
                 </Button>
                 {v2 && <Button type="button" variant="row" size="bare" className="workspace-row min-h-11 gap-2" onClick={() => choose('schedules')}>
@@ -316,8 +313,8 @@ function PersonalTimeline({ scope, mobile, openNavigation }: PersonalPageProps) 
               </Surface>
             </ConversationSheet>
           )}
-          {line && tool && tool !== 'activity' && tool !== 'schedules' && (
-            <PersonalTools key={line + ':' + tool} line={line} v2={v2} tool={tool} draft={factSource?.question ?? draft}
+          {line && tool && (tool === 'originals' || v2 && (tool === 'device' || tool === 'facts')) && (
+            <PersonalTools key={line + ':' + tool} line={line} tool={tool} draft={factSource?.question ?? draft}
               sourceSeq={factSource?.seq} close={() => setTool(undefined)} refresh={refetch}
               returnFocus={tool === 'originals' ? historyTrigger : toolsTrigger} quote={(row) => void openOriginal(row.seq)}
             />
@@ -356,7 +353,7 @@ function PersonalTimeline({ scope, mobile, openNavigation }: PersonalPageProps) 
           {choosing && <PersonalDevicePicker key={choosing.seq + ':' + (choosing.activity?.waitId ?? '')}
             choices={choosing.deviceChoices!} busy={acting} expired={choiceExpired} error={error} returnFocus={toolsTrigger}
             choose={(choice) => void actOnRead(choosing, { step: 'choose', choice: { nodeId: choice.nodeId, locationId: choice.id } })}
-            cancel={cancelChoice} dismiss={v2 ? () => { setPickerRow(undefined); setError(''); } : undefined}
+            cancel={cancelChoice} dismiss={() => { setPickerRow(undefined); setError(''); }}
           />}
           {visibleSource && <SourcePreview source={visibleSource} loadSource={loadSource} onClose={() => setSource(undefined)} />}
         </>
@@ -374,8 +371,8 @@ function PersonalTimeline({ scope, mobile, openNavigation }: PersonalPageProps) 
         {(cursor || locatedSeq !== undefined) && <Button variant="ghost" className="min-h-11" onClick={() => jump()}>{p('latest')}</Button>}
         {locatedSeq !== undefined && !located && <p role="status">{timeline.focused.error?.message || (unavailable(locatedSeq) ? p('unavailable') : p('loading'))}</p>}
         {rows.map((row) => (
-          <PersonalTurnRow key={row.seq} row={row} v2={v2} acting={acting || (!v2 && sending)}
-            readOnly={!latest.data} suggestRemember={!cursor && locatedSeq === undefined && row.seq === rows[rows.length - 1]?.seq}
+          <PersonalTurnRow key={row.seq} row={row} acting={acting}
+            readOnly={!v2} suggestRemember={v2 && !cursor && locatedSeq === undefined && row.seq === rows[rows.length - 1]?.seq}
             actOnRead={(row, action) => void actOnRead(row, action)}
             onChoose={(row) => { setError(''); setPickerRow(row); }}
             onOriginal={(seq) => void openOriginal(seq)}

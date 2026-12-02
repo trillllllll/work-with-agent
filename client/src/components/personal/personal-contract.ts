@@ -58,10 +58,10 @@ export type Schedule = ScheduleInput & {
   lastDueAt: string | null;
 };
 
-export const contractPost = (body: unknown, v2 = false): RequestInit => ({
+export const contractPost = (body: unknown): RequestInit => ({
   method: 'POST',
   body: JSON.stringify(body),
-  ...(v2 && { headers: { 'X-Dovun-Personal-Contract': '2' } }),
+  headers: { 'X-Dovun-Personal-Contract': '2' },
 });
 
 export function personalPath(route: string, line: string, params?: URLSearchParams) {
@@ -118,18 +118,18 @@ export type ReadAction =
   | { step: 'revoke' }
   | { step: 'finish' };
 
-export function readActionBody(row: Turn, action: ReadAction, v2: boolean, now = Date.now()) {
+export function readActionBody(row: Turn, action: ReadAction, now = Date.now()) {
   const { grant, activity } = row;
   const state = turnState(row);
-  if (action.step === 'finish') return v2 && state === 'reconciling' && activity ? { expectedRevision: activity.revision } : null;
+  if (action.step === 'finish') return state === 'reconciling' && activity ? { expectedRevision: activity.revision } : null;
   if (action.step !== 'revoke' && deadlinePassed(readDeadline(row), now)) return null;
   if (action.step === 'choose') {
-    if (state !== 'choosing' || (v2 && !activity?.waitId)) return null;
-    return v2 ? { ...action.choice, waitId: activity!.waitId } : action.choice;
+    if (state !== 'choosing' || !activity?.waitId) return null;
+    return { ...action.choice, waitId: activity.waitId };
   }
   if (action.step === 'decision' && (state !== 'awaiting_approval' || !grant?.approvalId)) return null;
   if (action.step === 'revoke' && (!canRevoke(row) || (state !== 'completed' && deadlinePassed(readDeadline(row), now)))) return null;
-  if (!v2 || !activity) return action.step === 'revoke' ? {} : { approvalId: grant!.approvalId, approve: action.approve };
+  if (!activity) return action.step === 'revoke' && state === 'completed' ? {} : null;
   if (!grant?.approvalId || !Number.isInteger(grant.grantRevision)) return null;
   const ref = { approvalId: grant.approvalId, grantRevision: grant.grantRevision };
   return action.step === 'revoke' ? ref : { ...ref, approve: action.approve };

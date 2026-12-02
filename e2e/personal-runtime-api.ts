@@ -11,9 +11,8 @@ import { personalStore as db } from '../server/src/infrastructure/prisma.js';
 import { createNodeRouter } from '../server/src/routes/orchestration.js';
 import { personalRouter } from '../server/src/routes/personal.js';
 import { timelineFor } from '../server/src/personal/store.js';
-import { enableV2 } from '../server/src/personal/runtime/authority.js';
 import { createPersonalIntegration } from '../server/src/personal/runtime/integration.js';
-import { runPersonalWork, startPersonalWorker, workspaceExecutionRole } from '../server/src/personal/runtime/worker.js';
+import { runPersonalWork, startPersonalWorker } from '../server/src/personal/runtime/worker.js';
 import { invokeHttp } from './personal-runtime-transport.mjs';
 import { instant } from '../server/src/personal/runtime/encoding.js';
 
@@ -33,7 +32,6 @@ async function start() {
   const line = await timelineFor(ownerActor.id);
   const scope = { ownerId: line.ownerId, workspaceId: line.workspaceId, timelineId: line.id };
   let now = instant.parse(process.env.PERSONAL_FIXTURE_CLOCK);
-  if (process.env.PERSONAL_FIXTURE_CONTRACT === '2') await enableV2(db, scope, workspaceExecutionRole, now);
   await db.localSession.upsert({
     where: { id: session }, update: {}, create: {
       id: session, tokenHash: hash(session), csrfHash: hash(csrf),
@@ -52,7 +50,7 @@ async function start() {
   app.use(cors(corsOptions), express.json());
   app.use('/api/v1/node', createNodeRouter(node));
   app.use(identityMiddleware, ownerMiddleware, legacyMutationMiddleware);
-  app.use('/api/personal', personalRouter(model, runtime, clock));
+  app.use('/api/personal', personalRouter(runtime, clock));
   const errors: ErrorRequestHandler = (error, _req, res, _next) => {
     const status = error instanceof DomainError ? error.status : error instanceof z.ZodError ? 400 : 500;
     res.status(status).json({ data: null, code: error instanceof DomainError ? error.code : 'FIXTURE_ERROR', error: String(error.message) });

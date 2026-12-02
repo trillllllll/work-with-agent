@@ -39,10 +39,9 @@ function readScope(grant: ReadGrant, label: (key: string) => string) {
 }
 
 export function PersonalTurnRow({
-  row, v2, readOnly, acting, suggestRemember, actOnRead, onChoose, onOriginal, onQuote, onRemember, onSource,
+  row, readOnly, acting, suggestRemember, actOnRead, onChoose, onOriginal, onQuote, onRemember, onSource,
 }: {
   row: Turn;
-  v2: boolean;
   readOnly: boolean;
   acting: boolean;
   suggestRemember: boolean;
@@ -84,7 +83,7 @@ export function PersonalTurnRow({
         <SourceLinks sources={sources} onSelect={selectSource} />
       </div>}>
         {row.kind !== 'device' && row.kind !== 'memory' && row.answer && <CitationContext.Provider value={{ sources: row.sources ?? [], onSelect: selectSource }}>
-          <MarkdownView content={row.answer} components={privateMarkdown} responsiveTables streaming={!v2 && state === 'running'} />
+          <MarkdownView content={row.answer} components={privateMarkdown} responsiveTables />
         </CitationContext.Provider>}
         {row.kind === 'memory' && row.answer && <p>{row.answer}</p>}
         {grant && (
@@ -105,8 +104,8 @@ export function PersonalTurnRow({
         {statusKey && (!reason || !['cancelled', 'failed'].includes(state)) && reason !== p(statusKey) && (
           <p role="status">{p(statusKey)}</p>
         )}
-        {v2 && state === 'choosing' && !!row.deviceChoices?.length && (
-          <Button variant="outline" className="min-h-11" disabled={readOnly || acting || !readActionBody(row, chooseAction, v2)}
+        {state === 'choosing' && !!row.deviceChoices?.length && (
+          <Button variant="outline" className="min-h-11" disabled={readOnly || acting || !readActionBody(row, chooseAction)}
             onClick={() => onChoose(row)}>{p('chooseDevice')}</Button>
         )}
         {row.choices?.map((seq) => (
@@ -117,7 +116,7 @@ export function PersonalTurnRow({
         {suggestRemember && row.suggestRemember && (
           <Button variant="ghost" className="min-h-11" onClick={() => onRemember(row)}>{p('remember')}</Button>
         )}
-        {v2 && state === 'reconciling' && (
+        {state === 'reconciling' && (
           <Button variant="ghost" className="min-h-11" disabled={readOnly || acting}
             onClick={() => actOnRead(row, { step: 'finish' })}>{p('finishReconciliation')}</Button>
         )}
@@ -125,12 +124,12 @@ export function PersonalTurnRow({
           <>
             {canQuote(row) && <Button variant="ghost" className="min-h-11" onClick={() => onQuote(row)}>{p('quote')}</Button>}
             <Button variant="ghost" className="min-h-11"
-              disabled={readOnly || acting || !readActionBody(row, { step: 'revoke' }, v2)}
+              disabled={readOnly || acting || !readActionBody(row, { step: 'revoke' })}
               onClick={() => actOnRead(row, { step: 'revoke' })}>{p('revoke')}</Button>
           </>
         )}
       </ConversationMessage>
-      {state === 'awaiting_approval' && grant?.approvalId && (!v2 || !grant.status || grant.status === 'offered' || grant.status === 'awaiting_approval') && (
+      {state === 'awaiting_approval' && grant?.approvalId && (!grant.status || grant.status === 'offered' || grant.status === 'awaiting_approval') && (
         <DecisionLayoutProvider value>
           <ApprovalCard
             key={grant.approvalId + ':' + (grant.grantRevision ?? '')}
@@ -138,7 +137,7 @@ export function PersonalTurnRow({
             approval={{ approvalId: grant.approvalId, status: 'pending', toolName: 'execute_personal_read',
               arguments: { [p('deviceLabel')]: grant.nodeName, [p('projectLabel')]: grant.projectName,
                 [p('scopeLabel')]: readScope(grant, p), ...(expires && { [p('expiryLabel')]: expires }) } }}
-            pending={readOnly || acting || !readActionBody(row, { step: 'decision', approve: true }, v2)}
+            pending={readOnly || acting || !readActionBody(row, { step: 'decision', approve: true })}
             onApprove={() => actOnRead(row, { step: 'decision', approve: true })}
             onReject={() => actOnRead(row, { step: 'decision', approve: false })}
           />

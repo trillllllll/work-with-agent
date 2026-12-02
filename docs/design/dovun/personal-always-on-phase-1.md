@@ -95,8 +95,8 @@ type InboxEvent<K extends keyof EventPayloads = keyof EventPayloads> = {
 
 - 工作区执行权跟随现有 Dovun 协调器。未绑定桌面主持本地工作区，已绑定桌面走 relay 使用远端权威。启动 worker、定时扫描、领取节点任务、admission 和最终提交共用此门禁。`COORDINATOR_DISABLED` 暂停推进。绑定时用 `pauseCoordinatorWork` 排空运行并停扫描，V2 本地有未结事项或活动定时时返回冲突并保留本地库。等待处理完并停用本地定时后可重新绑定。第一期同步导入的活动数据不含 Inbox、运行租约与定时。
 - 同一权威 SQLite 上用事务和 epoch 处理重复 tick 与重启。禁止两个数据库同时主持同一工作区。权威不可达时保留发送草稿和请求键，设备按原任务等待对账。
-- 持久化的工作区个人助手协议版本选择唯一写入路径，默认 `1`，一期夹具显式启用 `2`。切换前停收旧写入，等旧普通回复完成或标中断，结束 V1 未 admission 读取，已派发但无回执的 V1 读取标结果未知。V2 线停发 V1 派发。旧已完成的行、seq、记忆版本、原文及来源 ID 保持原位。停止 V2 可暂停推进，有活动 V2 数据时旧服务端不能接管。
-- V2 写请求带 `X-Dovun-Personal-Contract: 2`，relay 显式透传。读响应加 `contractVersion`，旧客户端仍可读兼容字段。V2 工作区的旧写入口返回 409 `PERSONAL_CONTRACT_MISMATCH`。新版节点只在双方协商时接收 V2 读取，旧节点及旧服务端沿用现有能力。事件与 checkpoint 的 `version:1` 属于持久数据格式。
+- 所有工作区统一由 V2 执行。迁移在启动接收请求前将未完成的旧聊天标为中断并保留已有文字，关闭旧选择与未派发读取，把已派发无回执的读取标为结果未知。迁移沿用原行、seq、原话索引、记忆版本及来源 ID。暂停协调器会暂停 V2 任务推进。
+- V2 写请求带 `X-Dovun-Personal-Contract: 2`，relay 显式透传。读响应加 `contractVersion`，旧客户端仍可读兼容字段。V2 工作区的旧写入口返回 409 `PERSONAL_CONTRACT_MISMATCH`。新版节点只在双方协商时接收 V2 读取。保留旧节点的通用任务和目录传输，旧版个人读取接口返回 404。事件与 checkpoint 的 `version:1` 属于持久数据格式。
 
 ### 一次和周期定时
 
