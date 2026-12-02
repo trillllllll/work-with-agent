@@ -4,7 +4,7 @@ import { e2eDatabase as db, resetE2eDatabase } from './database.js';
 const api = process.env.E2E_API_URL ?? 'http://127.0.0.1:3015';
 test.beforeEach(async ({ page, request }) => {
   await resetE2eDatabase();
-  expect((await request.patch(`${api}/api/settings`, { data: { baseUrl: 'http://127.0.0.1:4010/v1', model: 'mock-model', apiKey: 'e2e-key' } })).ok()).toBe(true);
+  expect((await request.patch(`${api}/api/settings`, { data: { baseUrl: `http://127.0.0.1:${process.env.E2E_MOCK_PORT ?? '4010'}/v1`, model: 'mock-model', apiKey: 'e2e-key' } })).ok()).toBe(true);
   await page.addInitScript(() => { localStorage.setItem('dovun.theme', 'light'); (window as any).__REACT_GRAB_DISABLED__ = true; });
 });
 test.afterAll(() => db.$disconnect());
@@ -133,7 +133,7 @@ test('多轮工具与思考合为一条过程，失败收起可见且下一次�
   const round = (id: string, count: number) => ({ id, role: 'assistant', runId: 'first', content: '', status: 'completed', reasoning,
     toolCalls: JSON.stringify(Array.from({length:count}, (_,i) => ({id:`${id}-${i}`,function:{name:'list_tasks',arguments:'{}'}}))) });
   const results = (id: string, count: number) => Array.from({length:count},(_,i) => ({ id:`result-${id}-${i}`,role:'tool',toolCallId:`${id}-${i}`,content:JSON.stringify({assistantMessageId:id,toolName:'list_tasks',success:i !== 1,data:i !== 1 ? [] : undefined,error:i === 1 ? '查询超时' : undefined}) }));
-  await page.route('**/api/conversations/process-history/snapshot', route => route.fulfill({json:{data:{messages:[
+  await page.route(url => url.pathname === '/api/conversations/process-history/snapshot', route => route.fulfill({json:{data:{messages:[
     {id:'u',role:'user',content:'整理今天的任务'},round('a',3),...results('a',3),round('b',2),...results('b',2),
     {id:'answer',role:'assistant',runId:'first',content:'已整理可用结果。',status:'completed'},
     {id:'u2',role:'user',content:'再看一下明天'},
@@ -162,7 +162,7 @@ test('多轮工具与思考合为一条过程，失败收起可见且下一次�
   await expect(first.locator('.assistant-process-step-icon svg.text-warning')).toHaveCount(2);
   await first.getByTestId('assistant-reasoning').first().locator('summary').click();
   await expect(first.getByText(reasoning.text,{exact:true}).first()).toBeVisible();
-  await page.screenshot({path:`/tmp/dovun-process-live-${info.project.name}.png`,fullPage:true});
+  await page.screenshot({path:info.outputPath('process-history.png'),fullPage:true});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.reload();
   await expect(processes).toHaveCount(2);
@@ -173,7 +173,7 @@ test('多轮工具与思考合为一条过程，失败收起可见且下一次�
 });
 
 test('消息已完成但整轮仍在执行工具时，显示当前查询而不是中断', async ({ page }) => {
-  await page.route('**/api/conversations/process-active/snapshot', route => route.fulfill({json:{data:{
+  await page.route(url => url.pathname === '/api/conversations/process-active/snapshot', route => route.fulfill({json:{data:{
     messages:[{id:'active-message',runId:'active-process',role:'assistant',status:'completed',content:''}],
     approvals:[],watermarks:{},activeRun:{id:'active-process',state:'running'},
   }}}));

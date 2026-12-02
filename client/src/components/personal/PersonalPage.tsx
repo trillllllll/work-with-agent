@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { PanelLeft, Search } from 'lucide-react';
+import { BookOpen, Laptop, PanelLeft, Search } from 'lucide-react';
 import { api, ApiError } from '@/lib/api.js';
 import { Button } from '@/components/ui/button.js';
 import { NavIconButton } from '@/components/ui/nav-buttons.js';
@@ -13,18 +13,31 @@ import {
   ConversationSheet,
 } from '@/components/chat/ConversationParts.js';
 import { ConversationScroller } from '@/components/chat/ConversationScroller.js';
+import { ApprovalCard } from '@/components/chat/ApprovalCard.js';
+import { DecisionLayoutProvider } from '@/components/chat/decision-layout.js';
+import { SourceLinks, SourcePreview } from '@/components/chat/SourceLinks.js';
+import { CitationContext } from '@/components/chat/citation-context.js';
+import { MarkdownView } from '@/components/shared/MarkdownView.js';
+import { Surface } from '@/components/ui/surface.js';
+import mark from '@/assets/dovun-mark.svg';
+import type { AssistantSource } from '../../../../server/src/domain/assistant-source.js';
+import { PersonalDevicePicker, type DeviceChoice } from './PersonalDevicePicker.js';
 import { PersonalTools, post, type Tool } from './PersonalTools.js';
 
 type ReadGrant = {
   nodeName: string;
   projectName: string;
-  operation: { kind: 'branch' | 'text'; path?: string; offset?: number; length?: number };
+  operation: { kind: 'branch' } | { kind: 'text'; path: string; offset: number; length: number };
+  approvalId?: string;
+  projectRoot?: string;
 };
 export type Turn = {
   suggestRemember?: boolean;
   offlineReadable?: boolean;
   grant?: ReadGrant;
   choices: number[];
+  deviceChoices?: DeviceChoice[];
+  sources?: AssistantSource[];
   seq: number;
   question: string;
   answer: string;
@@ -36,6 +49,10 @@ export type Turn = {
 };
 type Page = { timelineId: string; rows: Turn[]; hasOlder: boolean; hasNewer: boolean };
 type Pending = { line?: string; question: string; requestKey: string; quote?: number };
+// A model reply in a private timeline must not trigger remote image requests.
+const privateMarkdown: ComponentProps<typeof MarkdownView>['components'] = {
+  img: ({ alt }) => <span>{alt}</span>,
+};
 export function PersonalPage({
   scope,
   mobile,
@@ -76,6 +93,11 @@ export function PersonalPage({
     [original, setOriginal] = useState<Turn>();
   const [scrolled, setScrolled] = useState(false),
     [sendSeq, setSendSeq] = useState(0);
+  const [source, setSource] = useState<AssistantSource>();
+  const [acting, setActing] = useState(false);
+  const deviceAction = useRef(false);
+  const toolsTrigger = useRef<HTMLButtonElement>(null);
+  const historyTrigger = useRef<HTMLButtonElement>(null);
   const live = useRef(true),
     posting = useRef(false);
   const query = useQuery({
@@ -83,7 +105,7 @@ export function PersonalPage({
     networkMode: 'always',
     queryFn: () => api<Page>('/api/personal'),
     refetchInterval: (q) =>
-      q.state.data?.rows.some((r) => ['running', 'pending'].includes(r.status)) ? 500 : 3500,
+      q.state.data?.rows.some((r) => ['running', 'pending', 'awaiting_approval', 'choosing'].includes(r.status)) ? 500 : 3500,
   });
   const line = query.data?.timelineId ?? localStorage.getItem(prefix + ':line') ?? undefined;
   useEffect(() => {
@@ -121,11 +143,38 @@ export function PersonalPage({
     ? history.data
     : (query.data ?? (offlinePage?.timelineId === line ? offlinePage : undefined));
   const rows = visible?.rows ?? [];
+  const choosing = !cursor && !menu && !tool && !source && !original
+    ? rows.find((row) => row.status === 'choosing' && row.deviceChoices?.length)
+    : undefined;
   const busy = query.data?.rows.some((r) => r.status === 'running') ?? false;
   const refetch = () => {
     void query.refetch();
     if (cursor) void history.refetch();
   };
+  const loadSource = useCallback((item: AssistantSource) => {
+    const params = new URLSearchParams({ line: line ?? '' });
+    if (item.revision) params.set('revision', String(item.revision));
+    return api<{ title: string; content: string }>(
+      `/api/personal/sources/${item.kind}/${encodeURIComponent(item.id)}?${params}`,
+    );
+  }, [line]);
+  async function actOnRead(row: Turn, step: 'choose' | 'decision' | 'revoke', body: unknown) {
+    if (!line || deviceAction.current || posting.current) return;
+    deviceAction.current = true;
+    setActing(true);
+    setError('');
+    try {
+      await api(`/api/personal/reads/${row.seq}/${step}?line=${encodeURIComponent(line)}`, post(body));
+      if (step === 'revoke' && quote?.seq === row.seq) setQuote(undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      await query.refetch();
+      if (cursor) await history.refetch();
+      deviceAction.current = false;
+      setActing(false);
+    }
+  }
   useEffect(() => {
     live.current = true;
     return () => {
@@ -208,9 +257,9 @@ export function PersonalPage({
     setMenu(false);
     setTool(next);
   }
-  const openOriginal = async (row: Turn) => {
+  const openOriginal = async (seq: number) => {
     try {
-      setOriginal(await api<Turn>('/api/personal/originals/' + row.seq + '?line=' + line));
+      setOriginal(await api<Turn>('/api/personal/originals/' + seq + '?line=' + line));
       setTool(undefined);
     } catch (e) {
       setError(String(e));
@@ -218,12 +267,15 @@ export function PersonalPage({
   };
   return (
     <ConversationShell
+      as="section"
+      aria-label={p('title')}
       presentation="direct"
+      data-assistant-v2=""
       data-testid="personal-assistant"
       className="h-full"
       scrolled={scrolled}
       header={{
-        title: p('title'),
+        title: <h2 className="assistant-v2-title">{p('title')}</h2>,
         nav: mobile
           ? {
               extra: (
@@ -232,13 +284,13 @@ export function PersonalPage({
             }
           : undefined,
         actions: (
-          <NavIconButton icon={<Search />} label={p('originals')} onClick={() => choose('originals')} />
+          <NavIconButton ref={historyTrigger} icon={<Search />} label={p('originals')} onClick={() => choose('originals')} />
         ),
       }}
       composerLead={
         <>
-          {(error || query.error || history.error) && (
-            <p role="alert">{error || query.error?.message || history.error?.message}</p>
+          {((!choosing && error) || query.error || history.error) && (
+            <p role="alert">{(!choosing && error) || query.error?.message || history.error?.message}</p>
           )}
           {pending && (
             <div role="status">
@@ -271,19 +323,23 @@ export function PersonalPage({
           }}
           listenForAssistantFocus={false}
           maxLength={8000}
+          placeholder={p(rows.length ? 'keepTalking' : 'welcome')}
           sendDisabled={sending || busy || !!pending}
-          tools={<ComposerToolsButton testId="personal-tools" open={menu} onClick={() => setMenu(true)} />}
+          tools={<ComposerToolsButton ref={toolsTrigger} testId="personal-tools" open={menu} onClick={() => setMenu(true)} />}
         />
       }
       overlays={
         <>
           {menu && (
-            <ConversationSheet title={t('chatPanel.inputTools')} onClose={() => setMenu(false)}>
-              {(['facts', 'device'] as const).map((key) => (
-                <Button key={key} disabled={!line} onClick={() => choose(key)}>
-                  {p(key)}
+            <ConversationSheet title={t('chatPanel.inputTools')} returnFocus={toolsTrigger} onClose={() => setMenu(false)}>
+              <Surface tone="sheet" className="workspace-rows">
+                <Button type="button" variant="row" size="bare" className="workspace-row min-h-11 gap-2" disabled={!line} onClick={() => choose('facts')}>
+                  <BookOpen size={17} aria-hidden="true" />{p('facts')}
                 </Button>
-              ))}
+                <Button type="button" variant="row" size="bare" className="workspace-row min-h-11 gap-2" disabled={!line} onClick={() => choose('device')}>
+                  <Laptop size={17} aria-hidden="true" />{p('device')}
+                </Button>
+              </Surface>
             </ConversationSheet>
           )}
           {line && tool && (
@@ -295,7 +351,8 @@ export function PersonalPage({
               sourceSeq={factSource?.seq}
               close={() => setTool(undefined)}
               refresh={refetch}
-              quote={(row) => void openOriginal(row)}
+              returnFocus={tool === 'originals' ? historyTrigger : toolsTrigger}
+              quote={(row) => void openOriginal(row.seq)}
             />
           )}
           {original && (
@@ -315,10 +372,20 @@ export function PersonalPage({
               )}
             </ConversationSheet>
           )}
+          {choosing && <PersonalDevicePicker key={choosing.seq} choices={choosing.deviceChoices!} busy={acting} error={error}
+            returnFocus={toolsTrigger}
+            choose={(choice) => void actOnRead(choosing, 'choose', { nodeId: choice.nodeId, locationId: choice.id })}
+            cancel={() => void actOnRead(choosing, 'choose', { cancel: true })}
+          />}
+          {source && <SourcePreview source={source} loadSource={loadSource} onClose={() => setSource(undefined)} />}
         </>
       }
     >
-      <ConversationScroller onScrolledChange={setScrolled} followKey={[visible]} sendSeq={sendSeq}>
+      <ConversationScroller onScrolledChange={setScrolled} followKey={[visible]} sendSeq={sendSeq}
+        before={visible && !rows.length && !cursor && <div className="dovun-assistant-welcome">
+          <img src={mark} alt="" />
+          <h3>{p('welcome')}</h3>
+        </div>}>
         {visible?.hasOlder && rows.length > 0 && (
           <Button variant="ghost" onClick={() => setCursor('before=' + rows[0].seq)}>
             {t('messageList.loadOlder')}
@@ -334,42 +401,25 @@ export function PersonalPage({
             <ConversationMessage role="user">
               <span className="whitespace-pre-wrap">{row.question}</span>
             </ConversationMessage>
-            <ConversationMessage role="assistant">
-              <div className="whitespace-pre-wrap break-words">{row.answer}</div>
-              {row.grant && (
-                <p className="text-xs text-muted-foreground">
-                  {[
-                    row.grant.nodeName,
-                    row.grant.projectName,
-                    p(row.grant.operation.kind),
-                    row.grant.operation.path,
-                    row.grant.operation.kind === 'text'
-                      ? p('offset') +
-                        ' ' +
-                        row.grant.operation.offset +
-                        ' · ' +
-                        p('length') +
-                        ' ' +
-                        row.grant.operation.length
-                      : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              )}
+            <ConversationMessage role="assistant" after={!!row.sources?.length && <div className="assistant-answer-footer">
+              <SourceLinks sources={row.sources} onSelect={setSource} />
+            </div>}>
+              {row.kind === 'chat' && row.answer && <CitationContext.Provider value={{ sources: row.sources ?? [], onSelect: setSource }}>
+                <MarkdownView content={row.answer} components={privateMarkdown} responsiveTables streaming={row.status === 'running'} />
+              </CitationContext.Provider>}
+              {row.kind === 'memory' && row.answer && <p>{row.answer}</p>}
+              {row.grant && <ReadScope grant={row.grant} pending={row.status === 'awaiting_approval'} />}
+              {row.kind === 'device' && row.status === 'completed' && <div data-testid="personal-read-receipt"
+                className="whitespace-pre-wrap break-words font-mono text-sm">{row.answer}</div>}
               {row.error && <p role="status">{row.error}</p>}
-              {['pending', 'running'].includes(row.status) && <p role="status">{p('waiting')}</p>}
+              {row.status === 'running' && <p role="status">{p('waiting')}</p>}
+              {row.status === 'pending' && <p role="status">{p('waitingForDevice')}</p>}
+              {row.status === 'choosing' && <p role="status">{p('chooseDeviceHint')}</p>}
               {row.choices?.map((seq) => (
                 <Button
                   key={seq}
                   variant="ghost"
-                  onClick={async () => {
-                    try {
-                      setOriginal(await api<Turn>('/api/personal/originals/' + seq + '?line=' + line));
-                    } catch (e) {
-                      setError(String(e));
-                    }
-                  }}
+                  onClick={() => void openOriginal(seq)}
                 >
                   {p('originals')} #{seq}
                 </Button>
@@ -379,7 +429,7 @@ export function PersonalPage({
                   {p('remember')}
                 </Button>
               )}
-              {row.grant && row.status !== 'revoked' && (
+              {row.grant && ['pending', 'completed'].includes(row.status) && (
                 <>
                   {row.status === 'completed' && (
                     <Button variant="ghost" onClick={() => setQuote(row)}>
@@ -388,21 +438,26 @@ export function PersonalPage({
                   )}
                   <Button
                     variant="ghost"
-                    onClick={async () => {
-                      try {
-                        await api('/api/personal/reads/' + row.seq + '/revoke?line=' + line, post({}));
-                        refetch();
-                        if (quote?.seq === row.seq) setQuote(undefined);
-                      } catch (e) {
-                        setError(String(e));
-                      }
-                    }}
+                    disabled={acting}
+                    onClick={() => void actOnRead(row, 'revoke', {})}
                   >
                     {p('revoke')}
                   </Button>
                 </>
               )}
             </ConversationMessage>
+            {row.status === 'awaiting_approval' && row.grant?.approvalId && (
+              <DecisionLayoutProvider value>
+                <ApprovalCard
+                  title={p(row.grant.operation.kind)}
+                  approval={{ approvalId: row.grant.approvalId, status: 'pending', toolName: 'execute_personal_read',
+                    arguments: { [p('deviceLabel')]: row.grant.nodeName, [p('projectLabel')]: row.grant.projectName, [p('scopeLabel')]: readScope(row.grant, p) } }}
+                  pending={acting || sending}
+                  onApprove={(approvalId) => void actOnRead(row, 'decision', { approvalId, approve: true })}
+                  onReject={(approvalId) => void actOnRead(row, 'decision', { approvalId, approve: false })}
+                />
+              </DecisionLayoutProvider>
+            )}
           </div>
         ))}
         {visible?.hasNewer && rows.length > 0 && (
@@ -413,4 +468,22 @@ export function PersonalPage({
       </ConversationScroller>
     </ConversationShell>
   );
+}
+
+function readScope(grant: ReadGrant, label: (key: string) => string) {
+  const { operation } = grant;
+  return operation.kind === 'branch' ? label('branch') : [
+    operation.path, label('offset') + ' ' + operation.offset, label('length') + ' ' + operation.length,
+  ].join(' · ');
+}
+
+function ReadScope({ grant, pending }: { grant: ReadGrant; pending: boolean }) {
+  const { t } = useTranslation('chat');
+  return <div className="break-words">
+    {pending && <p>{t('personal.readApproval', { computer: grant.nodeName, project: grant.projectName })}</p>}
+    <p className="text-xs text-muted-foreground">
+      {[grant.nodeName, grant.projectName, pending ? grant.projectRoot : undefined, readScope(grant, (key) => t('personal.' + key))]
+        .filter(Boolean).join(' · ')}
+    </p>
+  </div>;
 }

@@ -2,6 +2,18 @@
 // (template literals use positional {0} placeholders); see scripts/server-messages.mjs.
 // Keep this object JSON-compatible: `npm run i18n:check` parses it and checks it against the sources.
 export const en: Record<string, string> = {
+  "已取消上一项读取请求。": "The previous read request was canceled.",
+  "电脑离线或暂不支持该读取。": "The computer is offline or cannot perform this read.",
+  "项目已变更，请重新申请读取。": "The project changed. Request a new read.",
+  "没有已配对的电脑。": "No computers are paired.",
+  "可查询该项目的电脑目前离线。": "The computers with this project are offline.",
+  "在线电脑上没有可供本次读取的已授权项目，或执行器暂不支持该读取。": "No supported online computer has granted access to this project.",
+  "选择已过期。": "The selection expired.",
+  "已取消选择。": "The selection was canceled.",
+  "已拒绝本次读取。": "This read was denied.",
+  "电脑离线、配对已变化或暂不支持该读取。": "The computer is offline, its pairing changed, or it no longer supports this read.",
+  "模型返回了不支持的操作请求。": "The model returned an unsupported operation request.",
+  "记忆或引用已变化，请重新提问。": "A memory or source changed. Ask the question again.",
   "单元预算已到，请结束本轮": "The time budget has elapsed. Finish this unit",
   "讲解内容已经变化，请重新查看": "The lesson changed. Open it again",
   "需要当前讲解标识": "The current lesson identifier is required",
@@ -42,7 +54,6 @@ export const en: Record<string, string> = {
   "回复超出长度限制": "Reply exceeded the length limit",
   "模型未返回正文": "The model returned no text",
   "回复失败": "Reply failed",
-  "电脑离线或暂不支持该读取。": "This computer is offline or does not support this read.",
   "结果超出授权范围": "Result exceeds the authorized range",
   "电脑未能完成授权读取": "The computer could not complete the authorized read",
   "已撤销": "Revoked",

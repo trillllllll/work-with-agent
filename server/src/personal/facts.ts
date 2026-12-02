@@ -39,15 +39,16 @@ export async function changeFact(timelineId: string, input: z.infer<typeof factI
       }))
     )
       throw missing();
+    const sharedWith = action === 'retire' ? [] : audiences;
     const evidence = JSON.stringify([
       {
         type: 'personal_turn',
         seq: input.sourceSeq ?? row.seq,
         receipt: row.seq,
-        audiences: action === 'retire' ? [] : audiences,
+        audiences: sharedWith,
       },
     ]);
-    const grants = { work: audiences.includes('work'), study: audiences.includes('study') };
+    const grants = { work: sharedWith.includes('work'), study: sharedWith.includes('study') };
     let fact;
     let previousContent = '';
     if (action === 'remember') {
@@ -119,14 +120,23 @@ export async function readFacts(
   audience: 'personal' | 'work' | 'study',
   q = '',
   before = Number.MAX_SAFE_INTEGER,
+  terms: string[] = [],
+  relatedIds: string[] = [],
 ) {
+  const score = [
+    ...terms.map((term) => Prisma.sql`CASE WHEN instr(lower(m.content),${term})>0 THEN ${Math.min(term.length, 8)} ELSE 0 END`),
+    ...(relatedIds.length ? [Prisma.sql`CASE WHEN m.id IN (${Prisma.join(relatedIds)}) THEN 2 ELSE 0 END`] : []),
+  ];
+  const rank = score.length ? Prisma.sql`(${Prisma.join(score, ' + ')})` : Prisma.sql`0`;
   return db.$queryRaw<
     Array<{ id: string; content: string; revision: number; sourceSeq: number; work: boolean; study: boolean }>
   >`
     SELECT m.id,m.content,m.revision,a.sourceSeq,a.work,a.study FROM PersonalFactAccess a JOIN Memory m ON m.id=a.memoryId
     WHERE a.timelineId=${timelineId} AND m.status='active' AND m.identity_id='personal'
     AND (${audience}='personal' OR (${audience}='work' AND a.work) OR (${audience}='study' AND a.study))
-    AND a.sourceSeq<${before} AND instr(lower(m.content),lower(${q}))>0 ORDER BY a.sourceSeq DESC LIMIT 40`;
+    AND a.sourceSeq<${before} AND instr(lower(m.content),lower(${q}))>0
+    ${score.length ? Prisma.sql`AND ${rank}>0` : Prisma.empty}
+    ORDER BY ${score.length ? Prisma.sql`${rank} DESC,` : Prisma.empty} a.sourceSeq DESC LIMIT 40`;
 }
 export async function factVersions(timelineId: string, id: string, before?: number) {
   return db.$transaction(async (tx) => {

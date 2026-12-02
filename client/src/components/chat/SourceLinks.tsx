@@ -25,7 +25,10 @@ function sourceTitle(source: AssistantSource, fallback: string) {
   // i18n-ignore: legacy persisted title format, not a rendered label.
   return source.kind === 'conversation' && /^历史对话\s*·\s*\d{4}-/.test(source.title) ? fallback : source.title;
 }
-export function SourcePreview({ source, onClose }: { source: AssistantSource; onClose: () => void }) {
+export function SourcePreview({ source, onClose, loadSource }: {
+  source: AssistantSource; onClose: () => void;
+  loadSource?: (source: AssistantSource) => Promise<{ title: string; content: string }>;
+}) {
   const { t } = useTranslation('chat');
   const [result, setResult] = useState<{ title: string; content: string } | null>(null);
   const [error, setError] = useState('');
@@ -33,12 +36,17 @@ export function SourcePreview({ source, onClose }: { source: AssistantSource; on
   useEffect(() => {
     let current = true; setResult(null); setError('');
     if(source.kind==='plugin')return;
-    void api<{ title: string; content: string }>(`/api/v1/assistant/sources/${source.kind}/${encodeURIComponent(source.id)}${source.revision ? `?revision=${source.revision}` : ''}`).then(value => { if (current) setResult(value); }, error => { if (current) setError(error instanceof Error ? error.message : t('sourceLinks.unavailable')); });
+    const response = loadSource
+      ? loadSource(source)
+      : api<{ title: string; content: string }>(`/api/v1/assistant/sources/${source.kind}/${encodeURIComponent(source.id)}${source.revision ? `?revision=${source.revision}` : ''}`);
+    void response.then(value => { if (current) setResult(value); }, error => { if (current) setError(error instanceof Error ? error.message : t('sourceLinks.unavailable')); });
     return () => { current = false; };
-  }, [source.kind, source.id, source.revision, attempt, t]);
+  }, [source, attempt, t, loadSource]);
   return <Modal title={t('sourceLinks.preview')} onClose={onClose} data-assistant-floating className="assistant-source-preview">
     <PanelHeader className="mb-4 gap-2" mainClassName="flex items-center gap-2" nav={{ close: { onClick: onClose, label: t('sourceLinks.close') } }}><BookOpen className="size-4 shrink-0 text-muted-foreground" /><h2 className="min-w-0 flex-1 text-sm font-semibold">{result?.title || sourceTitle(source, t('sourceLinks.conversation'))}</h2></PanelHeader>
     <p className="mb-3 text-[11px] text-muted-foreground">{t(`sourceLinks.kinds.${source.kind}`)}{source.revision ? ` · v${source.revision}` : ''}</p>
-    {source.kind==='plugin' ? <PluginReceipt id={source.id}/> : error ? <div role="alert"><p className="text-sm text-destructive">{error}</p><Button variant="outline" size="sm" className="mt-3" onClick={() => setAttempt(value => value + 1)}>{t('actions.retry')}</Button></div> : result ? <CitationContext.Provider value={null}><MarkdownView content={result.content || t('sourceLinks.empty')} /></CitationContext.Provider> : <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" />{t('sourceLinks.loading')}</p>}
+    {source.kind==='plugin' ? <PluginReceipt id={source.id}/> : error ? <div role="alert"><p className="text-sm text-destructive">{error}</p><Button variant="outline" size="sm" className="mt-3" onClick={() => setAttempt(value => value + 1)}>{t('actions.retry')}</Button></div> : result ? <CitationContext.Provider value={null}>{loadSource
+      ? <p className="whitespace-pre-wrap break-words text-sm">{result.content || t('sourceLinks.empty')}</p>
+      : <MarkdownView content={result.content || t('sourceLinks.empty')} />}</CitationContext.Provider> : <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" />{t('sourceLinks.loading')}</p>}
   </Modal>;
 }

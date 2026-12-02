@@ -33,7 +33,19 @@
     "offset": "Start byte",
     "length": "Number of bytes",
     "nonPrivate": "Select non-private text. The selected bytes will be returned to this message.",
-    "authorize": "Authorize this read",
+    "welcome": "What would you like to talk about?",
+    "keepTalking": "Keep chatting…",
+    "requestRead": "Request this read",
+    "chooseDevice": "Choose a computer",
+    "chooseDeviceHint": "Choose an online computer, then confirm this one-time read.",
+    "availableDevices": "Available computers",
+    "online": "Online",
+    "continue": "Continue",
+    "deviceLabel": "Computer",
+    "projectLabel": "Project",
+    "scopeLabel": "Scope",
+    "readApproval": "{{computer}} is online and {{project}} is available. Confirm this one-time read.",
+    "waitingForDevice": "Authorized. Waiting for the computer to report the result…",
     "retry": "Check and retry original request",
     "removeQuote": "Remove reference",
     "quote": "Quote in my next message",
@@ -443,7 +455,8 @@
       "learning_node": "Learning node",
       "plugin": "External project tools",
       "learning_map": "Learning map",
-      "learning_item": "Practice question"
+      "learning_item": "Practice question",
+      "personal_read": "Computer read receipt"
     }
   },
   "review": {

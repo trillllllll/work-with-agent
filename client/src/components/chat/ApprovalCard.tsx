@@ -23,7 +23,7 @@ function truncate(text: string, max = 80) {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
-export function ApprovalCard({ approval, pending, onApprove, onReject }: { approval: Approval; pending: boolean; onApprove: (id: string) => void; onReject: (id: string) => void }) {
+export function ApprovalCard({ approval, pending, onApprove, onReject, title }: { approval: Approval; pending: boolean; onApprove: (id: string) => void; onReject: (id: string) => void; title?: string }) {
   const { t } = useTranslation('chat');
   const { run, busy } = usePlatformAction();
   const [open, setOpen] = useState(false);
@@ -52,7 +52,7 @@ export function ApprovalCard({ approval, pending, onApprove, onReject }: { appro
   if (decision) return (
     <Surface as="section" tone="card" className="assistant-decision" aria-label={t('approval.needsDecision')} data-testid="assistant-decision" data-approval-id={approval.approvalId}>
       <Badge variant="outline" className="text-warning">{t('approval.needsDecision')}</Badge>
-      <h3 className="assistant-decision-title">{toolLabels[approval.toolName] ?? approval.toolName}</h3>
+      <h3 className="assistant-decision-title">{title ?? toolLabels[approval.toolName] ?? approval.toolName}</h3>
       {approval.resultState === 'unreadable' && <p className="text-[12px] text-destructive">{t('approval.unreadableResult')}</p>}
       {/* Raw parameters stay one step away ("查看原始参数" in the reference). */}
       {paramsOpen && params}
@@ -73,7 +73,7 @@ export function ApprovalCard({ approval, pending, onApprove, onReject }: { appro
         <TriangleAlert className="size-3.5 shrink-0 text-warning" />
         <span className="text-[11px] font-bold tracking-[0.06em] text-warning uppercase">{t('approval.needsReview')}</span>
       </div>
-      <strong className="mt-1.5 block text-[13px] font-semibold">{toolLabels[approval.toolName] ?? approval.toolName}</strong>
+      <strong className="mt-1.5 block text-[13px] font-semibold">{title ?? toolLabels[approval.toolName] ?? approval.toolName}</strong>
       {approval.resultState === 'unreadable' && <p className="mt-1.5 text-[12px] text-destructive">{t('approval.unreadableResult')}</p>}
       {collapsible ? (
         <Collapsible open={open} onOpenChange={setOpen}>

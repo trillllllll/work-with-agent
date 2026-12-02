@@ -1784,6 +1784,8 @@ model PersonalTimeline {
 
 model PersonalTurn {
   choices    String @default("[]")
+  sourcesJson String @default("[]")
+  deviceOptions String @default("")
   seq        Int @id @default(autoincrement())
   timelineId String
   requestKey String

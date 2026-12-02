@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '@/lib/api.js';
@@ -42,6 +42,7 @@ export function PersonalTools({
   close,
   refresh,
   quote,
+  returnFocus,
 }: {
   tool: Tool;
   line: string;
@@ -50,6 +51,7 @@ export function PersonalTools({
   close: () => void;
   refresh: () => void;
   quote: (row: Turn) => void;
+  returnFocus: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation('chat');
   const p = (key: string) => t('personal.' + key);
@@ -159,7 +161,7 @@ export function PersonalTools({
     );
   }
   return (
-    <ConversationSheet title={p(tool)} onClose={close}>
+    <ConversationSheet title={p(tool)} onClose={close} returnFocus={returnFocus}>
       <div className="grid gap-3 overflow-y-auto px-4 pb-4">
         {pending && (
           <div role="status">
@@ -367,7 +369,6 @@ export function PersonalTools({
                     nodeId: project.nodeId,
                     locationId: project.id,
                     projectPath: project.path,
-                    confirmed: true,
                     question:
                       draft.trim() ||
                       [p(kind), project.computerName, project.projectName, kind === 'text' ? path : '']
@@ -378,7 +379,7 @@ export function PersonalTools({
                 )
               }
             >
-              {p('authorize')}
+              {p('requestRead')}
             </Button>
           </>
         )}

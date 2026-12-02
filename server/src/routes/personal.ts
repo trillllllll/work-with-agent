@@ -5,10 +5,11 @@ import { z } from 'zod';
 import { ModelAdapter } from '../agent.js';
 import { getActor } from '../application/security.js';
 import { personalStore as db } from '../infrastructure/prisma.js';
-import { findOriginals, missing, page, publicTurn, timelineFor } from '../personal/store.js';
+import { findOriginals, missing, page, timelineFor, turnWithEvidence } from '../personal/store.js';
 import { chatContext, recover, sendChat } from '../personal/chat.js';
 import { changeFact, factInput, factVersions, readFacts } from '../personal/facts.js';
-import { projects, selectPersonalDirectory, deviceInput, expireReads, requestRead, revokeRead } from '../personal/device.js';
+import { projects, selectPersonalDirectory, deviceInput, expireReads, requestRead, revokeRead, chooseInput, chooseRead, decisionInput, decideRead } from '../personal/device.js';
+import { resolvePersonalSource } from '../personal/sources.js';
 
 const number = z.coerce.number().int().positive();
 const chat = z
@@ -62,7 +63,18 @@ export function personalRouter(model: Pick<ModelAdapter, 'stream'> = new ModelAd
         where: { timelineId: id, seq: number.parse(req.params.seq) },
       });
       if (!row) throw missing();
-      return publicTurn(row);
+      return turnWithEvidence(id, row);
+    }),
+  );
+  router.get(
+    '/sources/:kind/:id',
+    handler((id, req) => {
+      const kind = z.enum(['memory', 'conversation', 'personal_read']).parse(req.params.kind);
+      const sourceId = z.string().min(1).max(128).parse(req.params.id);
+      const ref = kind === 'memory'
+        ? { kind, id: sourceId, revision: number.parse(req.query.revision) }
+        : { kind, id: String(number.parse(sourceId)) };
+      return resolvePersonalSource(id, ref);
     }),
   );
   router.post(
@@ -112,5 +124,9 @@ export function personalRouter(model: Pick<ModelAdapter, 'stream'> = new ModelAd
     '/reads/:seq/revoke',
     handler((id, req) => revokeRead(id, number.parse(req.params.seq))),
   );
+  router.post('/reads/:seq/choose', handler((id, req) =>
+    chooseRead(id, number.parse(req.params.seq), chooseInput.parse(req.body))));
+  router.post('/reads/:seq/decision', handler((id, req) =>
+    decideRead(id, number.parse(req.params.seq), decisionInput.parse(req.body))));
   return router;
 }

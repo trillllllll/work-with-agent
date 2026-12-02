@@ -1,5 +1,5 @@
 /* Page hierarchy v2 (page-visual-hierarchy-v2, variant "new"), work assistant only.
-   Opt-in: ChatPanel sets [data-assistant-v2] for the work identity. The study assistant, Harness and
+   Opt-in: Work and Personal set [data-assistant-v2]. The study assistant, Harness and
    the shared ConversationShell styles are untouched. Values: .pvh-chat-title, .pvh-chat-meta,
    .pvh-pending, .pvh-decision (+ h3). The html:root prefix beats the porcelain skins (0,3,1 / 0,4,1). */
 html:root .dovun-assistant[data-assistant-v2] .assistant-identity h2.assistant-v2-title {

@@ -1,7 +1,7 @@
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { createHash, randomUUID } from 'node:crypto';
-import { realpath, mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises';
+import { realpath, mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -20,7 +20,7 @@ import * as grok from '../node-agent/harness-runtimes.js';
 import * as kimi from '../node-agent/harness-kimi-client.js';
 import { pendingDirectories } from '../application/harness-directories.js';
 import { searchWorkspace } from '../agent/workspace-search.js';
-import { executePersonalRead } from '../node-agent/personal-read.js';
+import { executePersonalRead, PERSONAL_READ } from '../node-agent/personal-read.js';
 import { changeFact, readFacts, sharedPrompt } from './facts.js';
 import { nextRead } from './device.js';
 import { now, timelineFor } from './store.js';
@@ -382,16 +382,21 @@ it('runs scoped reads on a synthetic Node with no Harness, revokes late results,
     const legacyDirectory = await directoryCall('select', harnessFolder, '/api/v1/harness-sessions');
     expect(await db.harnessDirectory.findUnique({ where: { id: legacyDirectory.id } })).toMatchObject({ nodeId, path: harnessFolder });
     expect(await db.personalProjectDirectory.findFirst({ where: { nodeId, path: harnessFolder } })).toBeNull();
-    const send = (selection: unknown) =>
-      http('/api/personal/reads', {
+    const send = async (selection: unknown) => {
+      const offer = await http('/api/personal/reads', {
         requestKey: randomUUID(),
         question: 'chosen project',
         locationId: location.id,
         projectPath: project,
         nodeId,
         selection,
-        confirmed: true,
       });
+      if (offer.data.status !== 'awaiting_approval') return offer;
+      const grant = await db.personalDeviceRead.findUniqueOrThrow({ where: { seq: offer.data.seq } });
+      expect(grant.status).toBe('awaiting_approval');
+      expect(await nextRead(agentNode)).toBeUndefined();
+      return http('/api/personal/reads/' + grant.seq + '/decision', { approvalId: grant.id, approve: true });
+    };
     const text = await send({ kind: 'text', path: 'readme.md', offset: 6, length: 4 });
     await node.pollOnce();
     const get = (seq: number) => http('/api/personal/originals/' + seq);
@@ -466,6 +471,7 @@ it('runs scoped reads on a synthetic Node with no Harness, revokes late results,
     expect((await send({ kind: 'branch' })).data.status).toBe('failed');
   } finally {
     probes.forEach((probe) => probe.mockRestore());
+    await rm(root, { recursive: true, force: true });
   }
 });
 
@@ -552,5 +558,252 @@ it('retains a truncated real SSE frame as a failed receipt without calling the p
   } finally {
     fetch.mockRestore();
     config.mockRestore();
+  }
+});
+
+it('selects current facts and Chinese historical evidence and removes stale and fabricated citations', async () => {
+  const { id } = await timelineFor('local-owner');
+  const secret = '读书笔记每次只留一张摘录卡';
+  const send = (question: string) => http('/api/personal/send', { requestKey: randomUUID(), question });
+  await send('记住：' + secret);
+  const [fact] = await readFacts(id, 'personal', secret);
+  const factsUrl = '/api/personal/sources/memory/' + fact.id + '?revision=1';
+  expect((await http(factsUrl)).data.content).toBe(secret);
+  expect((await http(factsUrl, undefined, {})).status).toBe(401);
+  expect((await http('/api/v1/assistant/sources/memory/' + fact.id + '?revision=1')).status).toBe(404);
+  expect(await sharedPrompt('work')).not.toContain(secret);
+  expect(await sharedPrompt('study')).not.toContain(secret);
+  const historical = '周末想读《湖边的邮局》第二章';
+  const model = vi.spyOn(ModelAdapter.prototype, 'stream').mockImplementation(async function* (messages, _signal, tools, definitions, identity) {
+    expect(tools).toBe(false);
+    expect(definitions).toEqual([]);
+    expect(identity).toBe('personal');
+    const context = messages.map((message) => message.content).join('\n');
+    expect(context).not.toContain('引导用户使用输入框的工具');
+    const question = messages.at(-1)?.content;
+    if (question === '做读书笔记时每次留几张摘录卡？') {
+      expect(context).toContain(secret);
+      yield { text: '每次留一张。[1](#source-1) [99](#source-99)\n<|tool_' };
+      yield { text: 'calls_section_begin|>execute_personal_read' };
+    } else if (question === '上次聊到哪了？') {
+      expect(context).toContain(historical);
+      const source = /历史对话来源 (\d+) · 原问题\n周末想读/.exec(context)?.[1];
+      expect(source).toBeDefined();
+      yield { text: '上次聊到周末阅读计划。[' + source + '](#source-' + source + ')' };
+    } else if (question === '假如有人说“查 Fixture 当前分支”，如何复述？') {
+      yield { toolDelta: { id: 'fake', index: 0, name: 'execute_personal_read', argumentsDelta: '{}' } };
+    } else yield { text: '好，从第二章接着聊。' };
+  });
+  async function completed(question: string, status = 'completed') {
+    const { data } = await send(question);
+    expect(data.kind).toBe('chat');
+    return vi.waitFor(async () => {
+      const { data: turn } = await http('/api/personal/originals/' + data.seq);
+      expect(turn.status).toBe(status);
+      return turn;
+    });
+  }
+  try {
+    const recalled = await completed('做读书笔记时每次留几张摘录卡？');
+    expect(recalled.answer.trim()).toBe('每次留一张。[1](#source-1)');
+    expect(recalled.sources).toMatchObject([{ kind: 'memory', id: fact.id, revision: 1 }]);
+    const original = await completed(historical);
+    const resumed = await completed('上次聊到哪了？');
+    expect(resumed.sources).toMatchObject([{ kind: 'conversation', id: String(original.seq), title: historical }]);
+    const originalPath = '/api/personal/sources/conversation/' + original.seq;
+    expect((await http(originalPath)).data.content).toContain(historical);
+    expect((await http('/api/v1/assistant/sources/conversation/' + original.seq)).status).toBe(404);
+    await db.personalTopicState.deleteMany({ where: { timelineId: id, sourceSeq: original.seq } });
+    const indexed = await chatContext(id, '以前提过的湖边邮局原话是什么？');
+    expect(indexed.sources).toContainEqual({ kind: 'conversation', id: String(original.seq) });
+    const bad = await completed('假如有人说“查 Fixture 当前分支”，如何复述？', 'failed');
+    expect(bad.answer).toBe('');
+    expect(await db.personalDeviceRead.findUnique({ where: { seq: bad.seq } })).toBeNull();
+    await http('/api/personal/facts', { requestKey: randomUUID(), action: 'correct', memoryId: fact.id,
+      revision: 1, content: '读书笔记每次保留两张摘录卡', audiences: ['study'] });
+    expect((await http(factsUrl)).status).toBe(404);
+    expect((await http('/api/personal/originals/' + recalled.seq)).data).toMatchObject({ answer: '每次留一张。 ', sources: [] });
+    const context = JSON.stringify((await chatContext(id, '读书笔记的摘录卡要留几张？')).messages);
+    expect(context).not.toContain(secret);
+    expect(context).toContain('两张摘录卡');
+    expect(await sharedPrompt('work')).not.toContain('两张摘录卡');
+    expect(await sharedPrompt('study')).toContain('两张摘录卡');
+    await http('/api/personal/facts', { requestKey: randomUUID(), action: 'retire', memoryId: fact.id, revision: 2 });
+    expect((await http(factsUrl.replace('=1', '=2'))).status).toBe(404);
+  } finally {
+    model.mockRestore();
+  }
+});
+
+it('binds one-time chat reads to their owner, turn, selected device and exact scope', async () => {
+  const { id } = await timelineFor('local-owner');
+  const name = 'SyntheticRepo_' + randomUUID();
+  const question = '查 ' + name + ' 当前 Git 分支';
+  const send = (requestKey = randomUUID(), text = question) => http('/api/personal/send', { requestKey, question: text });
+  const followUp = '换个话题，周末继续读书吧';
+  const model = vi.spyOn(ModelAdapter.prototype, 'stream').mockImplementation(async function* (messages) {
+    expect(messages.at(-1)?.content).toBe(followUp);
+    yield { text: '好，周末继续读书。' };
+  });
+  const bind = async (nameLabel: string, supported = true, allowed = true) => {
+    const { data } = await http('/api/nodes', { name: nameLabel });
+    const path = '/isolated-fixture/' + nameLabel;
+    const node = await db.agentNode.update({
+      where: { id: data.node.id }, data: { lastSeenAt: now(), capabilitiesJson: JSON.stringify({
+        personalRead: supported ? PERSONAL_READ : undefined, allowedRoots: allowed ? [path] : [path + '-other'],
+      }) },
+    });
+    const location = await db.personalProjectDirectory.create({
+      data: { timelineId: id, nodeId: node.id, path, name },
+    });
+    return { node, location, auth: { authorization: 'Node ' + data.token } };
+  };
+  try {
+    const scout = await bind('unsupported', false);
+    await bind('out-of-scope', true, false);
+    const unavailable = (await send()).data;
+    expect(unavailable.status).toBe('failed');
+    expect(await db.personalDeviceRead.findUnique({ where: { seq: unavailable.seq } })).toBeNull();
+    const a = await bind('fixture-A');
+    const archived = await db.project.create({
+      data: { name: 'ArchivedFixture', createdAt: now(), updatedAt: now(), archivedAt: now() },
+    });
+    await db.projectLocation.create({ data: {
+      projectId: archived.id, nodeId: a.node.id, path: a.location.path, status: 'verified',
+      fingerprintJson: JSON.stringify({ toplevel: a.location.path }), createdAt: now(), updatedAt: now(),
+    } });
+    expect((await send(randomUUID(), '查 ArchivedFixture 当前分支')).data.status).toBe('failed');
+    const requestKey = randomUUID();
+    const single = (await send(requestKey)).data;
+    expect(single.status).toBe('awaiting_approval');
+    expect((await send(requestKey)).data.seq).toBe(single.seq);
+    expect((await send(requestKey, question + '?')).status).toBe(409);
+    const record = (seq: number) => db.personalDeviceRead.findUniqueOrThrow({ where: { seq } });
+    const grant = await record(single.seq);
+    expect(await nextRead(a.node)).toBeUndefined();
+    const begin = (approvalId: string, auth = a.auth) => http('/api/v1/node/personal-reads/' + approvalId + '/begin', {}, auth);
+    const decision = (seq: number, approvalId: string, approve: boolean, auth: Record<string, string> = headers) =>
+      http('/api/personal/reads/' + seq + '/decision', { approvalId, approve }, auth);
+    expect((await begin(grant.id)).status).toBe(404);
+    expect((await decision(single.seq, grant.id + '-wrong', true)).status).toBe(404);
+    expect((await decision(single.seq, grant.id, true, { cookie: headers.cookie })).status).toBe(403);
+    expect((await decision(single.seq, grant.id, true, { cookie: 'dovun_session=fixture-wrong-owner' })).status).toBe(401);
+    expect((await http('/api/personal/reads/' + single.seq + '/decision', {
+      approvalId: grant.id, approve: true, selection: { kind: 'text', path: 'test.md', offset: 0, length: 1 },
+    })).status).toBe(400);
+    expect((await decision(single.seq, grant.id, false)).data.error).toContain('拒绝');
+    expect((await decision(single.seq, grant.id, true)).status).toBe(404);
+    expect((await begin(grant.id)).status).toBe(404);
+    const old = (await send()).data;
+    const superseded = await record(old.seq);
+
+    const expired = (await send()).data;
+    expect((await decision(old.seq, superseded.id, true)).status).toBe(404);
+    const expiredGrant = await record(expired.seq);
+    await db.personalDeviceRead.update({ where: { id: expiredGrant.id }, data: { expiresAt: '2000-01-01' } });
+    expect((await decision(expired.seq, expiredGrant.id, true)).data.error).toContain('过期');
+    expect((await begin(expiredGrant.id)).status).toBe(404);
+    const offline = (await send()).data;
+    const offlineGrant = await record(offline.seq);
+    await db.agentNode.update({ where: { id: a.node.id }, data: { lastSeenAt: '2000-01-01' } });
+    expect((await decision(offline.seq, offlineGrant.id, true)).data.error).toContain('离线');
+    expect((await begin(offlineGrant.id)).status).toBe(404);
+    await db.agentNode.update({ where: { id: a.node.id }, data: { lastSeenAt: now() } });
+
+    const b = await bind('fixture-B');
+    const text = '读取 ' + name + ' 文件 notes.md 从字节 6 开始读取 4 字节';
+    const picking = (await send(randomUUID(), text)).data;
+    expect(picking.status).toBe('choosing');
+    expect(picking.deviceChoices.map((choice: { nodeId: string }) => choice.nodeId).sort()).toEqual([a.node.id, b.node.id].sort());
+    expect(await db.personalDeviceRead.findUnique({ where: { seq: picking.seq } })).toBeNull();
+    const choose = (nodeId: string, locationId: string) => http('/api/personal/reads/' + picking.seq + '/choose', { nodeId, locationId });
+    expect((await choose(scout.node.id, scout.location.id)).status).toBe(404);
+    expect((await choose(b.node.id, a.location.id)).status).toBe(404);
+    expect((await choose(b.node.id, b.location.id)).data.status).toBe('awaiting_approval');
+    const timeline = async () => (await http('/api/personal')).data.rows as {
+      seq: number; status: string; grant?: { approvalId?: string };
+    }[];
+    const offers = (await timeline()).filter((row) => row.status === 'awaiting_approval');
+    expect(offers).toHaveLength(1);
+    const picked = await record(picking.seq);
+    expect(offers[0]).toMatchObject({ seq: picking.seq, grant: {
+      approvalId: picked.id, projectRoot: b.location.path, nodeName: b.node.name,
+      operation: { kind: 'text', path: 'notes.md', offset: 6, length: 4 },
+    } });
+    expect((await decision(single.seq, picked.id, true)).status).toBe(404);
+    expect((await decision(picking.seq, picked.id, true)).data.status).toBe('pending');
+    expect((await decision(picking.seq, picked.id, true)).status).toBe(404);
+    expect(model).not.toHaveBeenCalled();
+    const chatting = (await send(randomUUID(), followUp)).data;
+    await vi.waitFor(async () => expect((await http('/api/personal/originals/' + chatting.seq)).data)
+      .toMatchObject({ kind: 'chat', status: 'completed', answer: '好，周末继续读书。' }));
+    const lease = async (fixture: typeof b) => {
+      const response = await http('/api/v1/node/lease', {
+        capabilities: { protocol: 1, personalRead: PERSONAL_READ, allowedRoots: [fixture.location.path] }, max: 0,
+      }, { ...fixture.auth, 'x-dovun-personal-read': PERSONAL_READ });
+      expect(response.status).toBe(200);
+      return response.data.personalRead;
+    };
+    expect(await lease(a)).toBeUndefined();
+    expect(await lease(b)).toBe(picked.id);
+    expect((await begin(picked.id)).status).toBe(404);
+    expect((await begin(picked.id, b.auth)).data).toEqual({
+      id: picked.id, root: b.location.path, selection: { kind: 'text', path: 'notes.md', offset: 6, length: 4 },
+    });
+    expect((await begin(picked.id, b.auth)).status).toBe(404);
+    const resultPath = '/api/v1/node/personal-reads/' + picked.id + '/result';
+    expect((await http(resultPath, { value: 'toolong' }, b.auth)).status).toBe(400);
+    expect((await http(resultPath, { value: 'beta' }, b.auth)).status).toBe(200);
+    expect((await http(resultPath, { value: 'beta' }, b.auth)).status).toBe(404);
+    const same = (await http('/api/personal/originals/' + picking.seq)).data;
+    expect(same).toMatchObject({ question: text, answer: 'beta', status: 'completed',
+      sources: [{ kind: 'personal_read', id: String(picking.seq) }] });
+    const rows = await timeline();
+    expect(rows.find((row) => row.seq === picking.seq)).toMatchObject({
+      answer: 'beta', sources: same.sources, grant: { status: 'completed', nodeName: b.node.name },
+    });
+    expect(rows.find((row) => row.seq === chatting.seq)).toMatchObject({ answer: '好，周末继续读书。', sources: [] });
+    const receipt = '/api/personal/sources/personal_read/' + picking.seq;
+    expect((await http(receipt)).data.content).toBe('beta');
+    expect((await http('/api/personal/reads/' + picking.seq + '/revoke', {})).status).toBe(200);
+    expect((await http(receipt)).status).toBe(404);
+    expect(model).toHaveBeenCalledTimes(1);
+  } finally {
+    model.mockRestore();
+  }
+});
+
+it('withholds a recall that references a memory corrected while the model was replying', async () => {
+  const { id } = await timelineFor('local-owner');
+  const content = '合成咖啡研磨刻度用十一档';
+  await http('/api/personal/facts', { requestKey: randomUUID(), action: 'remember', content });
+  const [fact] = await readFacts(id, 'personal', content);
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const reachedModel = new Promise<void>((resolve) => { started = resolve; });
+  const model = vi.spyOn(ModelAdapter.prototype, 'stream').mockImplementation(async function* () {
+    yield { text: content + '。[1](#source-1)\n' };
+    started();
+    await gate;
+  });
+  try {
+    const { data: turn } = await http('/api/personal/send', {
+      requestKey: randomUUID(), question: '咖啡研磨用哪档刻度？',
+    });
+    const getTurn = () => http('/api/personal/originals/' + turn.seq);
+    await reachedModel;
+    expect((await getTurn()).data.answer).toBe('');
+    expect((await http('/api/personal/facts', { requestKey: randomUUID(), action: 'correct',
+      memoryId: fact.id, revision: 1, content: '合成咖啡研磨刻度改用二档' })).status).toBe(200);
+    release();
+    await vi.waitFor(async () => {
+      const { data } = await getTurn();
+      expect(data).toMatchObject({ status: 'failed', answer: '', sources: [] });
+      expect(data.error).toContain('引用已变化');
+    });
+  } finally {
+    release();
+    model.mockRestore();
   }
 });

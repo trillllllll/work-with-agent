@@ -3,6 +3,10 @@ import { type PersonalTurn, Prisma } from '@prisma/client';
 import { personalStore as db } from '../infrastructure/prisma.js';
 import { DomainError } from '../domain/task.js';
 import { ownerActor } from '../application/security.js';
+import { visibleReplies } from './sources.js';
+import { personalReplyText, withoutCitations } from './reply-text.js';
+import type { DeviceOptions } from './device.js';
+import type { Selection } from '../node-agent/personal-read.js';
 
 export const now = () => new Date().toISOString();
 export const missing = () => new DomainError('NOT_FOUND', '记录不存在', 404);
@@ -57,6 +61,15 @@ export async function acceptTurn(
     throw new DomainError('PERSONAL_BUSY', '另一端正在回复，请稍后发送', 409);
   }
   const stamp = now();
+  // A newer turn dismisses a chooser or unapproved offer. Already approved
+  // reads can still finish in their original turn.
+  await tx.personalDeviceRead.updateMany({
+    where: { timelineId, status: 'awaiting_approval' }, data: { status: 'revoked' },
+  });
+  await tx.personalTurn.updateMany({
+    where: { timelineId, kind: 'device', status: { in: ['choosing', 'awaiting_approval'] } },
+    data: { status: 'revoked', error: '已取消上一项读取请求。', deviceOptions: '', updatedAt: stamp },
+  });
   const row = await tx.personalTurn.create({
     data: {
       timelineId,
@@ -86,6 +99,8 @@ export function publicTurn({
   createdAt,
   kind,
   requestKey,
+  deviceOptions,
+  sourcesJson,
 }: PersonalTurn) {
   return {
     suggestRemember:
@@ -93,17 +108,24 @@ export function publicTurn({
       status === 'completed' &&
       !topic.startsWith('reference:') &&
       /^(我(?:长期|通常|习惯|偏好)|I (?:usually|prefer)\b)/i.test(question),
-    offlineReadable: kind === 'chat' && !topic.startsWith('reference:') && status === 'completed',
+    offlineReadable: kind === 'chat' && !topic.startsWith('reference:') && status === 'completed' && sourcesJson === '[]',
     choices: JSON.parse(choices) as number[],
     seq,
     question,
-    answer,
-    error,
+    answer: kind === 'chat' ? withoutCitations(personalReplyText(answer)) : answer,
+    error: kind === 'chat' ? personalReplyText(error) : error,
     status,
     createdAt,
     kind,
     requestKey,
+    deviceChoices: status === 'choosing' ? (JSON.parse(deviceOptions) as DeviceOptions).candidates.map(
+      ({ id, nodeId, name, computer, path }) => ({ id, nodeId, name, computer, path }),
+    ) : undefined,
   };
+}
+export async function turnWithEvidence(timelineId: string, row: PersonalTurn) {
+  const [reply] = await visibleReplies(timelineId, [row]);
+  return { ...publicTurn(row), ...reply };
 }
 export async function page(timelineId: string, before?: number, after?: number) {
   const rows = await db.personalTurn.findMany({
@@ -113,10 +135,10 @@ export async function page(timelineId: string, before?: number, after?: number) 
   });
   const visible = rows.slice(0, 40);
   if (!after) visible.reverse();
-  const grants = await visibleGrants(timelineId, visible);
+  const [grants, replies] = await Promise.all([visibleGrants(timelineId, visible), visibleReplies(timelineId, visible)]);
   return {
     timelineId,
-    rows: visible.map((row) => ({ ...publicTurn(row), grant: grants.get(row.seq) })),
+    rows: visible.map((row, index) => ({ ...publicTurn(row), ...replies[index], grant: grants.get(row.seq) })),
     hasOlder: after ? true : rows.length > 40,
     hasNewer: before ? true : !!after && rows.length > 40,
   };
@@ -201,21 +223,38 @@ export async function findOriginals(
   };
 }
 
+export async function recallOriginals(timelineId: string, words: string[], after: number) {
+  if (!words.length) return [];
+  const terms = [...new Set(words.map((word) => Array.from(word).slice(0, 3).join('')))];
+  const postings = terms.map((term) => Prisma.sql`SELECT seq FROM (
+    SELECT seq FROM PersonalTerm WHERE timelineId=${timelineId} AND token=${term} AND seq>${after}
+    ORDER BY seq DESC LIMIT 24
+  )`);
+  const rows = await db.$queryRaw<PersonalTurn[]>`
+    WITH hits AS (${Prisma.join(postings, ' UNION ALL ')})
+    SELECT t.* FROM hits JOIN PersonalTurn t ON t.seq=hits.seq
+    WHERE t.timelineId=${timelineId} AND t.kind='chat' AND t.status='completed' AND t.topic NOT LIKE 'reference:%'
+    GROUP BY t.seq ORDER BY count(*) DESC, t.seq DESC LIMIT 12`;
+  return rows.filter((row) => words.some((word) => (row.question + '\n' + row.answer).toLowerCase().includes(word))).slice(0, 3);
+}
+
 export async function visibleGrants(timelineId: string, rows: PersonalTurn[]) {
   const seqs = rows.filter((row) => row.kind === 'device').map((row) => row.seq);
   const grants = seqs.length
     ? await db.personalDeviceRead.findMany({
         where: { timelineId, seq: { in: seqs } },
-        select: { seq: true, selection: true },
+        select: { id: true, seq: true, selection: true, status: true, projectRoot: true, expiresAt: true },
       })
     : [];
   return new Map(
     grants.map((row) => [
       row.seq,
-      JSON.parse(row.selection) as {
-        operation: { kind: 'branch' | 'text'; path?: string; offset?: number; length?: number };
-        nodeName: string;
-        projectName: string;
+      {
+        ...JSON.parse(row.selection) as { operation: Selection; nodeName: string; projectName: string },
+        status: row.status,
+        ...(row.status === 'awaiting_approval'
+          ? { approvalId: row.id, projectRoot: row.projectRoot, expiresAt: row.expiresAt }
+          : {}),
       },
     ]),
   );

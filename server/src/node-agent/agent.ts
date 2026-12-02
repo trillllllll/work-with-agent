@@ -5,7 +5,7 @@ import { runtimeEnv } from '../shared/runtime-env.js';
  * performs mechanical git steps, launches local AI CLIs through the existing runner supervisor,
  * collects read-only git facts and reports back. It makes no decisions of its own.
  */
-import { chmod, mkdir, readFile, readdir, writeFile, statfs, access } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, realpath, writeFile, statfs, access } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import os from 'node:os';
 import { NODE_PROTOCOL_VERSION, NODE_RESULT_FEATURES, cleanupPayloadSchema, inventoryPayloadSchema, preparePayloadSchema, probePayloadSchema, pullRequestPayloadSchema, pushPayloadSchema, runPayloadSchema, type LeasedJob, type NodeCapabilities } from './protocol.js';
@@ -228,7 +228,13 @@ export class NodeAgent {
         if (this.serverAccepts.has(HARNESS_ZCODE_CREATE_FEATURE)) body.harnessZCodeCreate = HARNESS_ZCODE_CREATE_FEATURE;
       }
     }
-    if (this.serverAccepts.has(PERSONAL_READ)) body.personalRead = PERSONAL_READ;
+    if (this.serverAccepts.has(PERSONAL_READ)) {
+      body.personalRead = PERSONAL_READ;
+      // Directory selections use canonical paths. Report roots in the same
+      // form so the offer can check membership without a device-side read.
+      const roots = await Promise.all(this.config.roots.map((root) => realpath(root).catch(() => null)));
+      body.allowedRoots = [...new Set(roots.filter((root): root is string => root !== null))];
+    }
     if (this.serverAccepts.has(DIRECTORY_FEATURE)) body.directoryBrowser = DIRECTORY_FEATURE;
     if (!capsV2) return body;
     const logPath = runtimeEnv('NODE_LOG')?.trim() || null;

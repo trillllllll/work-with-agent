@@ -33,7 +33,19 @@
     "offset": "起始字节",
     "length": "读取字节数",
     "nonPrivate": "请只选可带入对话的非私密文本。指定片段会返回到这条消息。",
-    "authorize": "授权这一次读取",
+    "welcome": "想聊些什么？",
+    "keepTalking": "继续聊…",
+    "requestRead": "申请这一次读取",
+    "chooseDevice": "选择查询设备",
+    "chooseDeviceHint": "选择一台在线电脑，下一步再确认本次只读授权。",
+    "availableDevices": "可用设备",
+    "online": "在线",
+    "continue": "继续",
+    "deviceLabel": "设备",
+    "projectLabel": "项目",
+    "scopeLabel": "范围",
+    "readApproval": "{{computer}}在线，{{project}} 在可查询范围内。请确认本次只读授权。",
+    "waitingForDevice": "已授权，正在等待读取回执…",
     "retry": "核对并重试原请求",
     "removeQuote": "移除引用",
     "quote": "引用到下一条消息",
@@ -431,7 +443,8 @@
       "learning_node": "学习节点",
       "plugin": "外部项目工具",
       "learning_map": "学习地图",
-      "learning_item": "练习题目"
+      "learning_item": "练习题目",
+      "personal_read": "电脑读取回执"
     }
   },
   "review": {
