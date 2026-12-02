@@ -73,6 +73,8 @@ async function start() {
   const stopOrchestrations = replica ? () => {} : startOrchestrationScheduler();
   const stopReviews = replica ? () => {} : startReviewScheduler(reviewService);
   const stopReminders = replica ? () => {} : startReminderScheduler();
+  // TODO(personal V2 integration): wire the context and device adapters into
+  // startPersonalWorker, and stop it on sync-bound and server close below.
   const stopAutoMemory = replica ? () => {} : startAutoMemoryScheduler(autoMemory);
   if (!replica) void coordinatorWork(() => recoverInterruptedUploads());
   const stopLibrary = replica ? () => {} : startLibraryWorker();

@@ -1,3 +1,4 @@
+import { assertRebindable } from '../personal/runtime/authority.js';
 import { pauseCoordinatorWork } from './coordinator-work.js';
 import { cacheAuthorization } from './workspace-cache-access.js';
 import { assertHistoryImported, legacyDraftImportAllowed } from './sync-import.js';
@@ -470,6 +471,8 @@ export async function bindReplica(binding: SyncBinding) {
       const proof = await hubData(normalized, `/api/v1/sync/imports/${fingerprint}`) as { imported: boolean };
       return proof.imported === true;
     });
+    const localWorkspace = await prisma.syncWorkspace.findUnique({ where: { id: 'workspace' } });
+    if (localWorkspace) await assertRebindable(prisma, localWorkspace.workspaceId);
     const active = await prisma.agentRun.count({ where: { state: { in: ['queued', 'running'] } } }) + await prisma.run.count({ where: { status: { in: ['created', 'accepted', 'running', 'unknown'] } } }) + await prisma.nodeJob.count({ where:{status:{in:['queued','leased']}} }) + await prisma.orchestration.count({ where:{status:'running'} });
     if (active) throw new DomainError('EXECUTION_ACTIVE', '仍有执行任务未结束，请先处理后再连接共享工作区', 409);
     const result = writeSyncBinding({ ...normalized, workspaceId: identity.workspaceId });

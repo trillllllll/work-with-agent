@@ -153,6 +153,8 @@ export async function relayBoundWorkspace(req: Request, res: Response, next: Nex
     const headers = new Headers({ authorization: bearer ? req.headers.authorization! : `Bearer ${binding.token}` });
     if (binding.workspaceId) headers.set('x-dovun-workspace-id', binding.workspaceId);
     for (const name of ['content-type', 'accept', 'accept-language', 'x-dovun-language', 'x-request-id', 'last-event-id']) if (typeof req.headers[name] === 'string') headers.set(name, req.headers[name] as string);
+    const personalContract = req.get('X-Dovun-Personal-Contract');
+    if (personalFamily.test(path) && personalContract) headers.set('X-Dovun-Personal-Contract', personalContract);
     const target = new URL((bearer ? '' : PREFIX) + req.url, binding.url);
     const binaryUpload = req.method === 'PUT' && /^\/api\/v1\/library\/uploads\/[^/]+\/content$/.test(path);
     const payload = sendsBody && !binaryUpload ? bearer || harness || !writing || modelSettings === 'hub' ? req.body : await remapVersions(req, binding) : undefined;

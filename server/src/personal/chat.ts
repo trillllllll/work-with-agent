@@ -13,7 +13,7 @@ const LEASE_MS = 120_000;
 export async function recover(timelineId: string) {
   const cutoff = new Date(Date.now() - LEASE_MS).toISOString();
   await db.personalTurn.updateMany({
-    where: { timelineId, kind: 'chat', status: 'running', updatedAt: { lt: cutoff } },
+    where: { timelineId, runtimeTaskId: null, kind: 'chat', status: 'running', updatedAt: { lt: cutoff } },
     data: { status: 'failed', error: '回复已中断，已保留收到的内容。', updatedAt: now() },
   });
 }

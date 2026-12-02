@@ -1,5 +1,6 @@
 /** Quiesce background writes before changing this process into a cloud replica. */
 let paused=false;
+export const coordinatorWorkPaused=()=>paused;
 const inFlight=new Set<Promise<unknown>>();
 export function coordinatorWork<T>(work:()=>Promise<T>): Promise<T|undefined> {
  if(paused)return Promise.resolve(undefined);

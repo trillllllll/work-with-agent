@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { type PersonalTurn, Prisma } from '@prisma/client';
 import { personalStore as db } from '../infrastructure/prisma.js';
+import { contractVersion, runtimeConflict } from './runtime/authority.js';
 import { DomainError } from '../domain/task.js';
 import { ownerActor } from '../application/security.js';
 import { visibleReplies } from './sources.js';
@@ -15,7 +16,7 @@ export async function currentOwnerTimeline(tx: Prisma.TransactionClient) {
   if (!workspace) return null;
   return tx.personalTimeline.findUnique({
     where: { ownerId_workspaceId: { ownerId: ownerActor.id, workspaceId: workspace.workspaceId } },
-    select: { id: true },
+    select: { id: true, workspaceId: true },
   });
 }
 export async function timelineFor(ownerId: string, expectedWorkspace?: string) {
@@ -40,6 +41,8 @@ export async function acceptTurn(
   question: string,
   parameters: unknown,
 ) {
+  const line = await tx.personalTimeline.findUniqueOrThrow({ where: { id: timelineId }, select: { workspaceId: true } });
+  if (await contractVersion(tx, line.workspaceId) !== 1) throw runtimeConflict('PERSONAL_CONTRACT_MISMATCH');
   const inputHash = createHash('sha256')
     .update(JSON.stringify([kind, question, parameters]))
     .digest('hex');
@@ -114,28 +117,28 @@ export function publicTurn({
     question,
     answer: kind === 'chat' ? withoutCitations(personalReplyText(answer)) : answer,
     error: kind === 'chat' ? personalReplyText(error) : error,
-    status,
+    status: status === 'queued' ? 'running' : status,
     createdAt,
     kind,
     requestKey,
-    deviceChoices: status === 'choosing' ? (JSON.parse(deviceOptions) as DeviceOptions).candidates.map(
+    deviceChoices: status === 'choosing' ? (JSON.parse(deviceOptions || '{"candidates":[]}') as DeviceOptions).candidates.map(
       ({ id, nodeId, name, computer, path }) => ({ id, nodeId, name, computer, path }),
     ) : undefined,
   };
 }
-export async function turnWithEvidence(timelineId: string, row: PersonalTurn) {
-  const [reply] = await visibleReplies(timelineId, [row]);
+export async function turnWithEvidence(timelineId: string, row: PersonalTurn, read: Prisma.TransactionClient = db) {
+  const [reply] = await visibleReplies(timelineId, [row], read);
   return { ...publicTurn(row), ...reply };
 }
-export async function page(timelineId: string, before?: number, after?: number) {
-  const rows = await db.personalTurn.findMany({
+export async function page(timelineId: string, before?: number, after?: number, read: Prisma.TransactionClient = db) {
+  const rows = await read.personalTurn.findMany({
     where: { timelineId, seq: { lt: before, gt: after } },
     orderBy: { seq: after ? 'asc' : 'desc' },
     take: 41,
   });
   const visible = rows.slice(0, 40);
   if (!after) visible.reverse();
-  const [grants, replies] = await Promise.all([visibleGrants(timelineId, visible), visibleReplies(timelineId, visible)]);
+  const [grants, replies] = await Promise.all([visibleGrants(timelineId, visible, read), visibleReplies(timelineId, visible, read)]);
   return {
     timelineId,
     rows: visible.map((row, index) => ({ ...publicTurn(row), ...replies[index], grant: grants.get(row.seq) })),
@@ -177,6 +180,17 @@ export async function indexText(tx: Prisma.TransactionClient, row: PersonalTurn,
     await tx.$executeRaw`INSERT OR IGNORE INTO PersonalTerm(timelineId,token,seq) VALUES ${Prisma.join(values)}`;
   }
 }
+async function visibleOriginals(timelineId: string, rows: PersonalTurn[]) {
+  const protectedRows = rows.filter(row => row.runtimeTaskId);
+  if (!protectedRows.length) return rows.map(publicTurn);
+  const replies = await visibleReplies(timelineId, protectedRows);
+  const answers = new Map(protectedRows.map((row, index) => [row.seq, replies[index].answer]));
+  return rows.map(row => {
+    const visible = publicTurn(row);
+    return { ...visible, answer: answers.get(row.seq) ?? visible.answer };
+  });
+}
+
 export async function findOriginals(
   timelineId: string,
   q: string,
@@ -196,7 +210,7 @@ export async function findOriginals(
       AND createdAt>=${from ?? ''} AND createdAt<${until ?? '9999'}
       AND (createdAt,seq)<(${cursor?.createdAt ?? '9999'},${upper})
       ORDER BY createdAt DESC,seq DESC LIMIT 21`;
-    return { rows: rows.slice(0, 20).map(publicTurn), before: rows.length > 20 ? rows[19].seq : null };
+    return { rows: await visibleOriginals(timelineId, rows.slice(0, 20)), before: rows.length > 20 ? rows[19].seq : null };
   }
   const key = searchKeys(q).sort((a, b) => b.length - a.length)[0];
   if (!key) return { rows: [], before: null };
@@ -214,11 +228,12 @@ export async function findOriginals(
     SELECT * FROM PersonalTurn NOT INDEXED WHERE seq IN (${Prisma.join(window.map((x) => x.seq))})
     AND timelineId=${timelineId} AND kind='chat' AND status IN ('completed','failed') AND createdAt>=${from ?? ''} AND createdAt<${until ?? '9999'} ORDER BY seq DESC`;
   const needle = q.toLowerCase();
-  const exact = rows.filter(
-    (row) => row.question.toLowerCase().includes(needle) || row.answer.toLowerCase().includes(needle),
-  );
+  const exact = (await visibleOriginals(timelineId, rows)).filter((row, index) => {
+    const answer = rows[index].runtimeTaskId ? row.answer : rows[index].answer;
+    return row.question.toLowerCase().includes(needle) || answer.toLowerCase().includes(needle);
+  });
   return {
-    rows: exact.slice(0, 20).map(publicTurn),
+    rows: exact.slice(0, 20),
     before: exact.length > 20 ? exact[19].seq : candidates.length > 80 ? window[79].seq : null,
   };
 }
@@ -238,10 +253,10 @@ export async function recallOriginals(timelineId: string, words: string[], after
   return rows.filter((row) => words.some((word) => (row.question + '\n' + row.answer).toLowerCase().includes(word))).slice(0, 3);
 }
 
-export async function visibleGrants(timelineId: string, rows: PersonalTurn[]) {
+export async function visibleGrants(timelineId: string, rows: PersonalTurn[], read: Prisma.TransactionClient = db) {
   const seqs = rows.filter((row) => row.kind === 'device').map((row) => row.seq);
   const grants = seqs.length
-    ? await db.personalDeviceRead.findMany({
+    ? await read.personalDeviceRead.findMany({
         where: { timelineId, seq: { in: seqs } },
         select: { id: true, seq: true, selection: true, status: true, projectRoot: true, expiresAt: true },
       })

@@ -30,15 +30,20 @@ async function evidenceFor(timelineId: string, refs: PersonalSourceRef[], tx: Pr
   if (!seqs.length) return result;
   const rows = await tx.personalTurn.findMany({
     where: { timelineId, seq: { in: seqs }, status: 'completed', kind: { in: ['chat', 'device'] } },
-    select: { seq: true, kind: true, question: true, answer: true, createdAt: true },
+    select: { seq: true, kind: true, question: true, answer: true, createdAt: true, runtimeTaskId: true, sourcesJson: true },
   });
   const receipts = await tx.personalDeviceRead.findMany({
     where: { timelineId, seq: { in: rows.filter((row) => row.kind === 'device').map((row) => row.seq) }, status: 'completed' },
     select: { seq: true, selection: true },
   });
+  const dependencies = new Map(rows.filter(row => row.kind === 'chat' && row.runtimeTaskId)
+    .map(row => [row.seq, mutableSourceRefs(row.sourcesJson)]));
+  const required = [...dependencies.values()].flat();
+  const permitted = required.length ? await evidenceFor(timelineId, required, tx) : undefined;
   for (const row of rows) {
     const id = String(row.seq);
     if (row.kind === 'chat') {
+      if (dependencies.get(row.seq)?.some(ref => !permitted?.has(sourceKey(ref)))) continue;
       const source = { kind: 'conversation' as const, id, title: row.question.slice(0, 96), createdAt: row.createdAt };
       const content = row.question + '\n\n' + withoutCitations(personalReplyText(row.answer));
       result.set(sourceKey(source), { source, content });
@@ -65,7 +70,11 @@ export async function sourcesStillCurrent(tx: Prisma.TransactionClient, timeline
   return mutable.every((ref) => evidence.has(sourceKey(ref)));
 }
 
-export async function visibleReplies(timelineId: string, rows: PersonalTurn[]) {
+function mutableSourceRefs(sourcesJson: string) {
+  return (JSON.parse(sourcesJson) as PersonalSourceRef[]).filter(ref => ref.kind !== 'conversation');
+}
+
+export async function visibleReplies(timelineId: string, rows: PersonalTurn[], read: Prisma.TransactionClient = db) {
   const refsFor = rows.map((row) => {
     const answer = row.kind === 'chat' ? personalReplyText(row.answer) : row.answer;
     const refs = JSON.parse(row.sourcesJson) as PersonalSourceRef[];
@@ -77,10 +86,13 @@ export async function visibleReplies(timelineId: string, rows: PersonalTurn[]) {
       : row.kind === 'device' && row.status === 'completed'
         ? [{ kind: 'personal_read' as const, id: String(row.seq) }]
         : [];
-    return { answer, refs, picked };
+    const required = row.runtimeTaskId ? mutableSourceRefs(row.sourcesJson) : [];
+    if (row.runtimeTaskId && row.kind === 'device' && row.status === 'completed') required.push(...picked);
+    return { answer, refs, picked, required };
   });
-  const available = await evidenceFor(timelineId, refsFor.flatMap((entry) => entry.picked));
-  return refsFor.map(({ answer, refs, picked }, index) => {
+  const available = await evidenceFor(timelineId, refsFor.flatMap(({ picked, required }) => [...picked, ...required]), read);
+  return refsFor.map(({ answer, refs, picked, required }, index) => {
+    if (required.some(ref => !available.has(sourceKey(ref)))) return { sources: [], answer: '' };
     const sources = [...new Set(picked.map(sourceKey))].flatMap((key) => {
       const source = available.get(key)?.source;
       return source ? [source] : [];

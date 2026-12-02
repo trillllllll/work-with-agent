@@ -17,7 +17,7 @@ export async function resetE2eDatabase() {
 }
 
 async function resetOnce() {
-  for (const model of ['personalTerm', 'personalDeviceRead', 'personalProjectDirectory', 'personalTopicState', 'personalFactAccess', 'personalTurn', 'personalTimeline'] as const) {
+  for (const model of ['personalRuntimeRun', 'personalInbox', 'personalRuntimeTask', 'personalSchedule', 'personalRuntimeAuthority', 'personalTerm', 'personalDeviceRead', 'personalProjectDirectory', 'personalTopicState', 'personalFactAccess', 'personalTurn', 'personalTimeline'] as const) {
     await e2eDatabase[model].deleteMany();
   }
   await e2eDatabase.resourceReference.deleteMany();

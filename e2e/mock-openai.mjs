@@ -1,8 +1,20 @@
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { releaseStreamingFixture, streamProductionFixture } from './streaming-fixture.mjs';
 
 // Alternate ports let parallel suites share one machine (see playwright.orchestration.config.ts).
-const port = Number(process.env.MOCK_OPENAI_PORT ?? 4010);
+const captureEnabled = process.env.MOCK_OPENAI_PERSONAL_CAPTURE === '1';
+const port = Number(process.env.MOCK_OPENAI_PORT ?? (captureEnabled ? 0 : 4010));
+const personalCaptures = new Map();
+const capturePath = /^\/personal-capture\/([a-zA-Z0-9_-]{8,64})$/;
+
+function recordPersonalPayload(body, raw) {
+  if (!captureEnabled || !Array.isArray(body.messages) || raw.length > 512_000) return;
+  const markers = new Set(Array.from(raw.matchAll(/\[personal-e2e:([a-zA-Z0-9_-]{8,64})\]/g), match => match[1]));
+  if (markers.size !== 1) return;
+  const samples = personalCaptures.get(markers.values().next().value);
+  if (samples && samples.length < 32) samples.push({ model: body.model, messages: body.messages, tools: body.tools ?? [] });
+}
 // Requests that an interactive html block must never be able to make; the html e2e asserts this stays 0.
 let htmlLeaks = 0;
 const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -39,8 +51,24 @@ const fixedHtml = (title) => `<div style="height:300px">${title}</div>`;
 // The sandbox bridge (buildSrcdoc) observes documentElement and body and posts wwa:resize with scrollHeight.
 // Appending a 900px div after load changes that height, which grows the parent iframe.
 const growingHtml = `<div id="grow" style="height:300px"></div><script>setTimeout(function(){var extra=document.createElement("div");extra.style.height="900px";document.body.appendChild(extra);},1500);</script>`;
-const server = http.createServer(async (req, res) => {
+export const mockOpenAIHandler = async (req, res) => {
   if (req.url === '/stream-fixture/release') { releaseStreamingFixture(); return json(res, 200, { ok: true }); }
+  const capture = captureEnabled && capturePath.exec(req.url ?? '');
+  if (capture) {
+    const marker = capture[1];
+    if (req.method === 'POST' && (personalCaptures.has(marker) || personalCaptures.size < 32)) {
+      personalCaptures.set(marker, []);
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'GET' && personalCaptures.has(marker)) {
+      return json(res, 200, personalCaptures.get(marker).splice(0));
+    }
+    if (req.method === 'DELETE') {
+      personalCaptures.delete(marker);
+      return json(res, 200, { ok: true });
+    }
+    return json(res, 404, { error: 'capture unavailable' });
+  }
   if (req.url === '/health') return json(res, 200, { ok: true });
   if (req.url === '/html-leaks') return json(res, 200, { count: htmlLeaks });
   if (req.url === '/cdn/probe@1.0.0/ok.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end("document.getElementById('cdn-ok').textContent = 'loaded';"); }
@@ -49,6 +77,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method !== 'POST' || req.url !== '/v1/chat/completions') return json(res, 404, { error: 'not found' });
   let raw = ''; for await (const chunk of req) raw += chunk;
   const body = JSON.parse(raw || '{}');
+  recordPersonalPayload(body, raw);
   res.contextTools = body.tools;
   const rawMessages = body.messages ?? [];
   const loaderIds = new Set(rawMessages.flatMap(m => (m.tool_calls ?? []).filter(c => c.function.name === 'load_tools').map(c => c.id)));
@@ -525,6 +554,14 @@ document.getElementById('probe-out').textContent=JSON.stringify({html:html,scrip
   }
   if (latestUser.includes('画一张坏图')) return stream(res, [{ choices: [{ delta: { content: '```mermaid\nnot-a-diagram\n```' }, finish_reason: 'stop' }] }]);
   return stream(res, [{ choices: [{ delta: { content: messages.some((item) => item.role === 'tool') ? '当前任务已读取完成。' : 'Mock 模型回复。' }, finish_reason: 'stop' }] }]);
-});
-server.on('upgrade', (req, socket) => { if (req.url?.startsWith('/beacon')) htmlLeaks++; socket.destroy(); });
-server.listen(port, '127.0.0.1', () => console.log(`Mock OpenAI listening on ${port}`));
+};
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const server = http.createServer(mockOpenAIHandler);
+  server.on('upgrade', (req, socket) => { if (req.url?.startsWith('/beacon')) htmlLeaks++; socket.destroy(); });
+  server.listen(port, '127.0.0.1', () => {
+    const actualPort = server.address().port;
+    if (captureEnabled && process.send) process.send({ port: actualPort });
+    console.log(`Mock OpenAI listening on ${actualPort}`);
+  });
+}

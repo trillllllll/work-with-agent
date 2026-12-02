@@ -90,7 +90,7 @@ async function cancelWorkOnNode(tx: Db, nodeId: string, at: string) {
     where: { activeNodeId: nodeId },
     data: { status: 'unavailable', error: '电脑已断开', updatedAt: at },
   });
-  const open = await tx.nodeJob.findMany({ where: { nodeId, status: { in: [...openJobStatuses] } }, select: { id: true } });
+  const open = await tx.nodeJob.findMany({ where: { nodeId, status: { in: [...openJobStatuses] }, kind: { not: 'personal_read' } }, select: { id: true } });
   const openIds = open.map((job) => job.id);
   if (openIds.length) await tx.nodeJob.updateMany({ where: { id: { in: openIds }, status: { in: [...openJobStatuses] } }, data: { status: 'cancelled', error: '电脑已断开', endedAt: at, updatedAt: at } });
   const cancelled = openIds.length ? await tx.nodeJob.findMany({ where: { id: { in: openIds }, status: 'cancelled', error: '电脑已断开' }, select: { id: true, kind: true, stepId: true } }) : [];
@@ -123,7 +123,10 @@ export function isOnline(row: Pick<AgentNode, 'lastSeenAt' | 'status'>, at = Dat
   return row.status === 'active' && !!row.lastSeenAt && at - Date.parse(row.lastSeenAt) < NODE_ONLINE_MS;
 }
 export function jobDto(row: NodeJob) {
-  const { leaseToken: _token, payloadJson, resultJson, ...value } = row;
+  const {
+    leaseToken: _token, personalAdmissionId: _admission, personalReceiptHash: _receipt,
+    payloadJson, resultJson, ...value
+  } = row;
   return { ...value, payload: JSON.parse(payloadJson), result: resultJson ? JSON.parse(resultJson) : null };
 }
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -199,7 +202,11 @@ export class NodeService {
     const outcome = await prisma.$transaction(async (tx) => {
       const existing = await tx.agentNode.findUnique({ where: { id } });
       if (!existing || existing.deletedAt) throw new DomainError('NOT_FOUND', '电脑不存在', 404);
-      const row = await tx.agentNode.update({ where: { id }, data: { status: 'revoked', updatedAt: at } });
+      const row = await tx.agentNode.update({
+        where: { id }, data: {
+          status: 'revoked', updatedAt: at, ...(existing.status === 'active' ? { pairingRevision: { increment: 1 } } : {}),
+        },
+      });
       const cancelled = await cancelWorkOnNode(tx, id, at);
       return { row, ...cancelled };
     });
@@ -214,7 +221,7 @@ export class NodeService {
       const existing = await tx.agentNode.findUnique({ where: { id } });
       if (!existing || existing.deletedAt) throw new DomainError('NOT_FOUND', '电脑不存在', 404);
       if (existing.status !== 'active') throw new DomainError('NODE_UNAVAILABLE', '已断开的电脑不能重新生成连接命令', 409);
-      const row = await tx.agentNode.update({ where: { id }, data: { tokenHash: hash(token), updatedAt: at } });
+      const row = await tx.agentNode.update({ where: { id }, data: { tokenHash: hash(token), updatedAt: at, pairingRevision: { increment: 1 } } });
       const cancelled = await cancelWorkOnNode(tx, id, at);
       return { row, ...cancelled };
     });
@@ -247,16 +254,29 @@ export class NodeService {
     const at = now();
     const expires = new Date(Date.now() + JOB_LEASE_MS).toISOString();
     return prisma.$transaction(async (tx) => {
-      await tx.agentNode.update({ where: { id: node.id }, data: { lastSeenAt: at, platform: input.capabilities.platform, version: input.capabilities.version, capabilitiesJson: JSON.stringify(input.capabilities), updatedAt: at } });
+      // TODO(integration): negotiate V2 and use its coordinator/admission
+      // adapter. The generic lease and report paths cannot recover V2 work.
+      const current = await tx.agentNode.findUnique({ where: { id: node.id } });
+      if (!current || current.tokenHash !== node.tokenHash || current.deletedAt || current.status !== 'active') {
+        throw new DomainError('NODE_REVOKED', '电脑已断开', 401);
+      }
+      await tx.agentNode.update({
+        where: { id: node.id },
+        data: {
+          lastSeenAt: at, platform: input.capabilities.platform, version: input.capabilities.version,
+          capabilitiesJson: JSON.stringify(input.capabilities), updatedAt: at,
+          ...(!isOnline(current, Date.parse(at)) ? { connectionEpoch: { increment: 1 } } : {}),
+        },
+      });
       // Renew the leases the node still holds; tell it which ones were cancelled server-side.
-      const held = input.activeJobIds.length ? await tx.nodeJob.findMany({ where: { id: { in: input.activeJobIds }, nodeId: node.id } }) : [];
+      const held = input.activeJobIds.length ? await tx.nodeJob.findMany({ where: { id: { in: input.activeJobIds }, nodeId: node.id, kind: { not: 'personal_read' } } }) : [];
       const cancel = held.filter((job) => job.status === 'cancelled').map((job) => job.id);
       for (const job of held) if (job.status === 'leased' || job.status === 'lost') await tx.nodeJob.update({ where: { id: job.id }, data: { status: 'leased', leaseExpiresAt: expires, updatedAt: at } });
       const lowDisk = input.capabilities.freeBytes !== null && input.capabilities.freeBytes < 2 * 1024 ** 3;
       const slots = lowDisk ? 0 : Math.max(0, Math.min(input.max, input.capabilities.maxConcurrent - input.activeJobIds.length));
       const jobs: LeasedJob[] = [];
       if (slots) {
-        const queued = await tx.nodeJob.findMany({ where: { nodeId: node.id, status: 'queued' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: slots });
+        const queued = await tx.nodeJob.findMany({ where: { nodeId: node.id, status: 'queued', kind: { not: 'personal_read' } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: slots });
         for (const job of queued) {
           const leaseToken = newToken();
           const changed = await tx.nodeJob.updateMany({ where: { id: job.id, status: 'queued' }, data: { status: 'leased', leaseToken, leaseExpiresAt: expires, startedAt: job.startedAt ?? at, updatedAt: at } });
@@ -295,7 +315,7 @@ export class NodeService {
   }
   private async ownedJob(node: AgentNode, id: string, leaseToken: string) {
     const job = await prisma.nodeJob.findUnique({ where: { id } });
-    if (!job || job.nodeId !== node.id) throw new DomainError('NOT_FOUND', '任务不存在', 404);
+    if (!job || job.nodeId !== node.id || job.kind === 'personal_read') throw new DomainError('NOT_FOUND', '任务不存在', 404);
     if (!job.leaseToken || job.leaseToken.length !== leaseToken.length || !timingSafeEqual(Buffer.from(job.leaseToken), Buffer.from(leaseToken))) throw new DomainError('LEASE_INVALID', '租约凭据不匹配', 403);
     return job;
   }
@@ -311,7 +331,7 @@ export async function enqueueJob(tx: Db, input: { nodeId: string; kind: JobKind;
 
 /** Leased jobs whose node stopped renewing become `lost`. Returns the affected jobs. */
 export async function expireLeases(at = now()) {
-  const expired = await prisma.nodeJob.findMany({ where: { status: 'leased', leaseExpiresAt: { lt: at } } });
+  const expired = await prisma.nodeJob.findMany({ where: { status: 'leased', leaseExpiresAt: { lt: at }, kind: { not: 'personal_read' } } });
   const lost: NodeJob[] = [];
   for (const job of expired) {
     const changed = await prisma.nodeJob.updateMany({ where: { id: job.id, status: 'leased', leaseExpiresAt: { lt: at } }, data: { status: 'lost', updatedAt: at } });

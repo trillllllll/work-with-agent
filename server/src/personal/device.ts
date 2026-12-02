@@ -1,3 +1,4 @@
+import { contractVersion } from './runtime/authority.js';
 import type { AgentNode, Prisma } from '@prisma/client';
 import { posix, win32 } from 'node:path';
 import { z } from 'zod';
@@ -245,7 +246,7 @@ async function matchingProject(tx: Prisma.TransactionClient, row: {
 export async function nextRead(node: AgentNode) {
   return db.$transaction(async (tx) => {
     const line = await currentOwnerTimeline(tx);
-    if (!line || !(await eligibleNode(tx, node.id, node.tokenHash))) return;
+    if (!line || await contractVersion(tx, line.workspaceId) !== 1 || !(await eligibleNode(tx, node.id, node.tokenHash))) return;
     const item = await tx.personalDeviceRead.findFirst({
       where: { timelineId: line.id, nodeId: node.id, tokenHash: node.tokenHash, status: 'pending', expiresAt: { gt: now() } },
       orderBy: { seq: 'asc' },
@@ -258,7 +259,7 @@ export async function beginRead(node: AgentNode, id: string) {
   return db.$transaction(async (tx) => {
     const line = await currentOwnerTimeline(tx);
     const active = await eligibleNode(tx, node.id, node.tokenHash);
-    if (!line || !active) throw missing();
+    if (!line || !active || await contractVersion(tx, line.workspaceId) !== 1) throw missing();
     const claimed = await tx.personalDeviceRead.updateMany({
       where: { id, timelineId: line.id, nodeId: node.id, tokenHash: node.tokenHash, status: 'pending', expiresAt: { gt: now() } },
       data: { status: 'dispatched' },
@@ -287,7 +288,7 @@ export const reportSchema = z.union([
 export async function finishRead(node: AgentNode, id: string, result: z.infer<typeof reportSchema>) {
   await db.$transaction(async (tx) => {
     const line = await currentOwnerTimeline(tx);
-    if (!line) throw missing();
+    if (!line || await contractVersion(tx, line.workspaceId) !== 1) throw missing();
     const row = await tx.personalDeviceRead.findFirst({
       where: {
         id,
@@ -336,13 +337,13 @@ export async function revokeRead(timelineId: string, seq: number) {
 }
 export async function expireReads(timelineId: string) {
   await db.$transaction(async (tx) => {
-    const choosing = await tx.personalTurn.findMany({ where: { timelineId, kind: 'device', status: 'choosing' } });
+    const choosing = await tx.personalTurn.findMany({ where: { timelineId, runtimeTaskId: null, kind: 'device', status: 'choosing' } });
     for (const row of choosing) {
       if ((JSON.parse(row.deviceOptions) as DeviceOptions).expiresAt <= now())
         await settle(tx, row.seq, { status: 'failed', error: '选择已过期。' });
     }
     const expired = await tx.personalDeviceRead.findMany({
-      where: { timelineId, status: { in: ['awaiting_approval', 'pending', 'dispatched'] }, expiresAt: { lte: now() } },
+      where: { timelineId, runtimeTaskId: null, status: { in: ['awaiting_approval', 'pending', 'dispatched'] }, expiresAt: { lte: now() } },
       take: 40,
     });
     for (const item of expired) {
@@ -352,7 +353,7 @@ export async function expireReads(timelineId: string) {
         error: item.status === 'dispatched' ? '回执未收到，执行结果未知' : '授权已过期',
       });
     }
-    const queued = await tx.personalDeviceRead.findMany({ where: { timelineId, status: 'pending' }, take: 40 });
+    const queued = await tx.personalDeviceRead.findMany({ where: { timelineId, runtimeTaskId: null, status: 'pending' }, take: 40 });
     for (const item of queued) {
       const node = await eligibleNode(tx, item.nodeId, item.tokenHash);
       if (node && await matchingProject(tx, item, node)) continue;

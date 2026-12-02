@@ -797,6 +797,8 @@ model HarnessCommand {
 }
 
 model AgentNode {
+  pairingRevision Int @default(1)
+  connectionEpoch Int @default(0)
   id               String  @id @default(cuid())
   name             String
   tokenHash        String  @unique
@@ -922,6 +924,8 @@ model OrchestrationStep {
   @@index([orchestrationId, status])
 }
 model NodeJob {
+  personalAdmissionId String?
+  personalReceiptHash String?
   id              String  @id @default(cuid())
   nodeId          String
   orchestrationId String?
@@ -1783,6 +1787,7 @@ model PersonalTimeline {
 }
 
 model PersonalTurn {
+  runtimeTaskId String?
   choices    String @default("[]")
   sourcesJson String @default("[]")
   deviceOptions String @default("")
@@ -1821,6 +1826,9 @@ model PersonalFactAccess {
 }
 
 model PersonalDeviceRead {
+  grantRevision Int @default(1)
+  runtimeTaskId String?
+  grantJson String?
   id         String @id @default(cuid())
   timelineId String
   seq        Int @unique
@@ -1895,4 +1903,102 @@ model PluginInvocation {
   revision     Int @default(1)
   createdAt    String
   @@unique([grantId, requestKey])
+}
+
+/// Personal protocol is selected per authoritative workspace. Missing rows use V1.
+model PersonalRuntimeAuthority {
+  workspaceId     String @id
+  contractVersion Int    @default(1)
+}
+
+model PersonalInbox {
+  id           String  @id
+  ownerId      String
+  workspaceId  String
+  timelineId   String
+  taskId       String?
+  version      Int
+  kind         String
+  key          String
+  inputHash    String
+  producer     String
+  producerId   String
+  payloadJson  String
+  status       String  @default("pending")
+  acceptedAt   String
+  availableAt  String
+  leaseUntil   String?
+  attempts     Int     @default(0)
+  errorCode    String?
+  @@unique([ownerId, workspaceId, timelineId, key])
+  @@index([ownerId, workspaceId, timelineId, status, availableAt, acceptedAt, id])
+  @@index([taskId, status])
+}
+
+model PersonalRuntimeTask {
+  id               String  @id
+  ownerId          String
+  workspaceId      String
+  timelineId       String
+  rootEventId      String  @unique
+  originSeq        Int?
+  inputKind        String
+  inputJson        String
+  state            String
+  reasonCode       String?
+  checkpointJson   String
+  revision         Int
+  activityRevision Int     @default(1)
+  waitId           String?
+  waitDeadlineAt   String?
+  timeoutEventRevision Int?
+  scheduleId       String?
+  leaseEpoch       Int     @default(0)
+  leaseUntil       String?
+  leaseEventId     String?
+  @@unique([timelineId, originSeq])
+  @@index([ownerId, workspaceId, timelineId, state, inputKind, originSeq])
+  @@index([ownerId, workspaceId, timelineId, state, waitDeadlineAt])
+  @@index([workspaceId, state])
+  @@index([scheduleId, state])
+}
+
+model PersonalRuntimeRun {
+  id          String  @id
+  taskId      String
+  eventId     String
+  attempt     Int
+  leaseEpoch  Int
+  leaseUntil  String
+  startedAt   String
+  finishedAt  String?
+  waitId      String?
+  waitResolution String?
+  status      String
+  errorCode   String?
+  @@unique([taskId, leaseEpoch])
+  @@unique([eventId, attempt])
+}
+
+model PersonalSchedule {
+  id          String  @id
+  ownerId     String
+  workspaceId String
+  timelineId  String
+  requestKey  String
+  inputHash   String
+  revision    Int     @default(1)
+  firstAt     String
+  timeZone    String
+  wallTime    String
+  nextDate    String?
+  repeatJson  String
+  intentJson  String
+  status      String
+  nextDueAt   String?
+  lastDueAt   String?
+  createdAt   String
+  @@unique([ownerId, workspaceId, timelineId, requestKey])
+  @@index([ownerId, workspaceId, timelineId, status, nextDueAt])
+  @@index([workspaceId, status])
 }

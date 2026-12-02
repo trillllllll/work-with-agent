@@ -807,3 +807,35 @@ it('withholds a recall that references a memory corrected while the model was re
     model.mockRestore();
   }
 });
+
+it('keeps V2 personal jobs out of the legacy node lease and report paths', async () => {
+  const token = randomUUID();
+  const node = await db.agentNode.create({
+    data: { name: 'Synthetic protocol fixture', tokenHash: hash(token), createdAt: now(), updatedAt: now() },
+  });
+  const data = { nodeId: node.id, payloadJson: '{}', createdAt: now(), updatedAt: now() };
+  try {
+    const held = await db.nodeJob.create({ data: {
+      ...data, kind: 'personal_read', dispatchKey: randomUUID(), status: 'leased',
+      leaseToken: token, leaseExpiresAt: '2000-01-01T00:00:00.000Z',
+    } });
+    const pending = await db.nodeJob.create({ data: { ...data, kind: 'personal_read', dispatchKey: randomUUID() } });
+    const ordinary = await db.nodeJob.create({ data: { ...data, kind: 'probe', dispatchKey: randomUUID() } });
+    const auth = { authorization: 'Node ' + token };
+    const lease = () => http('/api/v1/node/lease', {
+      capabilities: { protocol: 1, maxConcurrent: 3 }, max: 2, activeJobIds: [held.id],
+    }, auth);
+    const answer = await lease();
+    expect(answer.status).toBe(200);
+    expect(answer.data.jobs.map((job: { id: string }) => job.id)).toEqual([ordinary.id]);
+    expect(await db.agentNode.findUnique({ where: { id: node.id } })).toMatchObject({ connectionEpoch: 1, pairingRevision: 1 });
+    expect((await lease()).status).toBe(200);
+    expect(await db.agentNode.findUnique({ where: { id: node.id } })).toMatchObject({ connectionEpoch: 1 });
+    expect((await http('/api/v1/node/jobs/' + held.id + '/result', { leaseToken: token, ok: true }, auth)).status).toBe(404);
+    expect(await db.nodeJob.findUnique({ where: { id: held.id } })).toMatchObject({ leaseExpiresAt: '2000-01-01T00:00:00.000Z', resultJson: null });
+    expect(await db.nodeJob.findUnique({ where: { id: pending.id } })).toMatchObject({ status: 'queued' });
+  } finally {
+    await db.nodeJob.deleteMany({ where: { nodeId: node.id } });
+    await db.agentNode.delete({ where: { id: node.id } });
+  }
+});
