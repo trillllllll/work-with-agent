@@ -2,19 +2,23 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from './fixtures.js';
 import { e2eDatabase as db, resetE2eDatabase } from './database.js';
 import { PERSONAL_READ } from '../server/src/node-agent/personal-read.js';
+import type { ActivityState, Schedule, ScheduleInput, Turn } from '../client/src/components/personal/personal-contract.js';
 
 const api = process.env.E2E_API_URL!;
 
-test.beforeEach(async ({ request }) => {
-  await resetE2eDatabase();
-  const response = await request.patch(api + '/api/settings', {
-    data: {
-      baseUrl: 'http://127.0.0.1:' + (process.env.E2E_MOCK_PORT ?? '4010') + '/v1',
-      model: 'mock-model',
-      apiKey: 'e2e-key',
-    },
-  });
-  expect(response.ok()).toBe(true);
+const legacyTest = test.extend<{ legacyApi: void }>({
+  legacyApi: [async ({ request }, use) => {
+    await resetE2eDatabase();
+    const response = await request.patch(api + '/api/settings', {
+      data: {
+        baseUrl: 'http://127.0.0.1:' + (process.env.E2E_MOCK_PORT ?? '4010') + '/v1',
+        model: 'mock-model',
+        apiKey: 'e2e-key',
+      },
+    });
+    expect(response.ok()).toBe(true);
+    await use();
+  }, { auto: true }],
 });
 
 async function enter(page: Page) {
@@ -38,15 +42,16 @@ async function sendTurn(page: Page, question: string) {
   ]);
   expect(response.ok()).toBe(true);
   const { data } = await response.json();
-  expect(data).toMatchObject({ question, seq: expect.any(Number) });
+  const accepted = data.turn ?? data;
+  expect(accepted).toMatchObject({ question, seq: expect.any(Number) });
   // The same question can be asked several times. Keep checking the accepted turn
   // even when another request or an asynchronous device receipt arrives later.
-  const turn = panel.locator(`.assistant-turn[data-seq="${data.seq}"]`);
+  const turn = panel.locator(`.assistant-turn[data-seq="${accepted.seq}"]`);
   await expect(turn.locator('[data-role="user"]')).toHaveText(question);
   return turn;
 }
 
-test('从桌面与手机主导航进入同一条个人时间线', async ({ page, browser, baseURL }) => {
+legacyTest('从桌面与手机主导航进入同一条个人时间线', async ({ page, browser, baseURL }) => {
   const text = '合成原话 ' + randomUUID();
   await enter(page);
   const panel = page.getByTestId('personal-assistant');
@@ -78,7 +83,7 @@ test('从桌面与手机主导航进入同一条个人时间线', async ({ page,
   }
 });
 
-test('自然引用当前记忆和历史原话，支持打开来源', async ({ page, request }) => {
+legacyTest('自然引用当前记忆和历史原话，支持打开来源', async ({ page, request }) => {
   const content = '读书笔记每次只留一张摘录卡';
   const response = await request.post(api + '/api/personal/facts', {
     data: { requestKey: randomUUID(), action: 'remember', content, audiences: [] },
@@ -123,7 +128,7 @@ async function pair(request: APIRequestContext, computer: string, path: string, 
   return { headers, pulse, location };
 }
 
-test('选择设备后只出现一张单次审批卡，回执回到这一轮', async ({ page, request }) => {
+legacyTest('选择设备后只出现一张单次审批卡，回执回到这一轮', async ({ page, request }) => {
   const { data: { timelineId } } = await (await request.get(api + '/api/personal')).json();
   const desk = await pair(request, '合成工作机', '/fixture/desk', timelineId);
   const laptop = await pair(request, '合成笔记本', '/fixture/laptop', timelineId);
@@ -198,4 +203,374 @@ test('选择设备后只出现一张单次审批卡，回执回到这一轮', as
   await tools.press('Escape');
   if ((page.viewportSize()?.width ?? 1200) >= 1024) await expect(panel.getByTestId('personal-tools')).toBeFocused();
 });
-test.afterAll(() => db.$disconnect());
+legacyTest.afterAll(() => db.$disconnect());
+
+const fixtureLine = 'synthetic-personal-line';
+const notification = '合成通知：纸张仍为蓝色';
+const computers = [
+  { id: 'shared-location', nodeId: 'synthetic-desk', name: '样例项目', computer: '合成工作机', path: '/fixture/desk' },
+  { id: 'shared-location', nodeId: 'synthetic-laptop', name: '样例项目', computer: '合成笔记本', path: '/fixture/laptop' },
+];
+const compatibilityStatus: Partial<Record<ActivityState, string>> = {
+  queued: 'running', waiting_device: 'pending', waiting_receipt: 'pending', reconciling: 'pending', cancelled: 'revoked',
+};
+
+async function mockPersonal(page: Page, version: 1 | 2 = 2) {
+  const rows = new Map<number, Turn>();
+  const schedules: Schedule[] = [];
+  const requests: Array<{ path: string; body: Record<string, unknown>; contract?: string }> = [];
+  const pointReads: number[] = [];
+  const activeCursors: number[] = [];
+  const stalePages = new Map<number, Turn>();
+  let seq = 0;
+  let conflict: { code: string; state: ActivityState; reasonCode?: string } | undefined;
+  const expiresAt = new Date(Date.now() + 55_000).toISOString();
+
+  function add(question: string, extras: Partial<Turn> = {}) {
+    const n = ++seq;
+    const row = { seq: n, requestKey: 'fixture-' + n, question, kind: 'chat', status: 'completed',
+      answer: '合成回复', error: '', createdAt: '2026-12-02T08:00:00.000Z', choices: [], offlineReadable: true, ...extras };
+    rows.set(n, row);
+    return row;
+  }
+  function advance(n: number, state: ActivityState, extras: Partial<Turn> = {}, details?: NonNullable<Turn['activity']>['reasonCode']) {
+    const old = rows.get(n)!;
+    const row = { ...old, ...extras, status: compatibilityStatus[state] ?? state, taskId: 'synthetic-task-' + n,
+      activity: { state, revision: (old.activity?.revision ?? 0) + 1,
+        ...(state === 'choosing' && { waitId: 'synthetic-wait-' + n, expiresAt }),
+        ...(state === 'awaiting_approval' && { expiresAt: extras.grant?.expiresAt ?? expiresAt }),
+        ...(details && { reasonCode: details }),
+      } };
+    rows.set(n, row);
+    return row;
+  }
+  const approval = (n: number, nodeId = computers[1].nodeId) => {
+    const computer = computers.find((item) => item.nodeId === nodeId)!;
+    return { approvalId: 'synthetic-approval-' + n, grantRevision: 7, nodeName: computer.computer,
+      projectName: computer.name, projectRoot: computer.path, operation: { kind: 'branch' } as const, expiresAt };
+  };
+  async function attach(label: string) {
+    await test.info().attach(label, {
+      contentType: 'application/json',
+      body: JSON.stringify({ applicationVersion: '0.6.21', contractVersion: version, requests, pointReads, activeCursors,
+        rows: [...rows.values()].filter((row) => row.taskId).map(({ seq, taskId, activity, grant, requestKey, sources }) =>
+          ({ seq, taskId, activity, approvalId: grant?.approvalId, requestKey, receiptIds: sources?.map((source) => source.id) })),
+        schedules: schedules.map(({ id, revision, status }) => ({ id, revision, status })),
+      }, null, 2),
+    });
+  }
+
+  await page.route(/\/api\/personal(?:\/|\?|$)/, async (route) => {
+    const req = route.request();
+    const { pathname, searchParams } = new URL(req.url());
+    const path = pathname.slice('/api/personal'.length);
+    const done = (data: unknown) => route.fulfill({ json: { data, error: null } });
+    const fail = (code: string, status = 409) => route.fulfill({ status, json: { data: null, error: 'Synthetic conflict', code } });
+    if (searchParams.get('line') && searchParams.get('line') !== fixtureLine) return fail('SCOPE_CHANGED');
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON();
+      const contract = req.headers()['x-dovun-personal-contract'];
+      requests.push({ path, body, contract });
+      if (version === 2 && contract !== '2') return fail('PERSONAL_CONTRACT_MISMATCH');
+      if (path === '/send' || path === '/reads') {
+        const replay = [...rows.values()].find((row) => row.requestKey === body.requestKey);
+        if (replay) return done(replay);
+        const isDevice = path === '/reads' || String(body.question).startsWith('查电脑');
+        const row = add(body.question, { requestKey: body.requestKey, ...(isDevice && { kind: 'device', answer: '', offlineReadable: false }) });
+        if (version === 1) return done(row);
+        return done(isDevice ? advance(row.seq, 'choosing', { deviceChoices: computers }) : advance(row.seq, 'queued', { answer: '', offlineReadable: false }));
+      }
+      const action = path.match(/^\/reads\/(\d+)\/(choose|decision|revoke)$/);
+      if (action) {
+        const n = Number(action[1]);
+        const row = rows.get(n)!;
+        if (conflict) {
+          const { code, state, reasonCode } = conflict;
+          conflict = undefined;
+          advance(n, state, {}, reasonCode);
+          return fail(code);
+        }
+        if (action[2] === 'choose') {
+          if (body.waitId !== row.activity?.waitId) return fail('PERSONAL_STATE_CHANGED');
+          return done(body.cancel ? advance(n, 'cancelled', { deviceChoices: [] }) :
+            advance(n, 'awaiting_approval', { deviceChoices: [], grant: approval(n, body.nodeId) }));
+        }
+        if (body.approvalId !== row.grant?.approvalId || body.grantRevision !== row.grant?.grantRevision)
+          return fail('PERSONAL_STATE_CHANGED');
+        if (action[2] === 'revoke') return done(advance(n, 'cancelled', { answer: '', sources: [], grant: undefined }, 'APPROVAL_REVOKED'));
+        if (!body.approve) return done(advance(n, 'cancelled', { grant: undefined }, 'APPROVAL_DENIED'));
+        return done(advance(n, 'waiting_device'));
+      }
+      if (path === '/schedules') {
+        const input: ScheduleInput = body;
+        const item: Schedule = { id: 'schedule-' + (schedules.length + 1), revision: 1, status: 'active',
+          firstAt: input.firstAt, timeZone: input.timeZone, repeat: input.repeat, intent: input.intent,
+          nextDueAt: input.firstAt, lastDueAt: null };
+        schedules.push(item);
+        return done(item);
+      }
+      const cancel = path.match(/^\/schedules\/([^/]+)\/cancel$/);
+      if (cancel) {
+        const item = schedules.find(({ id }) => id === cancel[1])!;
+        if (body.expectedRevision !== item.revision) return fail('PERSONAL_STATE_CHANGED');
+        Object.assign(item, { status: 'cancelled', revision: item.revision + 1, nextDueAt: null });
+        return done(item);
+      }
+      return fail('UNEXPECTED_FIXTURE_WRITE', 404);
+    }
+    if (!path) {
+      const before = Number(searchParams.get('before'));
+      const after = Number(searchParams.get('after'));
+      const activeBefore = Number(searchParams.get('activeBefore'));
+      if (activeBefore) activeCursors.push(activeBefore);
+      const order = [...rows.values()].filter((row) => (!before || row.seq < before) && (!after || row.seq > after));
+      const window = after ? order.slice(0, 40) : order.slice(-40);
+      const active = [...rows.values()].filter((row) => row.activity &&
+        !['completed', 'failed', 'cancelled'].includes(row.activity.state) && (!activeBefore || row.seq < activeBefore))
+        .map(({ seq }) => seq).reverse();
+      return done({ timelineId: fixtureLine, rows: window.map((row) => stalePages.get(row.seq) ?? row),
+        hasOlder: !!after || !after && order.length > 40, hasNewer: !!before || !!after && order.length > 40,
+        ...(version === 2 && { contractVersion: 2, activeSeqs: active.slice(0, 40), activeBefore: active.length > 40 ? active[39] : null }),
+      });
+    }
+    const turn = path.match(/^\/(turns|originals)\/(\d+)$/);
+    if (turn) {
+      const n = Number(turn[2]);
+      if (turn[1] === 'turns') pointReads.push(n);
+      return rows.has(n) ? done(rows.get(n)) : fail('NOT_FOUND', 404);
+    }
+    if (path === '/originals') {
+      const q = searchParams.get('q') ?? '';
+      return done({ rows: [...rows.values()].filter((row) => row.question.includes(q)), before: null });
+    }
+    if (path === '/schedules') return done(schedules);
+    if (path.startsWith('/sources/personal_read/')) {
+      const row = rows.get(Number(path.split('/').pop()));
+      return row?.activity?.state === 'completed' ? done({ title: '合成回执', content: row.answer }) : fail('NOT_FOUND', 404);
+    }
+    return fail('UNEXPECTED_FIXTURE_READ', 404);
+  });
+  return { add, advance, approval, requests, pointReads, activeCursors, stalePages, attach,
+    conflictNext: (next: typeof conflict) => { conflict = next; },
+  };
+}
+
+test.describe('Always-on DTO', () => {
+  test.use({ timezoneId: 'Asia/Shanghai' });
+  test.beforeEach(async ({ page }) => {
+    if ((page.viewportSize()?.width ?? 1200) < 1024) {
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+  });
+
+  test('多台电脑的选择可稍后打开，键盘批准，回执只回原消息', async ({ page }) => {
+    const mock = await mockPersonal(page);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await enter(page);
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    const panel = page.getByTestId('personal-assistant');
+    const row = await sendTurn(page, '查电脑合成项目');
+    const n = Number(await row.getAttribute('data-seq'));
+    const chooser = page.getByRole('dialog', { name: '选择查询设备' });
+    await expect(chooser).toHaveCount(0);
+    await row.getByRole('button', { name: '选择查询设备' }).click();
+    await chooser.getByRole('button', { name: '稍后再选' }).press('Enter');
+    await expect(chooser).toHaveCount(0);
+    expect(mock.requests.filter(({ path }) => path.endsWith('/choose'))).toHaveLength(0);
+
+    const chat = await sendTurn(page, '候选未处理也可以聊天');
+    const chatSeq = Number(await chat.getAttribute('data-seq'));
+    await expect(chat).toContainText('已收到，等待处理');
+    mock.advance(chatSeq, 'completed', { answer: '合成普通回复', offlineReadable: true });
+    await expect(chat).toContainText('合成普通回复');
+    await row.getByRole('button', { name: '选择查询设备' }).click();
+    const second = chooser.getByRole('radio', { name: /合成笔记本/ });
+    await second.press('Space');
+    await expect(second).toBeChecked();
+    await chooser.getByRole('button', { name: '继续', exact: true }).press('Enter');
+    await expect(chooser).toHaveCount(0);
+    const card = row.getByRole('region', { name: '需要你决定' });
+    await expect(panel.getByRole('region', { name: '需要你决定' })).toHaveCount(1);
+    await expect(row).toContainText('/fixture/laptop');
+    await expect(row).toContainText('有效至');
+    const cardBounds = await card.boundingBox();
+    expect(cardBounds).not.toBeNull();
+    expect(cardBounds!.x).toBeGreaterThanOrEqual(0);
+    expect(cardBounds!.x + cardBounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+    await test.info().attach('深色批准卡', { body: await card.screenshot(), contentType: 'image/png' });
+    await card.getByRole('button', { name: '批准执行' }).press('Enter');
+    await expect(row).toContainText('等待电脑重新上线');
+    expect(mock.requests.slice(-2)).toEqual([
+      { path: '/reads/' + n + '/choose', contract: '2', body: { nodeId: 'synthetic-laptop', locationId: 'shared-location', waitId: 'synthetic-wait-' + n } },
+      { path: '/reads/' + n + '/decision', contract: '2', body: { approvalId: 'synthetic-approval-' + n, grantRevision: 7, approve: true } },
+    ]);
+    const composer = panel.getByLabel('向 AI 提问');
+    await composer.fill('尚未发送的新问题');
+    await composer.focus();
+    mock.advance(n, 'waiting_receipt');
+    await expect(row).toContainText('等待读取回执');
+    mock.advance(n, 'reconciling');
+    await expect(row).toContainText('执行结果待核实');
+    mock.advance(n, 'completed', { answer: 'fixture-branch-only', sources: [{ kind: 'personal_read', id: String(n), title: '合成回执' }] });
+    await expect(row.getByTestId('personal-read-receipt')).toHaveText('fixture-branch-only');
+    await expect(panel.getByTestId('personal-read-receipt')).toHaveCount(1);
+    await expect(chat).not.toContainText('fixture-branch-only');
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue('尚未发送的新问题');
+    const offlinePages = () => page.evaluate(() =>
+      JSON.stringify(Object.entries(localStorage).filter(([key]) => key.includes(':recent:'))));
+    await expect.poll(offlinePages).toContain('合成普通回复');
+    expect(await offlinePages()).not.toMatch(/fixture-branch-only|synthetic-approval|activeSeqs|grantRevision/);
+
+    await row.getByText('1 个参考来源').click();
+    await row.getByRole('button', { name: /合成回执/ }).click();
+    const preview = page.getByRole('dialog', { name: '参考来源' });
+    await expect(preview).toContainText('fixture-branch-only');
+    await preview.getByRole('button', { name: '关闭来源' }).click();
+    await row.getByRole('button', { name: '引用到下一条消息' }).click();
+    await expect(panel.getByRole('button', { name: /移除引用/ })).toBeVisible();
+    await row.getByRole('button', { name: '撤销读取授权' }).click();
+    await expect(row).toContainText('读取授权已撤销');
+    await expect(row.getByTestId('personal-read-receipt')).toHaveCount(0);
+    await expect(row.getByTestId('assistant-sources')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: /移除引用/ })).toHaveCount(0);
+    expect(mock.requests.at(-1)?.body).toEqual({ approvalId: 'synthetic-approval-' + n, grantRevision: 7 });
+    await mock.attach('合成原消息、选择与授权请求');
+  });
+
+  test('活动索引跨页，掉出活动列表的原行回读终态并拒绝旧修订', async ({ page }) => {
+    const mock = await mockPersonal(page);
+    const old = mock.add('早期等待的合成请求', { kind: 'device', offlineReadable: false, answer: '' });
+    const waiting = mock.advance(old.seq, 'waiting_device', { grant: mock.approval(old.seq) });
+    for (let i = 0; i < 41; i++) {
+      const row = mock.add('较新合成原话 ' + i, { answer: '', offlineReadable: false });
+      mock.advance(row.seq, 'queued');
+    }
+    await enter(page);
+    const panel = page.getByTestId('personal-assistant');
+    await expect(panel.getByText('较新合成原话 40', { exact: true })).toBeVisible();
+    await expect(panel.getByText(old.question, { exact: true })).toHaveCount(0);
+    await enter(page);
+    await panel.getByRole('button', { name: '活动事项' }).click();
+    const dialog = page.getByRole('dialog', { name: '活动事项' });
+    await dialog.getByRole('button', { name: new RegExp(old.question) }).click();
+    expect(mock.activeCursors.length).toBeGreaterThan(0);
+    const row = panel.locator(`[data-seq="${old.seq}"]`);
+    await expect(row).toContainText('等待电脑重新上线');
+
+    await panel.getByRole('button', { name: '回到最新', exact: true }).click();
+    const readsBefore = mock.pointReads.filter((seq) => seq === old.seq).length;
+    mock.advance(old.seq, 'completed', { answer: '旧原行收到回执' });
+    await expect.poll(() => mock.pointReads.filter((seq) => seq === old.seq).length).toBeGreaterThan(readsBefore);
+    mock.stalePages.set(old.seq, waiting);
+    await panel.getByRole('button', { name: '加载更早的消息', exact: true }).click();
+    await expect(row.getByTestId('personal-read-receipt')).toHaveText('旧原行收到回执');
+    await expect(row.getByText('等待电脑重新上线…')).toHaveCount(0);
+    await panel.getByRole('button', { name: '查原话' }).click();
+    const originals = page.getByRole('dialog', { name: '查原话' });
+    await originals.getByLabel('关键词').fill(old.question);
+    await originals.getByRole('button', { name: '查找', exact: true }).click();
+    await originals.getByRole('button', { name: new RegExp(old.question) }).click();
+    await expect(originals).toContainText('旧原行收到回执');
+    await mock.attach('跨页索引与终态回读');
+  });
+
+  test('过期授权禁用，拒绝和取消保留原因，409 后读取新版本', async ({ page }) => {
+    const mock = await mockPersonal(page);
+    await page.emulateMedia({ colorScheme: 'light' });
+    const alreadyExpired = mock.add('过期的合成授权', { kind: 'device', answer: '', offlineReadable: false });
+    mock.advance(alreadyExpired.seq, 'awaiting_approval', {
+      grant: { ...mock.approval(alreadyExpired.seq), expiresAt: '2000-01-01T00:00:00Z' },
+    });
+    await enter(page);
+    const panel = page.getByTestId('personal-assistant');
+    const expired = panel.locator(`[data-seq="${alreadyExpired.seq}"]`);
+    await expect(expired).toContainText('读取授权已过期');
+    await expect(expired.getByRole('button', { name: '批准执行' })).toBeDisabled();
+    await expect(page.locator('html')).toHaveClass(/light/);
+    await test.info().attach('浅色过期批准卡', { body: await expired.screenshot(), contentType: 'image/png' });
+    expect(mock.requests).toHaveLength(0);
+
+    const cancelled = await sendTurn(page, '查电脑并取消');
+    await cancelled.getByRole('button', { name: '选择查询设备' }).click();
+    const chooser = page.getByRole('dialog', { name: '选择查询设备' });
+    await chooser.getByRole('button', { name: '取消', exact: true }).press('Enter');
+    await expect(cancelled).toContainText('已取消');
+    expect(mock.requests.at(-1)?.body).toMatchObject({ cancel: true, waitId: expect.any(String) });
+
+    const reject = mock.add('待拒绝的合成读取', { kind: 'device', answer: '', offlineReadable: false });
+    mock.advance(reject.seq, 'awaiting_approval', { grant: mock.approval(reject.seq) });
+    const rejected = panel.locator(`[data-seq="${reject.seq}"]`);
+    await rejected.getByRole('button', { name: '拒绝', exact: true }).click();
+    await expect(rejected).toContainText('已拒绝本次读取');
+
+    const conflict = mock.add('另一端更新的合成读取', { kind: 'device', answer: '', offlineReadable: false });
+    mock.advance(conflict.seq, 'awaiting_approval', { grant: mock.approval(conflict.seq) });
+    mock.conflictNext({ code: 'PERSONAL_STATE_CHANGED', state: 'reconciling', reasonCode: 'APPROVAL_REVOKED' });
+    const changed = panel.locator(`[data-seq="${conflict.seq}"]`);
+    await changed.getByRole('button', { name: '批准执行' }).click();
+    await expect(changed).toContainText('读取授权已撤销');
+    await expect(changed).toContainText('执行结果待核实');
+    await expect(changed.getByRole('button', { name: '批准执行' })).toHaveCount(0);
+    await expect(panel.getByRole('alert').filter({ hasText: '状态已更新' })).toBeVisible();
+    await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === '/api/personal'),
+      page.evaluate(() => window.dispatchEvent(new Event('online'))),
+    ]);
+    expect(mock.requests.filter(({ path }) => path === '/reads/' + conflict.seq + '/decision')).toHaveLength(1);
+    await mock.attach('过期与冲突');
+  });
+
+  test('输入工具创建一次提醒和周期检查，取消携带版本', async ({ page }) => {
+    const mock = await mockPersonal(page);
+    await enter(page);
+    const panel = page.getByTestId('personal-assistant');
+    await panel.getByTestId('personal-tools').click();
+    await page.getByRole('dialog', { name: '输入工具' }).getByRole('button', { name: '定时', exact: true }).click();
+    const form = page.getByRole('dialog', { name: '定时' });
+    await expect(form).toContainText('Asia/Shanghai');
+    await form.getByLabel('定时内容').fill('合成提醒内容');
+    await form.getByLabel(/首次执行时间/).fill('2031-01-31T08:30');
+    await form.getByRole('button', { name: '创建定时' }).click();
+    await expect(form.getByRole('article').filter({ hasText: '合成提醒内容' })).toContainText('仅一次');
+    await form.getByLabel('定时类型').selectOption('check');
+    await form.getByLabel('定时内容').fill('合成周期检查');
+    await form.getByLabel('重复', { exact: true }).selectOption('month');
+    await form.getByLabel('重复间隔').fill('2');
+    await form.getByRole('button', { name: '创建定时' }).click();
+    const periodic = form.getByRole('article').filter({ hasText: '合成周期检查' });
+    await expect(periodic).toContainText('每 2 个月');
+    await periodic.getByRole('button', { name: '取消定时' }).click();
+    await expect(periodic).toContainText('已取消');
+    await expect(periodic.getByRole('button', { name: '取消定时' })).toHaveCount(0);
+    expect(mock.requests).toMatchObject([
+      { path: '/schedules', contract: '2', body: { requestKey: expect.any(String), firstAt: '2031-01-31T00:30:00.000Z',
+        timeZone: 'Asia/Shanghai', repeat: null, intent: { kind: 'remind', text: '合成提醒内容' } } },
+      { path: '/schedules', contract: '2', body: { requestKey: expect.any(String), repeat: { unit: 'month', step: 2 },
+        intent: { kind: 'check', question: '合成周期检查' } } },
+      { path: '/schedules/schedule-2/cancel', contract: '2', body: { expectedRevision: 1 } },
+    ]);
+    await form.press('Escape');
+    mock.add('合成定时提醒', { kind: 'schedule', answer: notification, offlineReadable: false });
+    await expect(panel.getByText(notification)).toBeVisible();
+    await mock.attach('定时创建与取消');
+  });
+
+  test('旧接口保留原话、引用和发送形状', async ({ page }) => {
+    const mock = await mockPersonal(page, 1);
+    const old = mock.add('旧接口合成原话');
+    await enter(page);
+    const panel = page.getByTestId('personal-assistant');
+    await expect(panel.getByRole('button', { name: '活动事项' })).toHaveCount(0);
+    await panel.getByRole('button', { name: '查原话' }).click();
+    const dialog = page.getByRole('dialog', { name: '查原话' });
+    await dialog.getByLabel('关键词').fill(old.question);
+    await dialog.getByRole('button', { name: '查找', exact: true }).click();
+    await dialog.getByRole('button', { name: new RegExp(old.question) }).click();
+    await dialog.getByRole('button', { name: '引用到下一条消息' }).click();
+    await sendTurn(page, '引用上一条继续聊');
+    expect(mock.requests.at(-1)).toMatchObject({ path: '/send', body: { quote: old.seq }, contract: undefined });
+    expect(mock.pointReads).toHaveLength(0);
+    await mock.attach('旧接口兼容');
+  });
+});

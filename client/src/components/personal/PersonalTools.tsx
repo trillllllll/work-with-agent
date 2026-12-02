@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '@/lib/api.js';
@@ -12,7 +12,7 @@ import {
   type HarnessProject,
   type ProjectComputer,
 } from '@/components/workspace/HarnessProjectPicker.js';
-import type { Turn } from './PersonalPage.js';
+import { contractPost, personalPath, type Turn } from './personal-contract.js';
 
 export type Tool = 'originals' | 'facts' | 'device';
 type Fact = {
@@ -33,10 +33,10 @@ type Project = {
   online: boolean;
   supported: boolean;
 };
-export const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
 export function PersonalTools({
   tool,
   line,
+  v2,
   draft,
   sourceSeq,
   close,
@@ -46,6 +46,7 @@ export function PersonalTools({
 }: {
   tool: Tool;
   line: string;
+  v2: boolean;
   draft: string;
   sourceSeq?: number;
   close: () => void;
@@ -72,9 +73,10 @@ export function PersonalTools({
     [length, setLength] = useState(512);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const inFlight = useRef(false);
   const storageKey = 'dovun.personal.operation:' + line + ':' + tool;
   const [pending, setPending] = useState<PendingTool | null>(() =>
-    JSON.parse(sessionStorage.getItem(storageKey) ?? 'null'),
+    v2 && tool === 'device' ? null : JSON.parse(sessionStorage.getItem(storageKey) ?? 'null'),
   );
   const facts = useQuery({
     queryKey: ['personal', line, 'facts', factCursor],
@@ -102,7 +104,8 @@ export function PersonalTools({
     enabled: tool === 'device',
   });
   async function perform(action: () => Promise<void>) {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError('');
     try {
@@ -110,18 +113,19 @@ export function PersonalTools({
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
   async function submit(route: string, body: Record<string, unknown>) {
     const operation = pending ?? { route, body, requestKey: crypto.randomUUID() };
     if (pending && (route !== pending.route || JSON.stringify(body) !== JSON.stringify(pending.body))) return;
-    sessionStorage.setItem(storageKey, JSON.stringify(operation));
+    if (!v2 || tool !== 'device') sessionStorage.setItem(storageKey, JSON.stringify(operation));
     setPending(operation);
     try {
       await api(
-        '/api/personal/' + route + '?line=' + encodeURIComponent(line),
-        post({ ...body, requestKey: operation.requestKey }),
+        personalPath('/' + route, line),
+        contractPost({ ...body, requestKey: operation.requestKey }, v2),
       );
       sessionStorage.removeItem(storageKey);
       setPending(null);
@@ -318,10 +322,10 @@ export function PersonalTools({
               }))}
               computers={projects.data?.computers ?? []}
               browse={(nodeId, path) =>
-                api('/api/personal/directories/browse?line=' + line, post({ nodeId, path }))
+                api(personalPath('/directories/browse', line), contractPost({ nodeId, path }, v2))
               }
               selectDirectory={(nodeId, path) =>
-                api('/api/personal/directories/select?line=' + line, post({ nodeId, path }))
+                api(personalPath('/directories/select', line), contractPost({ nodeId, path }, v2))
               }
             />
             {project && <p className="break-all text-xs text-muted-foreground">{project.path}</p>}
