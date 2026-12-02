@@ -1,3 +1,4 @@
+import { completeAutoMemoryTurn } from '../application/auto-memory-chat.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Approval, AgentRun } from '@prisma/client';
 import { DomainError } from '../domain/task.js';
@@ -136,9 +137,17 @@ async function executeDecision(approvalId: string, token: string, requestId: str
     if (envelope.runId && approval.conversationId) {
       const [run, conversation] = await Promise.all([tx.agentRun.findUnique({ where: { id: envelope.runId } }), tx.conversation.findUnique({ where: { id: approval.conversationId } })]);
       if (run && conversation?.activeRunId === run.id && run.state === 'waiting_approval') {
-        const cursor = JSON.parse(run.cursorJson) as { schemaVersion: 1; phase: string; round: number; budgetEndRound: number; assistantMessageId: string | null; nextToolIndex: number };
-        await tx.agentRun.update({ where: { id: run.id }, data: { state: 'queued', pauseReason: null, cursorJson: JSON.stringify({ ...cursor, phase: 'model', round: cursor.round + 1, nextToolIndex: 0 }), updatedAt: timestamp } });
-        resumed = true;
+        const cursor = JSON.parse(run.cursorJson) as { schemaVersion: 1; phase: string; round: number; budgetEndRound: number; assistantMessageId: string | null; nextToolIndex: number; subscriptionTurnId?: string };
+        if (cursor.subscriptionTurnId) {
+          // Approval completes the requested action. A later model turn needs a new live send.
+          await tx.agentRun.update({ where: { id: run.id }, data: { state: 'completed', completedAt: timestamp, updatedAt: timestamp } });
+          await tx.conversation.update({ where: { id: run.conversationId }, data: { activeRunId: null, updatedAt: timestamp } });
+          await appendRunEvent(tx, run.id, 'run_state', { type: 'run_state', runId: run.id, state: 'completed', conversationId: run.conversationId });
+          await completeAutoMemoryTurn(run.sourceUserMessageId, timestamp, tx);
+        } else {
+          await tx.agentRun.update({ where: { id: run.id }, data: { state: 'queued', pauseReason: null, cursorJson: JSON.stringify({ ...cursor, phase: 'model', round: cursor.round + 1, nextToolIndex: 0 }), updatedAt: timestamp } });
+          resumed = true;
+        }
       }
     }
     await appendRunEvent(tx, envelope.runId, 'approval_resolved', { type: 'approval_resolved', approvalId, status: 'executed', changeId: outcome.changeId });

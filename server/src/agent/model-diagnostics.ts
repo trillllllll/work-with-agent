@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { MODEL_CALL_ID_PATTERN } from '../domain/assistant-failure.js';
+import { classifyKimiLimit, type KimiLimit } from '../domain/kimi-code.js';
 
 /**
  * Structured diagnostics for the model HTTP boundary.
@@ -64,10 +65,10 @@ export function upstreamRequestId(headers: Headers) {
   return undefined;
 }
 
-export type SafeUpstreamError = { bodyState: 'json' | 'not_json' | 'too_large' | 'empty' | 'unreadable'; code?: string; type?: string; param?: string };
+export type SafeUpstreamError = { bodyState: 'json' | 'not_json' | 'too_large' | 'empty' | 'unreadable'; code?: string; type?: string; param?: string; kimiLimit?: KimiLimit };
 
 /** Reads at most ERROR_BODY_LIMIT bytes and keeps only whitelisted identifier fields. */
-export async function readSafeUpstreamError(response: Response): Promise<SafeUpstreamError> {
+export async function readSafeUpstreamError(response: Response, provider?: 'kimi-code'): Promise<SafeUpstreamError> {
   if (!response.body) return { bodyState: 'empty' };
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -87,18 +88,24 @@ export async function readSafeUpstreamError(response: Response): Promise<SafeUps
   } catch { return { bodyState: 'unreadable' }; } finally { clearTimeout(timer); }
   if (!size) return { bodyState: 'empty' };
   let parsed: unknown;
-  try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return { bodyState: 'not_json' }; }
+  const text = Buffer.concat(chunks).toString('utf8');
+  const kimi429 = provider === 'kimi-code' && response.status === 429;
+  try { parsed = JSON.parse(text); } catch {
+    const kimiLimit = kimi429 ? classifyKimiLimit(text) : undefined;
+    return { bodyState: 'not_json', ...(kimiLimit && { kimiLimit }) };
+  }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { bodyState: 'not_json' };
   const root = parsed as Record<string, unknown>;
   // Recognized formats: OpenAI-compatible `{ error: { type, code, param } }`,
   // Anthropic-style `{ type: 'error', error: { type } }`, and gateways that put
-  // `{ code, type }` at the top level. Message fields are never read.
+  // `{ code, type }` at the top level. Never expose free-form provider messages.
   const nested = root.error && typeof root.error === 'object' && !Array.isArray(root.error) ? root.error as Record<string, unknown> : undefined;
   const source = nested ?? root;
   const code = safeCode(source.code);
   const type = safeTag(source.type);
   const param = safe(source.param, SAFE_PARAM);
-  return { bodyState: 'json', ...(code ? { code } : {}), ...(type ? { type } : {}), ...(param ? { param } : {}) };
+  const kimiLimit = kimi429 ? classifyKimiLimit(source.message, code, type) : undefined;
+  return { bodyState: 'json', ...(code ? { code } : {}), ...(type ? { type } : {}), ...(param ? { param } : {}), ...(kimiLimit && { kimiLimit }) };
 }
 
 type SummaryMessage = { role: string; content: unknown; tool_calls?: Array<{ id?: string }>; tool_call_id?: string };

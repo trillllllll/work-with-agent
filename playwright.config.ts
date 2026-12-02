@@ -52,7 +52,7 @@ export default defineConfig({
       env: { MOCK_OPENAI_PORT: mockPort },
     },
     {
-      command: 'node e2e/prepare-db.mjs && node --import tsx server/src/index.ts',
+      command: 'node e2e/prepare-db.mjs && node --import ./e2e/mock-kimi-code.mjs --import tsx server/src/index.ts',
       url: `http://127.0.0.1:${apiPort}/api/v1/auth/session`,
       reuseExistingServer: false,
       timeout: 120_000,

@@ -19,12 +19,13 @@ const PREFIX = '/api/v1/sync/relay';
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const cacheLimit = 24 * 1024 * 1024;
 const previewAcknowledgement = /^\/api\/messages\/[^/%]+\/block-preview$/;
-const ownerFamilies = /^\/api\/(?:chat(?:\/|$)|conversations(?:\/|$)|agent(?:\/|$)|orchestrations(?:\/|$)|nodes(?:\/|$)|worktrees(?:\/|$)|worktree-cleanups(?:\/|$)|project-bindings(?:\/|$)|projects(?:\/|$)|skills(?:\/|$)|focus-sessions(?:\/|$)|stats(?:\/|$)|changes(?:\/|$)|plan(?:\/|$)|settings(?:$|\/(?:html-blocks|image-search|web-search|api-key)(?:\/|$))|v1\/(?:sync\/archive|assistant\/sources|commands|proposals|knowledge|library|learning|handoffs|runs|runners|artifacts|connections|reviews|plan)(?:\/|$))/;
+const ownerFamilies = /^\/api\/(?:conversations(?:\/|$)|agent(?:\/|$)|orchestrations(?:\/|$)|nodes(?:\/|$)|worktrees(?:\/|$)|worktree-cleanups(?:\/|$)|project-bindings(?:\/|$)|projects(?:\/|$)|skills(?:\/|$)|focus-sessions(?:\/|$)|stats(?:\/|$)|changes(?:\/|$)|plan(?:\/|$)|settings(?:$|\/(?:html-blocks|image-search|web-search|api-key)(?:\/|$))|v1\/(?:sync\/archive|assistant\/sources|commands|proposals|knowledge|library|learning|handoffs|runs|runners|artifacts|connections|reviews|plan)(?:\/|$))/;
+const chatFamily = /^\/api\/chat(?:\/|$)/i;
 const personalFamily = /^\/api\/personal(?:\/|$)/i;
 const pluginFamily = /^\/api\/plugins(?:\/|$)/i;
-// Match Express casing for personal, plugin and reply-style routes at both ends of the relay.
+// Match Express casing for chat, personal, plugin and reply-style routes at both ends of the relay.
 function isOwnerRoute(path: string) {
-  return ownerFamilies.test(path) || personalFamily.test(path) || pluginFamily.test(path) || /^\/api\/settings\/reply-style(?:\/(?:work|study))?\/?$/i.test(path);
+  return ownerFamilies.test(path) || chatFamily.test(path) || personalFamily.test(path) || pluginFamily.test(path) || /^\/api\/settings\/reply-style(?:\/(?:work|study))?\/?$/i.test(path);
 }
 const taskExtras = /^\/api\/tasks\/[^/]+\/(?:images(?:\/[^/]+)?|ai-history|activity|topic-history)$/;
 const scopedFamilies = /^\/api\/v1\/(?:tasks|topics|tags|changes|commands|proposals|knowledge|library|learning|handoffs|runs|runners|artifacts|plan|identity|tools)(?:\/|$)|^\/api\/v1\/trash\/tasks(?:\/|$)/;
@@ -45,7 +46,7 @@ export function isIndependentLearningWrite(method: string, path: string) {
 /** The composer's pre-send estimate is a POST that only reads. It must not wait for,
  * be refused by, or trigger task synchronization the way a real chat send does. */
 export function isReadOnlyRelayPost(method: string, path: string) {
-  return method === 'POST' && path === '/api/chat/context-preview';
+  return method === 'POST' && /^\/api\/chat\/context-preview\/?$/i.test(path);
 }
 /** Stopping an existing cloud run must not wait for unrelated task edits. */
 function isCloudRunStop(method: string, path: string) {
@@ -127,6 +128,10 @@ export async function relayBoundWorkspace(req: Request, res: Response, next: Nex
     if (!bearer) { await requireOwner(req); ownerAuthenticated = true; }
     if (personalFamily.test(path) && !binding.workspaceId) throw new DomainError('WORKSPACE_CHANGED', '工作区身份已变化，本机待同步修改已保留', 409);
     if (modelSettings === 'unsupported') throw new DomainError('MODEL_SETTINGS_ROUTE_UNSUPPORTED', '配对后的模型设置只支持已开放的云端操作', 405);
+    // Older hubs may ignore an unknown chat field and use their metered default.
+    if (req.method === 'POST' && /^\/api\/chat\/?$/i.test(path) && req.body?.subscriptionProfileId) {
+      throw new DomainError('KIMI_INTERACTIVE_ONLY', '请直接登录工作区，在助手中使用个人套餐', 409);
+    }
     const sendsBody = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     const writing = sendsBody && !isReadOnlyRelayPost(req.method, path);
     const requiresTaskSync = writing && !bearer && modelSettings !== 'hub'
