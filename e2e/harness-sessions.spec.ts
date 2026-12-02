@@ -444,6 +444,18 @@ test('opens a project DSH history on a phone and continues its original session'
     await mkdir(project);
     const threadId = 'session-dsh_mac_original';
     const home = join(root, 'dsh-home');
+    const saveGate = join(root, 'save-gate');
+    const catalogGate = join(root, 'catalog-gate');
+    const catalogFile = join(root, 'model-rows.json');
+    const option = (provider: string, id: string, label: string, efforts = ['low', 'high'], defaultEffort = 'high') => ({
+      value: JSON.stringify([provider, id]), label, provider: provider === 'stub' ? 'Stub' : 'First Group', efforts, defaultEffort,
+    });
+    const firstGroup = Array.from({ length: 16 }, (_, index) => option('first', String(index), 'First Model ' + index));
+    const stubGroup = Array.from({ length: 16 }, (_, index) => option('stub', String(index), 'Stub Model ' + index));
+    const modelRows = [...firstGroup, option('first', 'shared', 'Shared Route'), option('stub', 'stub-model', 'Stub Model'),
+      option('stub', 'shared', 'Shared Route'), ...stubGroup, option('stub', 'stub-lite', 'Stub Lite', ['low', 'high'], 'low')];
+    const modelNames = modelRows.map(({ label, provider }) => label === 'Shared Route' ? label + ' (' + provider + ')' : label);
+    await writeFile(catalogFile, JSON.stringify(modelRows));
     // A conversation the DSH desktop app wrote earlier, in its own on-disk layout.
     const nativeDirectory = writeSession(home, { cwd: project, id: threadId, title: 'Mac 上的原 DSH 对话', lastPromptAt: Date.now(), records: [
       { type: 'session', version: 4, id: threadId, createdAt: Date.now(), cwd: project, isSeeded: false, delegationDepth: 0 },
@@ -452,13 +464,18 @@ test('opens a project DSH history on a phone and continues its original session'
       { type: 'assistant/message', data: { turn: 1, step: 1, message: { id: 'assistant-original', role: 'assistant', content: [{ type: 'text', text: '原 DSH 历史回复' }] } } },
       { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
     ] });
+    const otherThread = 'session-dsh_other';
+    writeSession(home, { cwd: project, id: otherThread, title: '另一条 DSH 对话', lastPromptAt: Date.now() - 1, records: [
+      { type: 'session', version: 4, id: otherThread, createdAt: Date.now(), cwd: project, isSeeded: false, delegationDepth: 0 },
+    ] });
     const node = await data<{ node: { id: string }; token: string }>(await request.post('/api/nodes', { data: { name: 'DSH 测试 Mac' } }));
     nodeId = node.node.id;
     agent = spawn(process.execPath, ['--import', 'tsx', resolve('server/src/node-agent/index.ts'), '--server', process.env.E2E_API_URL!,
       '--roots', root, '--data', join(root, 'node')], { stdio: 'ignore', env: {
       ...harnessFixtureEnvironment(root), DOVUN_NODE_TOKEN: node.token,
       DOVUN_DSH_BIN: resolve('server/test/stub-dsh-acp.mjs'), DSH_HOME: home, HARNESS_TEST_DSH_STORE: join(root, 'dsh-store.json'),
-      HARNESS_TEST_DSH_PROMPT_FAILURE: 'reject',
+      HARNESS_TEST_DSH_PROMPT_FAILURE: 'reject', HARNESS_TEST_DSH_SAVE_GATE: saveGate,
+      HARNESS_TEST_DSH_CATALOG: catalogGate, HARNESS_TEST_DSH_MODEL_ROWS: catalogFile,
     } });
     const phone = await context.newPage();
     await phone.goto(listUrl);
@@ -470,6 +487,67 @@ test('opens a project DSH history on a phone and continues its original session'
     await expect(chat.locator('header [role=status]')).toHaveText('已连接', { timeout: 15_000 });
     const timeline = chat.getByRole('list', { name: '会话消息', exact: true });
     await expect(timeline.getByText('原 DSH 历史回复', { exact: true })).toBeVisible();
+    const settingsButton = chat.getByRole('button', { name: '会话设置' });
+    await settingsButton.tap();
+    const settings = phone.getByRole('dialog', { name: '会话设置', exact: true });
+    const modelList = settings.getByRole('radiogroup', { name: '模型', exact: true });
+    const refreshSettings = settings.getByRole('button', { name: '刷新会话设置' });
+    const currentModel = modelList.getByRole('radio', { name: 'Stub Model', exact: true });
+    const lite = settings.getByRole('radio', { name: 'Stub Lite', exact: true });
+    const saveSettings = settings.getByRole('button', { name: '保存设置' });
+    const scrollTop = () => modelList.evaluate((group) => group.parentElement!.parentElement!.scrollTop);
+    const expectModelInList = async (row: ReturnType<Page['getByRole']>) => {
+      await expect.poll(() => row.evaluate((item) => {
+        const scroller = item.closest('[role=radiogroup]')!.parentElement!.parentElement!;
+        const list = scroller.getBoundingClientRect();
+        const bounds = item.getBoundingClientRect();
+        return bounds.top >= list.top - 1 && bounds.bottom <= list.bottom + 1;
+      })).toBe(true);
+    };
+    await expect(settings.getByText('本机暂未返回可用模型。')).toBeVisible();
+    await expect(modelList).toHaveCount(0);
+    await expect(refreshSettings).toBeEnabled();
+    await writeFile(catalogGate, 'ready');
+    await refreshSettings.tap();
+    await expect(lite).toBeEnabled();
+    await expect(modelList.getByRole('radio')).toHaveText(modelNames);
+    await expect(currentModel).toBeChecked();
+    await expectModelInList(currentModel);
+    expect(await scrollTop()).toBeGreaterThan(0);
+    await expect(currentModel).not.toBeFocused();
+    await modelList.evaluate((group) => { group.parentElement!.parentElement!.scrollTop = 0; });
+    await refreshSettings.tap();
+    await expect(lite).toBeEnabled();
+    expect(await scrollTop()).toBe(0);
+    await lite.tap();
+    expect(readRecords(nativeDirectory).filter((row) => row.type === 'model/selection')).toHaveLength(0);
+    await writeFile(saveGate, 'model');
+    await saveSettings.tap();
+    await expect(settings.getByText('DSH 未接受所选模型，请刷新会话设置后重试', { exact: true })).toBeVisible();
+    await expect(lite).toBeChecked();
+    await expect(settings.getByText('已保存会话设置', { exact: true })).toHaveCount(0);
+    expect(readRecords(nativeDirectory).filter((row) => row.type === 'model/selection')).toHaveLength(0);
+    await rm(saveGate);
+    await saveSettings.tap();
+    await expect(settings.getByText('已保存会话设置', { exact: true })).toBeVisible();
+    expect(readRecords(nativeDirectory).filter((row) => row.type === 'model/selection').at(-1)).toMatchObject({ data: { model: 'stub-lite' } });
+    expect(readRecords(nativeDirectory).filter((row) => row.type === 'user/message')).toHaveLength(1);
+    await phone.reload();
+    await expect(settingsButton).toContainText('Stub Lite');
+    const originalUrl = phone.url();
+    await phone.goto(listUrl + '&harness=dsh');
+    await conversationRow(phone, '另一条 DSH 对话').tap();
+    await expect(settingsButton).toContainText('Stub Model');
+    await phone.goto(originalUrl);
+    await expect(settingsButton).toContainText('Stub Lite');
+    await settingsButton.tap();
+    await expect(lite).toBeEnabled();
+    await expect(modelList.getByRole('radio')).toHaveText(modelNames);
+    await expect(lite).toBeChecked();
+    await expectModelInList(lite);
+    await expect(lite).not.toBeFocused();
+    await phone.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
     // 用量入口复用 AI 助手的上下文环：名称是「查看上下文统计 · 当前值」，未报告用量时为「—」。
     const contextUsage = chat.getByRole('button', { name: /^查看上下文统计 · / });
     await expect(contextUsage).toHaveAccessibleName('查看上下文统计 · —');
@@ -510,9 +588,17 @@ test('opens a project DSH history on a phone and continues its original session'
     await expect(chat.locator('header [role=status]')).toHaveText('已连接');
     const nativeIds: string[] = readRecords(nativeDirectory)
       .filter((record: { type: string }) => record.type === 'user/message')
-      .map((record: { data: { id: string } }) => record.data.id);
+      .map((record) => String(record.data.id));
     expect(nativeIds).toEqual(['user-original', expect.stringMatching(/^user_/), expect.stringMatching(/^user_/)]);
     expect(new Set(nativeIds).size).toBe(3);
+    expect(readRecords(nativeDirectory).filter((row) => row.type === 'request/header')).toEqual([
+      expect.objectContaining({ data: { header: { provider: 'stub', model: 'stub-lite', reasoningEffort: 'high' } } }),
+      expect.objectContaining({ data: { header: { provider: 'stub', model: 'stub-lite', reasoningEffort: 'high' } } }),
+    ]);
+    await composer.fill('fixture model failure native');
+    await chat.getByRole('button', { name: '发送', exact: true }).tap();
+    const reason = 'DSH 当前轮执行失败 · HTTP 503 · model_not_found · no available channel under group default · 模型服务出错 (SERVER)';
+    await expect(timeline.getByText(reason, { exact: true })).toBeVisible();
     const live = await data<{ threadId: string; snapshot: HarnessSnapshot }>(await request.get(apiUrl + '/' + id + '?timeline=1'));
     expect(live.threadId).toBe(threadId);
     const historyPath = apiUrl + '/' + id + '/history';
@@ -526,6 +612,9 @@ test('opens a project DSH history on a phone and continues its original session'
     await expect(timeline.getByText('原 DSH 历史回复', { exact: true })).toBeVisible();
     await expect(prompt).toHaveCount(2);
     await expect(answer).toHaveCount(2);
+    await expect(timeline.getByText(reason, { exact: true })).toBeVisible();
+    expect(history.view.turns?.at(-1)).toMatchObject({ status: 'failed', error: reason });
+    expect(JSON.stringify(history)).not.toMatch(/fixture-secret|fixture-stack/);
     await expect(timeline.getByText('fixture prompt failure', { exact: true })).toHaveCount(0);
     for (const turnId of nativeIds.slice(1)) {
       const liveRows = live.snapshot.view.messages.filter((item) => item.turnId === turnId);

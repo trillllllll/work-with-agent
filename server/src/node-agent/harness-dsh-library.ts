@@ -5,7 +5,8 @@ import { promisify } from 'node:util';
 import { assertAllowed } from './git.js';
 import { asObject, CodexRejected } from './harness-codex.js';
 import { codexItems, codexText, projectCodexHistory } from './harness-history.js';
-import { dshProjectionDir, dshSessionsDir } from './harness-dsh-client.js';
+import { DSH_HOME, dshProjectionDir, dshSessionsDir } from './harness-dsh-client.js';
+import { dshFailure, readDshFailure } from './harness-dsh-failure.js';
 import { decodeFirstZstdFrame, decodeZstd } from './harness-dsh-zstd.js';
 import type { HarnessCatalogThread, HarnessReadTask, HarnessView } from './harness-protocol.js';
 
@@ -22,7 +23,7 @@ type DshLibraryPage =
   | HarnessCatalogThread
   | { view: HarnessView; nextCursor: string | null };
 type Row = Record<string, unknown>;
-type TurnDraft = { id: string; status: string; items: Row[] };
+type TurnDraft = { id: string; status: string; items: Row[]; dshFailure?: ReturnType<typeof dshFailure> };
 type DshThread = HarnessCatalogThread & { id: string; directory: string; file: string; cwd: string };
 
 /** dsh names each project directory after its path. The mapping is lossy, so the header's cwd still decides membership. */
@@ -254,7 +255,11 @@ export function dshTurns(records: Row[], busy: boolean, cwd = ''): TurnDraft[] {
       turn.items[index] = { ...turn.items[index], status: output.failed || data.error !== undefined ? 'failed' : 'completed',
         aggregatedOutput: output.text };
     } else if (record.type === 'turn/end') {
-      turn.status = statusOf(asObject(data.reason).kind);
+      const reason = asObject(data.reason);
+      turn.status = statusOf(reason.kind);
+      if (turn.status === 'failed') {
+        turn.dshFailure = reason.kind === 'blocked' ? { code: 'BLOCKED' } : dshFailure(reason.error ?? reason.failure);
+      }
     }
   }
   const last = turns.at(-1);
@@ -265,7 +270,7 @@ export function dshTurns(records: Row[], busy: boolean, cwd = ''): TurnDraft[] {
 const cache = new Map<string, { stamp: string; turns: TurnDraft[] }>();
 
 /** Reads a session's own log. Pages are turn slices from the newest end, so the cursor is the oldest turn's position. */
-export async function readDshTurns(threadId: string, cwd: string, cursor: string | null, limit: number, ownsSession = false) {
+export async function readDshTurns(threadId: string, cwd: string, cursor: string | null, limit: number, ownsSession = false, dataDir?: string) {
   const found = await locate(threadId, cwd);
   if (!found) throw new CodexRejected('找不到 DSH 原会话，无法恢复');
   const info = await stat(found.file);
@@ -282,14 +287,19 @@ export async function readDshTurns(threadId: string, cwd: string, cursor: string
   const end = cursor ? Number(cursor) : entry.turns.length;
   if (!Number.isInteger(end) || end < 0 || end > entry.turns.length) throw new CodexRejected('历史页已变化，请从最新一页重新读取');
   const start = Math.max(0, end - limit);
-  const data = entry.turns.slice(start, end).reverse();
+  const page = entry.turns.slice(start, end).reverse();
+  const data = dataDir ? await Promise.all(page.map(async (turn): Promise<TurnDraft> => {
+    if (turn.status === 'completed') return turn;
+    const saved = await readDshFailure(dataDir, DSH_HOME(), cwd, threadId, turn.id);
+    return saved ? { ...turn, status: 'failed', dshFailure: { ...saved, ...turn.dshFailure } } : turn;
+  })) : page;
   if (end === entry.turns.length && data[0]?.status === 'inProgress' && !ownsSession && !await lockHeld(found.directory)) {
     data[0] = { ...data[0], status: 'interrupted' };
   }
   return { data, nextCursor: start > 0 ? String(start) : null };
 }
 
-export async function readDshLibrary(task: Exclude<HarnessReadTask, { kind: 'files' }>, roots: string[]): Promise<DshLibraryPage> {
+export async function readDshLibrary(task: Exclude<HarnessReadTask, { kind: 'files' }>, roots: string[], dataDir?: string): Promise<DshLibraryPage> {
   if (task.kind === 'index') {
     const { page, nextCursor } = pageOf(await allowedIndex(roots), task.cursor);
     return { threads: page.map((thread) => ({ ...summary(thread), cwd: thread.cwd, name: (basename(thread.cwd) || thread.cwd).slice(0, 255) })), nextCursor };
@@ -308,7 +318,7 @@ export async function readDshLibrary(task: Exclude<HarnessReadTask, { kind: 'fil
   if (task.kind === 'thread') return summary(thread);
   // Use a smaller page when the full one would exceed what the server accepts in one read.
   for (let limit = 12; limit >= 1; limit = Math.floor(limit / 2)) {
-    const page = await readDshTurns(task.threadId, cwd, task.cursor, limit);
+    const page = await readDshTurns(task.threadId, cwd, task.cursor, limit, false, dataDir);
     const { view } = await projectCodexHistory(page.data, cwd, roots, false, false, undefined, 'dsh');
     const result = { view, nextCursor: page.nextCursor };
     if (Buffer.byteLength(JSON.stringify(result)) <= 6_000_000) return result;

@@ -5,6 +5,7 @@ import { exclusiveDataGuard } from '../shared/data-guard.js';
 import { asObject, CodexRejected, type HarnessNotification, type HarnessRuntime } from './harness-codex.js';
 import { ClaudeHarnessRuntime } from './harness-claude.js';
 import { OpenCodeHarnessRuntime } from './harness-opencode.js';
+import { DshHarnessRuntime } from './harness-dsh.js';
 import { ZCodeHarnessRuntime } from './harness-zcode.js';
 import { zcodeStreamEvents } from './harness-zcode-live.js';
 import { harnessInstanceId, openHarnessRuntime } from './harness-runtimes.js';
@@ -97,7 +98,7 @@ export class HarnessController {
   private attaching: { threadId: string; notifications: Notification[] } | null = null;
   private lastWork = Date.now();
 
-  constructor(dataDir: string, nodeKey: string, private readonly roots: string[], private readonly sync: Sync,
+  constructor(private readonly dataDir: string, nodeKey: string, private readonly roots: string[], private readonly sync: Sync,
     private readonly library = false, private readonly harness: HarnessKind = 'codex') {
     this.directory = resolve(dataDir, 'harness', digest(nodeKey));
   }
@@ -194,7 +195,7 @@ export class HarnessController {
       if (binding && !this.stopped) void this.sync(binding.sessionId, { type: 'unavailable', epoch: binding.epoch, error: '本机会话已断开' }).catch(() => undefined);
     };
     this.opening = openHarnessRuntime(this.harness, {
-      cwd, notify: notification, disconnected, modelProvider, shared, settingsEnabled: this.settingsEnabled,
+      cwd, dataDir: this.dataDir, notify: notification, disconnected, modelProvider, shared, settingsEnabled: this.settingsEnabled,
       permissionsEnabled: () => this.permissionsEnabled, advancedPermissions: () => this.advancedPermissions,
       replaceHistory: (id, view) => this.replaceZCodeHistory(id, view),
       replaceLive: (id, view, clients) => this.replaceLiveZCodeView(id, view, clients),
@@ -484,7 +485,7 @@ export class HarnessController {
       if (command.operation === 'send' && binding.openCodeQueueOverride) throw new CodexRejected('请等待原会话的排队设置恢复后发送');
     }
     if ('expectedSettingsRevision' in command && binding.settings?.revision !== command.expectedSettingsRevision
-        && !(app instanceof OpenCodeHarnessRuntime && command.operation === 'configure' && !Object.keys(command.changes).length)) {
+        && !(command.operation === 'configure' && (app instanceof OpenCodeHarnessRuntime || app instanceof DshHarnessRuntime && command.nativeConfirmed) && !Object.keys(command.changes).length)) {
       throw new CodexRejected('会话设置已变更，请刷新后重试');
     }
     if (requiresAdvancedPermissions(binding.settings) && (command.operation === 'send' || command.operation === 'enqueue' || command.operation === 'rerun')
@@ -498,7 +499,9 @@ export class HarnessController {
       if (!this.advancedPermissions && requiresAdvancedPermissions(command.changes)) {
         throw new CodexRejected('此权限模式需要新版页面和电脑执行器，请刷新后重试');
       }
-      if (command.nativeConfirmed && !(app instanceof OpenCodeHarnessRuntime)) throw new CodexRejected('本机不支持这个会话操作');
+      if (command.nativeConfirmed && !(app instanceof OpenCodeHarnessRuntime || app instanceof DshHarnessRuntime)) {
+        throw new CodexRejected('本机不支持这个会话操作');
+      }
       if (app instanceof OpenCodeHarnessRuntime) {
         await this.configureOpenCode(app, binding, command);
         return;
@@ -523,8 +526,12 @@ export class HarnessController {
       if (!configuring && (this.harness === 'dsh' || this.harness === 'kimi') && current?.status === 'inProgress') {
         throw new CodexRejected('请等当前轮结束后刷新模型列表');
       }
+      if (app instanceof DshHarnessRuntime && command.nativeConfirmed
+          && Object.keys(command.changes).some((key) => key !== 'model' && key !== 'effort')) {
+        throw new CodexRejected('本机不支持这个会话操作');
+      }
       // Clicking an already-selected model is not a request to change the effective permission selection.
-      if (Object.keys(command.changes).length === 1 && command.changes.model === before.model) {
+      if (!(app instanceof DshHarnessRuntime) && Object.keys(command.changes).length === 1 && command.changes.model === before.model) {
         await writeJson(this.bindingPath, { ...binding, settingsCommand: command.commandId });
         binding.settingsCommand = command.commandId;
         return;
@@ -541,8 +548,21 @@ export class HarnessController {
       if (this.harness === 'codex' && !settings.model && settings.mode !== before.mode) {
         throw new CodexRejected('请先选择模型，再切换工作模式');
       }
-      const view = configuring ? { ...before, ...settings } : await this.settings(app, settings, binding, true);
-      await writeJson(this.bindingPath, { ...binding, settings, settingsCommand: command.commandId });
+      const savesDshModel = app instanceof DshHarnessRuntime && (command.changes.model !== undefined || command.changes.effort !== undefined);
+      if (savesDshModel) {
+        if (!settings.model) throw new CodexRejected('请先选择模型');
+        settings.effort = await app.applyModelSelection(settings.model, settings.effort);
+        if (settings.effort !== before.effort) settings.revision = before.revision + 1;
+      }
+      const view = configuring && !savesDshModel ? { ...before, ...settings } : await this.settings(app, settings, binding, !configuring);
+      if (app instanceof DshHarnessRuntime && command.nativeConfirmed && !configuring && !view.catalogAvailable) {
+        this.emit({ kind: 'settings', settings: view });
+        throw new CodexRejected('暂时读不到 Mac 上的模型列表。');
+      }
+      await writeJson(this.bindingPath, { ...binding, settings, settingsCommand: command.commandId }).catch((error: unknown) => {
+        if (savesDshModel) throw new Error('DSH 会话设置的保存结果待核实，请刷新后重试');
+        throw error;
+      });
       binding.settings = settings;
       binding.settingsCommand = command.commandId;
       this.emit({ kind: 'settings', settings: view });

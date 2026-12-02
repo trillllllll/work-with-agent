@@ -14,6 +14,42 @@ function zcodeModelName(id: string) {
   try { return decodeURIComponent(model); } catch { return model; }
 }
 
+export function HarnessSandboxChoices({ settings, harness, mode, disabled, onChange }: {
+  settings: HarnessSettingsView;
+  harness?: HarnessKind;
+  mode: HarnessSettingsView['mode'];
+  disabled: boolean;
+  onChange: (changes: HarnessSettingsChange) => void;
+}) {
+  const { t } = useTranslation('workspace');
+  const [confirmRevision, setConfirmRevision] = useState<number | null>(null);
+  const choices = settings.sandboxChoices ?? (['readOnly', 'workspace'] as const);
+  const options = {
+    readOnly: { label: t('harness.settings.readOnly') },
+    workspace: { label: t('harness.settings.workspace'), description: t(settings.sandboxChoices ? 'harness.settings.sandboxWorkspaceHint' : 'harness.settings.workspaceHint') },
+    fullAccess: { label: t('harness.settings.fullAccess'),
+      description: t(harness === 'dsh' ? 'harness.settings.dshFullAccessHint' : 'harness.settings.codexFullAccessHint') },
+  };
+  if (!choices.length) return null;
+  return <>
+    <ChoiceList label={t(settings.sandboxChoices ? 'harness.settings.sandbox' : 'harness.settings.permission')} value={settings.permission}
+      options={choices.filter((id) => id !== 'fullAccess' || mode !== 'plan').map((id) => ({ id, ...options[id] }))}
+      onChange={(id) => {
+        const permission = choices.find((value) => value === id);
+        if (permission === 'fullAccess') setConfirmRevision(settings.revision);
+        else if (permission) onChange({ permission });
+      }} disabled={disabled} />
+    {confirmRevision !== null && <ConfirmDialog title={t('harness.settings.fullAccessTitle', { harness: harnessNames[harness ?? 'codex'] })}
+      description={t('harness.settings.fullAccessDescriptions.' + (harness ?? 'codex'))} confirmLabel={t('harness.settings.fullAccessConfirm')}
+      onCancel={() => setConfirmRevision(null)} onConfirm={() => {
+        setConfirmRevision(null);
+        if (!disabled && mode !== 'plan' && confirmRevision === settings.revision && choices.includes('fullAccess')) {
+          onChange({ permission: 'fullAccess' });
+        }
+      }} />}
+  </>;
+}
+
 export function HarnessSettings({ settings, harness, disabled, saving, error, onChange, onForkProvider, trigger = 'toolbar' }: {
   settings: HarnessSettingsView;
   harness?: HarnessKind;
@@ -42,7 +78,6 @@ export function HarnessSettings({ settings, harness, disabled, saving, error, on
   const kimi = harness === 'kimi';
   const opencode = harness === 'opencode';
   const permissionModes = settings.permissionModes;
-  const sandboxChoices = settings.sandboxChoices ?? (['readOnly', 'workspace'] as const);
   const readOnly = settings.permission === 'readOnly' || settings.mode === 'plan';
   const codexFullAccess = settings.permission === 'fullAccess' && !readOnly;
   const fixedApprovalPolicy = readOnly || codexFullAccess;
@@ -51,19 +86,13 @@ export function HarnessSettings({ settings, harness, disabled, saving, error, on
   const showWorkMode = (!claude || !permissionModes) && (settings.planAvailable || mode === 'plan');
   const modeLabel = (id: string) => t('harness.settings.nativeModes.' + id + '.label');
   const chooseFullAccess = (changes: HarnessSettingsChange) => setFullAccess({ changes, revision: settings.revision });
-  const sandboxOptions = {
-    readOnly: { label: t('harness.settings.readOnly') },
-    workspace: { label: t('harness.settings.workspace'), description: t(settings.sandboxChoices ? 'harness.settings.sandboxWorkspaceHint' : 'harness.settings.workspaceHint') },
-    fullAccess: { label: t('harness.settings.fullAccess'),
-      description: t(harness === 'dsh' ? 'harness.settings.dshFullAccessHint' : 'harness.settings.codexFullAccessHint') },
-  };
 
   return <><Dialog onOpenChange={(open) => { if (!open) { setQuery(''); setProvider(''); setFullAccess(null); } }}>
     <DialogTrigger asChild>
       {trigger === 'pill' ? <Button type="button" variant="ghost" size="sm" className="harness-settings-pill"
         aria-label={t('harness.settings.title')} title={modelName} disabled={disabled}>
         {mode === 'plan' ? <ListChecks aria-hidden="true" className="size-3.5" /> : <SlidersHorizontal aria-hidden="true" className="size-3.5" />}
-        <span className="min-w-0 truncate">{(mode === 'plan' ? t('harness.settings.planMode') : sandboxOptions[settings.permission].label) + ' · ' + modelName}</span>
+        <span className="min-w-0 truncate">{t(mode === 'plan' ? 'harness.settings.planMode' : 'harness.settings.' + settings.permission) + ' · ' + modelName}</span>
         <ChevronDown aria-hidden="true" className="size-3" />
       </Button> : <Button type="button" variant="ghost" size="sm"
         className="min-h-11 max-w-[40vw] shrink-0 justify-start gap-1.5 px-2 sm:max-w-56"
@@ -124,14 +153,8 @@ export function HarnessSettings({ settings, harness, disabled, saving, error, on
             {t('harness.settings.permissionModeUnavailable', { mode: modeLabel(settings.permissionMode) })}
           </p>}
         </div> : null}
-        {!zcode && !claude && !grok && !kimi && !opencode && sandboxChoices.length > 0 && <ChoiceList
-          label={t(settings.sandboxChoices ? 'harness.settings.sandbox' : 'harness.settings.permission')} value={settings.permission}
-          options={sandboxChoices.filter((id) => id !== 'fullAccess' || mode !== 'plan').map((id) => ({ id, ...sandboxOptions[id] }))}
-          onChange={(id) => {
-            const permission = sandboxChoices.find((value) => value === id);
-            if (permission === 'fullAccess') chooseFullAccess({ permission });
-            else if (permission) onChange({ permission });
-          }} disabled={disabled} />}
+        {!zcode && !claude && !grok && !kimi && !opencode && <HarnessSandboxChoices
+          settings={settings} harness={harness} mode={mode} disabled={disabled} onChange={onChange} />}
         {!opencode && settings.approvalPolicies?.length ? <div className="space-y-1.5">
           <ChoiceList label={t('harness.settings.approvalPolicy')} value={fixedApprovalPolicy ? 'never' : settings.approvalPolicy ?? 'on-request'}
             options={settings.approvalPolicies.map((id) => ({ id, label: t('harness.settings.approvalPolicies.' + id + '.label'),
@@ -160,8 +183,7 @@ export function HarnessSettings({ settings, harness, disabled, saving, error, on
         const { changes, revision } = fullAccess;
         setFullAccess(null);
         if (disabled || revision !== settings.revision) return;
-        if (changes.permission ? mode !== 'plan' && sandboxChoices.includes(changes.permission)
-          : changes.permissionMode && (!zcode || mode !== 'plan') && permissionModes?.includes(changes.permissionMode)) {
+        if (changes.permissionMode && (!zcode || mode !== 'plan') && permissionModes?.includes(changes.permissionMode)) {
           onChange(changes);
         }
       }} />}

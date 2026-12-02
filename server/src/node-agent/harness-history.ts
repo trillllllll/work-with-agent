@@ -1,4 +1,5 @@
 import { asObject } from './harness-codex.js';
+import { dshTurnError } from './harness-dsh-failure.js';
 import { readHarnessArtifacts } from './harness-artifacts.js';
 import { codexHarnessTool } from './harness-tools.js';
 import {
@@ -39,7 +40,7 @@ export function codexTurn(value: Record<string, unknown>, harness: HarnessKind =
   if (!id) return null;
   const status = value.status;
   if (status === 'inProgress' || status === 'completed' || status === 'interrupted') return { id, status };
-  if (status === 'failed') return { id, status, error: `${harnessNames[harness]} 当前轮执行失败` };
+  if (status === 'failed') return { id, status, error: harness === 'dsh' ? dshTurnError(value.dshFailure) : `${harnessNames[harness]} 当前轮执行失败` };
   return { id, status: 'unknown' };
 }
 

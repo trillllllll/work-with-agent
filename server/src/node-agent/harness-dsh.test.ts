@@ -3,20 +3,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
-import { rawFrame, writeSession } from '../../test/dsh-fixtures.mjs';
+import { rawFrame, readRecords, sessionDirectory, writeSession } from '../../test/dsh-fixtures.mjs';
 import { CodexRejected, type HarnessNotification } from './harness-codex.js';
+import { HarnessController } from './harness-controller.js';
 import { DshBridge } from './harness-dsh-client.js';
 import { DshHarnessRuntime } from './harness-dsh.js';
 import { dshProjectKey, readDshLibrary, readDshTurns } from './harness-dsh-library.js';
 import { decodeFirstZstdFrame, decodeZstd } from './harness-dsh-zstd.js';
 import { changeCodexSelection, codexTurnSettings, readCodexSelection, readDshSettings } from './harness-settings.js';
+import { applyHarnessEvent, harnessSyncSchema, type HarnessDelivery, type HarnessHistoryPage, type HarnessReceipt, type HarnessSnapshot } from './harness-protocol.js';
 
 // Each runtime starts a process and waits up to 1.5 s for its bridge plugin, which needs headroom on a busy machine.
 vi.setConfig({ testTimeout: 15_000 });
 
 const stub = fileURLToPath(new URL('../../test/stub-dsh-acp.mjs', import.meta.url));
 const knobs = ['HARNESS_TEST_DSH_LOCKED', 'HARNESS_TEST_DSH_ASK', 'HARNESS_TEST_DSH_HOLD', 'HARNESS_TEST_DSH_NO_BRIDGE',
-  'HARNESS_TEST_DSH_COMMIT_ORDER', 'HARNESS_TEST_DSH_NO_MODEL', 'HARNESS_TEST_DSH_CATALOG', 'HARNESS_TEST_DSH_PROMPT_FAILURE'];
+  'HARNESS_TEST_DSH_COMMIT_ORDER', 'HARNESS_TEST_DSH_NO_MODEL', 'HARNESS_TEST_DSH_CATALOG', 'HARNESS_TEST_DSH_PROMPT_FAILURE',
+  'HARNESS_TEST_DSH_SAVE_GATE'];
 const model = '["stub","stub-model"]';
 
 type Recorded = { method: string; params: Record<string, unknown>; id?: number | string };
@@ -387,6 +390,110 @@ it('reads and refreshes ACP model options even without model.currentValue', asyn
       });
     } finally { await restored.close(); }
   } finally { await app.close(); bridge.mockRestore(); }
+});
+
+it('confirms DSH model settings through session commands and transports safe failures live and in history', async () => {
+  await start({ HARNESS_TEST_DSH_NO_BRIDGE: '1' });
+  const gate = join(directory, 'save-gate');
+  process.env.HARNESS_TEST_DSH_SAVE_GATE = gate;
+  const overlay = join(directory, 'empty-patch.yml');
+  await writeFile(overlay, '');
+  const lite = '["stub","stub-lite"]';
+  const bridge = vi.spyOn(DshBridge, 'start').mockResolvedValue({
+    ready: true, overlay, waitForPlugin: async () => undefined, stop: async () => undefined,
+    call: async (method: string) => {
+      if (method === 'session.flush') return { saved: true };
+      if (method === 'catalog') return { models: [
+        { value: model, label: 'Stub Model', efforts: ['off', 'low', 'high', 'max'], defaultEffort: 'high' },
+        { value: lite, label: 'Stub Lite', efforts: ['low', 'high'], defaultEffort: 'low' },
+      ] };
+      return null;
+    },
+  } as unknown as DshBridge);
+  const snapshots = new Map<string, HarnessSnapshot>();
+  const receipts = new Map<string, HarnessReceipt>();
+  const dataDir = join(directory, 'executor');
+  const controller = (id: string) => new HarnessController(dataDir, id, [cwd], async (id, frame) => {
+    expect(harnessSyncSchema.safeParse(frame).success).toBe(true);
+    const snapshot = snapshots.get(id);
+    if (frame.type === 'snapshot') snapshots.set(id, frame);
+    if (frame.type === 'events' && snapshot) snapshots.set(id, { ...snapshot, seq: frame.events.at(-1)!.seq,
+      view: frame.events.reduce((view, entry) => applyHarnessEvent(view, entry.event), snapshot.view) });
+    if (frame.type === 'receipt') receipts.set(frame.commandId, frame);
+    return {};
+  }, true, 'dsh');
+  const primary = 'primary';
+  const other = 'other';
+  let app = controller(primary);
+  const consume = (app: HarnessController, id: string, command?: HarnessDelivery['command']) => {
+    const snapshot = snapshots.get(id);
+    return app.consume({ sessionId: id, threadId: snapshot?.threadId ?? null, epoch: snapshot?.epoch ?? 0, snapshotRequested: true,
+      commands: command ? [{ sessionId: id, command, expiresAt: new Date(Date.now() + 30_000).toISOString() }] : [],
+    }, true, true, true, true, true, true, true);
+  };
+  const snapshot = () => snapshots.get(primary)!;
+  const configure = (commandId: string, chosenModel: string, effort: string) => consume(app, primary, {
+    operation: 'configure', commandId, expectedEpoch: snapshot().epoch, expectedSettingsRevision: snapshot().view.settings!.revision,
+    changes: { model: chosenModel, effort }, nativeConfirmed: true,
+  });
+  const prompt = async (commandId: string, text: string) => {
+    const previous = snapshot().view.turn?.id;
+    await consume(app, primary, { operation: 'send', commandId, expectedEpoch: snapshot().epoch, text,
+      expectedSettingsRevision: snapshot().view.settings!.revision });
+    expect(receipts.get(commandId)?.status).toBe('accepted');
+    await until(() => snapshot().view.turn?.id !== previous && snapshot().view.turn?.status !== 'inProgress');
+    return snapshot().view.turn!;
+  };
+  let second: HarnessController | undefined;
+  try {
+    await consume(app, primary, { operation: 'start', commandId: 'start', cwd });
+    const threadId = snapshot().threadId;
+    const readNative = () => readRecords(sessionDirectory(home, cwd, threadId));
+    expect(snapshot().view.settings).toMatchObject({ model, effort: 'high', revision: 0 });
+    await writeFile(gate, 'reasoning_effort');
+    await configure('failed-save', lite, 'high');
+    expect(receipts.get('failed-save')).toMatchObject({ status: 'rejected', error: expect.stringContaining('未接受所选思考档位') });
+    expect(snapshot().view.settings).toMatchObject({ model, effort: 'high', revision: 0 });
+    expect(readNative().filter((row) => row.type === 'model/selection').at(-1)).toMatchObject({ data: { model: 'stub-model' } });
+    await rm(gate);
+    await configure('save', lite, 'low');
+    expect(receipts.get('save')?.status).toBe('accepted');
+    expect(snapshot().view.settings).toMatchObject({ model: lite, effort: 'low', revision: 1 });
+    expect(readNative().filter((row) => row.type === 'model/selection').at(-1)).toMatchObject({ data: { model: 'stub-lite', reasoningEffort: 'low' } });
+    expect(readNative().filter((row) => row.type === 'user/message')).toHaveLength(0);
+    await app.close(true);
+    second = controller(other);
+    await consume(second, other, { operation: 'start', commandId: 'start-other', cwd });
+    expect(snapshots.get(other)?.view.settings).toMatchObject({ model, effort: 'high' });
+    app = controller(primary);
+    await consume(app, primary);
+    expect(snapshot().view.settings).toMatchObject({ model: lite, effort: 'low' });
+    expect(await prompt('next-message', 'fixture normal')).toMatchObject({ status: 'completed' });
+    expect(readNative().filter((row) => row.type === 'request/header').at(-1)).toMatchObject({
+      data: { header: { model: 'stub-lite', reasoningEffort: 'low' } },
+    });
+    const generic = 'DSH 当前轮执行失败';
+    const gateway = generic + ' · HTTP 503 · model_not_found · no available channel under group default';
+    const failures = [];
+    for (const [source, suffix] of [['native', gateway + ' · 模型服务出错 (SERVER)'], ['rpc', gateway],
+      ['result', generic + ' · HTTP 403 · 模型鉴权失败 (AUTH)'], ['blocked', generic + ' · DSH 阻止了本轮执行 (BLOCKED)'],
+      ['unknown', generic]]) {
+      const failed = await prompt(source, 'fixture model failure ' + source);
+      expect(failed).toMatchObject({ status: 'failed', error: suffix });
+      failures.push(failed);
+    }
+    await app.close(true);
+    app = controller(primary);
+    await consume(app, primary);
+    expect(snapshot().view.turns?.filter((turn) => turn.status === 'failed')).toEqual(failures);
+    const history = await readDshLibrary({ kind: 'history', id: 'read', harness: 'dsh', cwd, threadId, cursor: null }, [cwd], dataDir) as HarnessHistoryPage;
+    expect(history.view.turns?.filter((turn) => turn.status === 'failed')).toEqual(failures);
+    expect(JSON.stringify(history)).not.toMatch(/fixture-secret|fixture-stack|PRIVATE_CODE_FIXTURE/);
+  } finally {
+    await app.close();
+    await second?.close();
+    bridge.mockRestore();
+  }
 });
 
 it('refreshes the DSH bridge registry without changing the current session preset', async () => {

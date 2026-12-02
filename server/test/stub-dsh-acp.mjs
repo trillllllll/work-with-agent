@@ -23,10 +23,13 @@ const home = process.env.DSH_HOME;
 const PRESETS = ['read-only', 'workspace-write', 'danger-full-access'];
 const policyOf = (preset) => preset === 'danger-full-access' ? 'never' : 'ask';
 const model = (id) => JSON.stringify(['stub', id]);
-const CATALOG = [
+const catalogFile = process.env.HARNESS_TEST_DSH_MODEL_ROWS;
+const CATALOG = catalogFile ? JSON.parse(readFileSync(catalogFile, 'utf8')) : [
   { value: model('stub-model'), label: 'Stub Model', provider: 'Stub', efforts: ['off', 'low', 'high', 'max'], defaultEffort: 'high' },
   { value: model('stub-lite'), label: 'Stub Lite', provider: 'Stub', efforts: ['low', 'high'], defaultEffort: 'low' },
 ];
+const catalogGate = process.env.HARNESS_TEST_DSH_CATALOG;
+const availableModels = () => catalogGate && !existsSync(catalogGate) ? [] : CATALOG;
 const state = () => (existsSync(store) ? JSON.parse(readFileSync(store, 'utf8')) : { sessions: {} });
 const save = (data) => writeFileSync(store, JSON.stringify(data));
 /** A session that exists on disk but not in the stub's state yet is adopted with what a resumed session starts from. */
@@ -64,9 +67,19 @@ const record = (current, row) => {
   })));
 };
 
+function modelGroups() {
+  const groups = new Map();
+  for (const { value, label, provider } of availableModels()) {
+    const [group] = JSON.parse(value);
+    if (!groups.has(group)) groups.set(group, { group, name: provider, options: [] });
+    groups.get(group).options.push({ value, name: label });
+  }
+  return [...groups.values()];
+}
+
 const configOptions = (current) => [
   { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: process.env.HARNESS_TEST_DSH_NO_MODEL ? undefined : current.model,
-    options: [{ group: 'stub', name: 'Stub', options: (process.env.HARNESS_TEST_DSH_CATALOG && !existsSync(process.env.HARNESS_TEST_DSH_CATALOG) ? [] : CATALOG).map(({ value, label }) => ({ value, name: label })) }] },
+    options: modelGroups() },
   { id: 'reasoning_effort', name: 'Reasoning effort', category: 'thought_level', type: 'select', currentValue: current.effort,
     options: ['off', 'low', 'high', 'max'].map((id) => ({ value: id, name: id[0].toUpperCase() + id.slice(1) })) },
 ];
@@ -74,7 +87,13 @@ const configOptions = (current) => [
 const setConfig = (current, { configId, value }) => {
   if (configId === 'model' && !CATALOG.some((item) => item.value === value)) throw [-32602, `Invalid params: unknown model option: ${value}`];
   if (configId === 'reasoning_effort' && !['off', 'low', 'high', 'max'].includes(value)) throw [-32602, `Invalid params: unknown reasoning effort: ${value}`];
-  patch(current.id, configId === 'model' ? { model: value } : { effort: value });
+  const gate = process.env.HARNESS_TEST_DSH_SAVE_GATE;
+  if (gate && existsSync(gate) && readFileSync(gate, 'utf8') === configId) {
+    throw [-32602, 'fixture native settings rejected', { details: 'Bearer fixture-secret' }];
+  }
+  patch(current.id, configId === 'model'
+    ? { model: value, effort: CATALOG.find((item) => item.value === value).defaultEffort }
+    : { effort: value });
   const [provider, name] = JSON.parse(session(current.id).model);
   record(current, { type: 'model/selection', data: { provider, model: name, reasoningEffort: session(current.id).effort } });
   return { configOptions: configOptions(session(current.id)) };
@@ -126,6 +145,30 @@ async function run(id, text) {
   record(current, { type: 'user/message', data: { content: [{ type: 'text', text }], source: { kind: 'user' }, role: 'user', id: messageId } });
   toBridge({ event: 'prompt', sessionId: id, messageId });
   record(current, { type: 'turn/start', data: { turn: current.turn } });
+  const [provider, name] = JSON.parse(current.model);
+  record(current, { type: 'request/header', data: { header: { provider, model: name, reasoningEffort: current.effort } } });
+  if (text.startsWith('fixture model failure ')) {
+    const kind = text.slice('fixture model failure '.length);
+    const message = '503 ' + JSON.stringify({ error: { code: 'model_not_found',
+      message: 'no available channel under group default', request: 'Bearer fixture-secret', stack: 'fixture-stack' } });
+    const finish = (reason) => record(current, { type: 'turn/end', data: { turn: current.turn, reason } });
+    patch(id, { running: false });
+    if (kind === 'native') {
+      finish({ kind: 'error', error: { code: 'SERVER', message, status: 503 } });
+      throw [-32603, 'Internal error'];
+    }
+    if (kind === 'rpc') throw [-32603, 'Internal error', { details: 'turn failed: ' + message }];
+    if (kind === 'result') {
+      finish({ kind: 'error', error: { code: 'PRIVATE_CODE_FIXTURE', message: 'Bearer fixture-secret' } });
+      return { stopReason: 'error', _meta: { failure: { code: 'AUTH', status: 403, message: 'Bearer fixture-secret' } } };
+    }
+    if (kind === 'blocked') {
+      finish({ kind: 'blocked' });
+      return 'end_turn';
+    }
+    finish({ kind: 'error', error: { code: 'PRIVATE_CODE_FIXTURE', message: 'Bearer fixture-secret' } });
+    return 'error';
+  }
   update(id, { sessionUpdate: 'usage_update', used: 1_200, size: 1_000_000 });
   if (process.env.HARNESS_TEST_DSH_ASK === '1') {
     // A step that calls a tool is its own message; its text is commentary before the answer.
@@ -234,8 +277,8 @@ if (process.env.HARNESS_TEST_DSH_NO_BRIDGE !== '1' && overlay) {
       const params = call.params ?? {};
       const current = session(params.sessionId);
       const set = PRESETS.includes(params.preset);
-      const answer = call.method === 'ping' ? {}
-        : call.method === 'catalog' ? { models: CATALOG }
+      const answer = call.method === 'session.flush' && current ? { saved: true }
+        : call.method === 'catalog' ? { models: availableModels() }
         : call.method === 'permission.current' && current ? { current: current.preset, options: PRESETS }
         : call.method === 'permission.set' && current && set ? (() => {
           // The stock service records a preset change as three durable records.
@@ -272,8 +315,8 @@ process.stdin.on('data', (chunk) => {
     } else if (message.method === 'session/prompt') {
       // A prompt settles only when its turn ends, so its reply goes out later under the saved request id.
       void run(params.sessionId, textOf(params.prompt ?? [])).then(
-        (stopReason) => send({ id: message.id, result: { stopReason } }),
-        (failure) => send({ id: message.id, error: { code: failure?.[0] ?? -32603, message: failure?.[1] ?? String(failure) } }),
+        (result) => send({ id: message.id, result: typeof result === 'string' ? { stopReason: result } : result }),
+        (failure) => send({ id: message.id, error: { code: failure?.[0] ?? -32603, message: failure?.[1] ?? String(failure), data: failure?.[2] } }),
       );
     } else {
       void Promise.resolve().then(() => {

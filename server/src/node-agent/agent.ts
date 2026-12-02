@@ -19,7 +19,7 @@ import { zcodeAvailable } from './harness-zcode-client.js';
 import { grokHarnessAvailable } from './harness-runtimes.js';
 import { kimiAvailable } from './harness-kimi-client.js';
 import {
-  HARNESS_ADAPTERS_FEATURE, HARNESS_ADVANCED_PERMISSIONS_FEATURE, HARNESS_DSH_FEATURE, HARNESS_FEATURE, HARNESS_KIMI_FEATURE, HARNESS_LARGE_IMAGES_FEATURE, HARNESS_LIBRARY_FEATURE, HARNESS_LIBRARY_LEASES, HARNESS_LIBRARY_READS, HARNESS_ORGANIZATION_FEATURE, HARNESS_PERMISSIONS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_OPENCODE_SETTINGS_FEATURE, HARNESS_MODEL_SELECTION_FEATURE, HARNESS_TIMELINE_FEATURE, HARNESS_WORKSPACE_FEATURE, HARNESS_ZCODE_LIVE_FEATURE,
+  HARNESS_ADAPTERS_FEATURE, HARNESS_ADVANCED_PERMISSIONS_FEATURE, HARNESS_DSH_FEATURE, HARNESS_DSH_SETTINGS_FEATURE, HARNESS_FEATURE, HARNESS_KIMI_FEATURE, HARNESS_LARGE_IMAGES_FEATURE, HARNESS_LIBRARY_FEATURE, HARNESS_LIBRARY_LEASES, HARNESS_LIBRARY_READS, HARNESS_ORGANIZATION_FEATURE, HARNESS_PERMISSIONS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_OPENCODE_SETTINGS_FEATURE, HARNESS_MODEL_SELECTION_FEATURE, HARNESS_TIMELINE_FEATURE, HARNESS_WORKSPACE_FEATURE, HARNESS_ZCODE_LIVE_FEATURE,
   harnessLeaseSchema, harnessLibraryLeaseSchema, harnessReadTaskSchema, type HarnessKind, type HarnessLease, type HarnessReadTask,
   HARNESS_MESSAGE_ORIGIN_FEATURE, HARNESS_ZCODE_CREATE_FEATURE, withoutHarnessMessageOrigins, withoutHarnessSyncMessageOrigins,
 } from './harness-protocol.js';
@@ -127,6 +127,7 @@ export class NodeAgent {
             'X-Dovun-Harness-ZCode-Live': HARNESS_ZCODE_LIVE_FEATURE,
             'X-Dovun-Harness-ZCode-Create': HARNESS_ZCODE_CREATE_FEATURE,
             'X-Dovun-Harness-DSH': HARNESS_DSH_FEATURE,
+            'X-Dovun-Harness-DSH-Settings': HARNESS_DSH_SETTINGS_FEATURE,
             'X-Dovun-Harness-Adapters': HARNESS_ADAPTERS_FEATURE,
             'X-Dovun-Harness-Kimi': HARNESS_KIMI_FEATURE,
             'X-Dovun-Harness-Wake': this.harnessWakeCursor ?? 'initial',
@@ -162,6 +163,7 @@ export class NodeAgent {
         this.serverAccepts.delete(HARNESS_ZCODE_LIVE_FEATURE);
         this.serverAccepts.delete(HARNESS_ZCODE_CREATE_FEATURE);
         this.serverAccepts.delete(HARNESS_DSH_FEATURE);
+        this.serverAccepts.delete(HARNESS_DSH_SETTINGS_FEATURE);
         this.serverAccepts.delete(HARNESS_ADAPTERS_FEATURE);
         this.serverAccepts.delete(HARNESS_KIMI_FEATURE);
       }
@@ -218,6 +220,9 @@ export class NodeAgent {
     if (body.harnessSessions && this.serverAccepts.has(HARNESS_LIBRARY_FEATURE)) body.harnessLibrary = HARNESS_LIBRARY_FEATURE;
     if (body.harnessSessions && this.serverAccepts.has(HARNESS_MESSAGE_ORIGIN_FEATURE)) body.harnessMessageOrigin = HARNESS_MESSAGE_ORIGIN_FEATURE;
     if (body.harnessSessions && this.serverAccepts.has(HARNESS_SETTINGS_FEATURE)) body.harnessSettings = HARNESS_SETTINGS_FEATURE;
+    if (body.harnessSettings && installed.includes('dsh') && this.serverAccepts.has(HARNESS_DSH_SETTINGS_FEATURE)) {
+      body.harnessDshSettings = HARNESS_DSH_SETTINGS_FEATURE;
+    }
     if (body.harnessSettings && installed.includes('opencode') && this.serverAccepts.has(HARNESS_OPENCODE_SETTINGS_FEATURE)) {
       body.harnessOpenCodeSettings = HARNESS_OPENCODE_SETTINGS_FEATURE;
     }
@@ -353,7 +358,7 @@ export class NodeAgent {
     this.readingHarnesses.add(task.id);
     try {
       const reply = this.config.roots.length
-        ? await readHarnessLibrary(task, this.config.roots).catch((error) => ({ error: this.summary(error) || '无法读取 Codex 对话' }))
+        ? await readHarnessLibrary(task, this.config.roots, this.config.dataDir).catch((error) => ({ error: this.summary(error) || '无法读取 Codex 对话' }))
         : { error: '这台电脑当前没有共享目录' };
       const body = 'view' in reply && !this.serverAccepts.has(HARNESS_MESSAGE_ORIGIN_FEATURE)
         ? { ...reply, view: withoutHarnessMessageOrigins(reply.view) } : reply;

@@ -51,10 +51,10 @@ function summary(thread: Record<string, unknown>): HarnessCatalogThread {
     .replace(/\s+/g, ' ').slice(0, 160), updatedAt: new Date(seconds * 1000).toISOString() };
 }
 
-export async function readHarnessLibrary(task: HarnessReadTask, roots: string[]) {
+export async function readHarnessLibrary(task: HarnessReadTask, roots: string[], dataDir?: string) {
   if ('harness' in task && task.harness === 'zcode') return readZCodeLibrary(task, roots);
   if ('harness' in task && task.harness === 'opencode') return readOpenCodeLibrary(task, roots);
-  if ('harness' in task && task.harness === 'dsh') return readDshLibrary(task, roots);
+  if ('harness' in task && task.harness === 'dsh') return readDshLibrary(task, roots, dataDir);
   if ('harness' in task && task.harness === 'kimi') {
     if (task.kind === 'index') {
       const page = await listKimiThreads(roots, task.cursor);

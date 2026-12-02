@@ -83,7 +83,7 @@ export function apply(ctx, config) {
     return found;
   };
   const handlers = {
-    ping: () => ({}),
+    'session.flush': async ({ sessionId }) => ({ saved: await ctx.sessions.flush(session(sessionId)) }),
     'permission.current': ({ sessionId }) => ({
       current: ctx.permissionPresets.current(session(sessionId)),
       options: ctx.permissionPresets.catalog().options.map((option) => option.value),

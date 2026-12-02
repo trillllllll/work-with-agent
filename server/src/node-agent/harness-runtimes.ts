@@ -18,6 +18,7 @@ import type { HarnessKind, HarnessView } from './harness-protocol.js';
 
 type RuntimeOptions = {
   cwd: string;
+  dataDir?: string;
   notify: HarnessNotification;
   disconnected: () => void;
   shared: boolean;
@@ -56,8 +57,8 @@ const runtimes: Record<HarnessKind, {
     store: () => grokHome(),
   },
   dsh: {
-    open: async ({ cwd, notify, disconnected, advancedPermissions }) =>
-      new DshHarnessRuntime(cwd, notify, disconnected, advancedPermissions),
+    open: async ({ cwd, notify, disconnected, advancedPermissions, dataDir }) =>
+      new DshHarnessRuntime(cwd, notify, disconnected, advancedPermissions, dataDir),
     store: () => DSH_HOME(),
   },
   kimi: {

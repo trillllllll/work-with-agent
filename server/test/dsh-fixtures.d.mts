@@ -6,3 +6,4 @@ export function projection(cwd: string, cache?: { title?: string; lastPromptAt?:
 export function writeSession(home: string, options: {
   cwd: string; id: string; records: unknown[]; title?: string; lastPromptAt?: number; preset?: string;
 }): string;
+export function readRecords(directory: string): Array<{ type: string; data: Record<string, unknown> }>;

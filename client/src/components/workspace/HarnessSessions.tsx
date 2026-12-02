@@ -49,7 +49,7 @@ type Session = {
   id: string; nodeId: string; nodeName: string | null; online: boolean; projectName: string;
   threadId: string | null; epoch: number; status: string; error: string | null; startCommandId: string;
   harness?: string; locationId: string; title?: string | null; activity?: 'approval' | 'running' | null; updatedAt: string;
-  native?: boolean; historyAvailable?: boolean; settingsAvailable?: boolean; workspaceAvailable?: boolean; openCodeSettingsConfirmed?: boolean;
+  native?: boolean; historyAvailable?: boolean; settingsAvailable?: boolean; workspaceAvailable?: boolean; openCodeSettingsConfirmed?: boolean; dshSettingsConfirmed?: boolean;
   messageOriginAvailable?: boolean; attachmentImageLimit?: number;
   pinned?: boolean; archived?: boolean; unread?: boolean;
   pinOrder?: number; organization?: HarnessOrganization;
@@ -854,7 +854,9 @@ function HarnessDetail({ id, summary, harness, detail, contextPanel, back, showL
   const view = snapshot?.view;
   const settings = detail.data?.settingsAvailable ? view?.settings : undefined;
   const provider = harnessKind.safeParse(detail.data?.harness ?? summary?.harness).data ?? harnessKind.safeParse(harness.id).data;
-  const openCode = provider === 'opencode';
+  const dsh = provider === 'dsh';
+  const confirmedSettings = provider === 'opencode' || dsh;
+  const supportsConfirmedSettings = dsh ? detail.data?.dshSettingsConfirmed : detail.data?.openCodeSettingsConfirmed;
   const historyEnabled = Boolean(detail.data?.historyAvailable && (detail.data.native || detail.data.title || view?.messages.length));
   const history = useInfiniteQuery({
     queryKey: ['harness-history', id, detail.data?.threadId, snapshot?.epoch], enabled: historyEnabled,
@@ -944,7 +946,7 @@ function HarnessDetail({ id, summary, harness, detail, contextPanel, back, showL
     const active = pendingRef.current;
     const expected = active?.command.commandId ?? (waitingForStart ? startCommandId : undefined);
     if (next.commandId !== expected) return;
-    const refreshingSettings = openCode && active?.command.operation === 'configure' && !Object.keys(active.command.changes).length;
+    const refreshingSettings = confirmedSettings && active?.command.operation === 'configure' && !Object.keys(active.command.changes).length;
     setReceipt((previous) => {
       if (previous?.commandId === next.commandId && delivering(next) && previous.status !== 'queued') return previous;
       return { ...next, settings: active?.command.operation === 'configure' && !refreshingSettings };
@@ -1041,7 +1043,7 @@ function HarnessDetail({ id, summary, harness, detail, contextPanel, back, showL
     sendGate.current = true;
     setSending(true);
     setError(null);
-    const refreshingSettings = openCode && command.operation === 'configure' && !Object.keys(command.changes).length;
+    const refreshingSettings = confirmedSettings && command.operation === 'configure' && !Object.keys(command.changes).length;
     if (refreshingSettings) { setOpenCodeRefresh('loading'); setOpenCodeRefreshError(null); }
     else if (command.operation === 'configure') setSettingsError(null);
     try { observe(await api<Receipt>(`${path}/commands?advancedPermissions=1`, { method: 'POST', body: json(command) })); }
@@ -1077,17 +1079,17 @@ function HarnessDetail({ id, summary, harness, detail, contextPanel, back, showL
     void post(command);
   }
 
-  function refreshOpenCodeSettings() {
+  function refreshConfirmedSettings() {
     settingsPanelRefreshRequested.current = true;
-    if (!detail.data?.openCodeSettingsConfirmed || !enabled || !snapshot || !settings || pendingRef.current || sendGate.current) return;
+    if (!supportsConfirmedSettings || !enabled || !snapshot || !settings || pendingRef.current || sendGate.current || dsh && inProgress) return;
     settingsPanelRefreshRequested.current = false;
     entryRefreshEpoch.current = snapshot.epoch;
     act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes: {}, nativeConfirmed: true });
   }
   useEffect(() => {
-    if (openCode && detail.data?.openCodeSettingsConfirmed && enabled && settings && snapshot && needsOpenCodeRefresh(snapshot.epoch, entryRefreshEpoch.current, settingsPanelRefreshRequested.current)
-        && !pending && !sending) refreshOpenCodeSettings();
-  }, [openCode, detail.data?.openCodeSettingsConfirmed, enabled, settings, snapshot, pending, sending]);
+    if (confirmedSettings && supportsConfirmedSettings && enabled && settings && snapshot && needsOpenCodeRefresh(snapshot.epoch, entryRefreshEpoch.current, settingsPanelRefreshRequested.current)
+        && !pending && !sending && (!dsh || !inProgress)) refreshConfirmedSettings();
+  }, [confirmedSettings, supportsConfirmedSettings, enabled, settings, snapshot, pending, sending, dsh, inProgress]);
 
   function restoreOutgoing(command: MessageCommand) {
     if (draft.trim() || attachments.length) return;
@@ -1172,14 +1174,19 @@ function HarnessDetail({ id, summary, harness, detail, contextPanel, back, showL
       // 头部最多三项：状态（待确认时可点，跳到会话流里的确认卡片）、权限·模型、更多。低频操作都在「更多」里。
       actions: <div className="harness-thread-pills">
         <HarnessStatusPill tone={statusPill.tone} label={statusPill.label} onClick={statusPill.tone === 'attention' ? jumpToApproval : undefined} />
-        {openCode && detail.data?.settingsAvailable ? <OpenCodeSessionSettings settings={settings} online={enabled && !!detail.data.openCodeSettingsConfirmed}
-          supported={!!detail.data.openCodeSettingsConfirmed}
-          busy={!!pending || sending} refreshing={openCodeRefresh} refreshError={openCodeRefreshError}
+        {confirmedSettings && detail.data?.settingsAvailable ? <OpenCodeSessionSettings settings={settings} online={enabled && !!supportsConfirmedSettings}
+          supported={!!supportsConfirmedSettings}
+          busy={!!pending || sending || dsh && !!inProgress} refreshing={openCodeRefresh} refreshError={openCodeRefreshError}
           saving={pending?.command.operation === 'configure' && Object.keys(pending.command.changes).length > 0}
           saved={receipt?.settings === true && receipt.status === 'accepted'} error={settingsError}
-          onRefresh={refreshOpenCodeSettings}
+          onRefresh={refreshConfirmedSettings}
           onRetry={pending?.command.operation === 'configure' && !sending && (tracked.error || error) ? () => void post(pending.command) : undefined}
-          onSave={(changes, revision) => act({ operation: 'configure', expectedSettingsRevision: revision, changes, nativeConfirmed: true })} />
+          onSave={(changes, revision) => act({ operation: 'configure', expectedSettingsRevision: revision,
+            changes: dsh ? { model: changes.model, effort: changes.effort } : changes, nativeConfirmed: true })}
+          dshPermission={dsh ? {
+            disabled: actionsDisabled,
+            change: (changes) => { if (settings) act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes }); },
+          } : undefined} />
           : settings && <HarnessSettings trigger="pill" settings={settings} harness={provider} disabled={actionsDisabled} saving={pending?.command.operation === 'configure'}
           error={settingsError} onChange={(changes) => act({ operation: 'configure', expectedSettingsRevision: settings.revision, changes })}
           onForkProvider={codexControls && !inProgress ? (modelProvider) => act({ operation: 'fork', modelProvider }) : undefined} />}

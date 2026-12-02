@@ -14,8 +14,10 @@ function matches(a: OpenCodeSelection, b: OpenCodeSelection) {
 
 /** Refreshes never discard an edited draft. A successful receipt clears it only
  * once the corresponding committed snapshot also matches the requested values. */
-export function reconcileOpenCodeDraft(current: OpenCodeDraft | null, settings: HarnessSettingsView, saved: boolean): OpenCodeDraft {
-  if (current?.dirty && !(saved && matches(current.selection, settings))) return current;
+export function reconcileOpenCodeDraft(current: OpenCodeDraft | null, settings: HarnessSettingsView, saved: boolean, useNativeDefault = false): OpenCodeDraft {
+  const confirmed = current && (matches(current.selection, settings)
+    || useNativeDefault && current.selection.model === settings.model && current.selection.effort === null);
+  if (current?.dirty && !(saved && confirmed)) return current;
   if (current && !current.dirty && matches(current.selection, settings) && current.selection.revision === settings.revision) return current;
   return openCodeDraft(settings);
 }
@@ -24,11 +26,12 @@ export function editOpenCodeDraft(current: OpenCodeDraft | null, changes: Partia
   return current && { selection: { ...current.selection, ...changes }, dirty: true };
 }
 
-export function chooseOpenCodeModel(current: OpenCodeDraft | null, settings: HarnessSettingsView, model: string) {
+export function chooseOpenCodeModel(current: OpenCodeDraft | null, settings: HarnessSettingsView, model: string, useNativeDefault = false) {
   if (!current || current.selection.model === model) return current;
   const next = settings.models.find((item) => item.id === model);
   if (!next) return current;
-  return editOpenCodeDraft(current, { model, effort: current.selection.effort && next.efforts.includes(current.selection.effort) ? current.selection.effort : null });
+  return editOpenCodeDraft(current, { model, effort: current.selection.effort && next.efforts.includes(current.selection.effort)
+    ? current.selection.effort : useNativeDefault ? next.defaultEffort : null });
 }
 
 export function openCodeSaveChanges(draft: OpenCodeDraft | null, settings: HarnessSettingsView | undefined): HarnessSettingsChange | null {

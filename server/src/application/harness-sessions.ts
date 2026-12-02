@@ -8,7 +8,7 @@ import { canBrowse } from './harness-directories.js';
 import { notifyHarnessNode } from './harness-wake.js';
 import { nodeHarnesses, requestHarnessRead, supportsHarnessLibrary, supportsHarnessOrganization, supportsHarnessWorkspace } from './harness-library.js';
 import {
-  applyHarnessEvent, HARNESS_ADVANCED_PERMISSIONS_FEATURE, HARNESS_EVENTS, HARNESS_LIBRARY_LEASES, HARNESS_PERMISSIONS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_OPENCODE_SETTINGS_FEATURE, HARNESS_ZCODE_LIVE_FEATURE, harnessCommandSchema, harnessCreateSchema, harnessSyncSchema,
+  applyHarnessEvent, HARNESS_ADVANCED_PERMISSIONS_FEATURE, HARNESS_DSH_SETTINGS_FEATURE, HARNESS_EVENTS, HARNESS_LIBRARY_LEASES, HARNESS_PERMISSIONS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_OPENCODE_SETTINGS_FEATURE, HARNESS_ZCODE_LIVE_FEATURE, harnessCommandSchema, harnessCreateSchema, harnessSyncSchema,
   HARNESS_IMAGE_FILE_LIMIT, HARNESS_LARGE_IMAGES_FEATURE, HARNESS_LEGACY_IMAGE_LIMIT, HARNESS_MESSAGE_ORIGIN_FEATURE, HARNESS_ZCODE_CREATE_FEATURE,
   imageAttachmentBytes,
   harnessCatalogQuerySchema, harnessFilesQuerySchema, harnessHistoryQuerySchema, harnessIndexQuerySchema, harnessMetadataSchema,
@@ -111,6 +111,7 @@ function sessionDto(session: HarnessSession, node: AgentNode | null, firstPrompt
     historyAvailable: Boolean(node && isOnline(node) && supportsHarness(node, session.harness) && supportsHarnessLibrary(node) && session.threadId),
     settingsAvailable: Boolean(node && supportsHarnessSettings(node) && (session.harness !== 'zcode' || supportsZCodeLive(node))),
     ...(session.harness === 'opencode' ? { openCodeSettingsConfirmed: Boolean(node && supportsOpenCodeSettings(node)) } : {}),
+    ...(session.harness === 'dsh' ? { dshSettingsConfirmed: Boolean(node && supportsDshSettings(node)) } : {}),
     messageOriginAvailable: Boolean(node && supportsHarnessMessageOrigin(node)
       && (session.harness !== 'zcode' || supportsZCodeLive(node))),
     workspaceAvailable: Boolean(session.harness !== 'zcode' && node && supportsHarnessWorkspace(node)),
@@ -152,6 +153,13 @@ function supportsHarnessSettings(node: Pick<AgentNode, 'capabilitiesJson'>) {
 function supportsOpenCodeSettings(node: Pick<AgentNode, 'capabilitiesJson'>) {
   try { return supportsHarnessSettings(node) && JSON.parse(node.capabilitiesJson).harnessOpenCodeSettings === HARNESS_OPENCODE_SETTINGS_FEATURE; }
   catch { return false; }
+}
+function supportsDshSettings(node: Pick<AgentNode, 'capabilitiesJson'>) {
+  const capabilities = storedJson(node.capabilitiesJson) as { harnessDshSettings?: string } | null;
+  return supportsHarnessSettings(node) && capabilities?.harnessDshSettings === HARNESS_DSH_SETTINGS_FEATURE;
+}
+function supportsConfirmedSettings(node: Pick<AgentNode, 'capabilitiesJson'>, harness: string) {
+  return harness === 'opencode' ? supportsOpenCodeSettings(node) : harness === 'dsh' && supportsDshSettings(node);
 }
 function imageLimitForNode(node: Pick<AgentNode, 'capabilitiesJson'>) {
   const capabilities = storedJson(node.capabilitiesJson) as { harnessLargeImages?: string } | null;
@@ -415,7 +423,7 @@ export async function queueHarnessCommand(id: string, body: unknown, advanced = 
     const permissions = node && supportsHarnessPermissions(node);
     const openCode = session.harness === 'opencode';
     const kimi = session.harness === 'kimi';
-    if (input.operation === 'configure' && input.nativeConfirmed && (!openCode || !node || !supportsOpenCodeSettings(node))) {
+    if (input.operation === 'configure' && input.nativeConfirmed && (!node || !supportsConfirmedSettings(node, session.harness))) {
       throw new DomainError('HARNESS_SETTINGS_UNSUPPORTED', '请更新 Mac 执行器以使用原生确认的会话设置', 409);
     }
     if ((input.operation === 'choosePermission' && (!permissions || session.harness !== 'zcode' && !openCode && !kimi))
@@ -459,7 +467,7 @@ export async function queueHarnessCommand(id: string, body: unknown, advanced = 
       if (!node || !supportsHarnessSettings(node)) throw new DomainError('HARNESS_SETTINGS_UNSUPPORTED', '本机执行器暂不支持会话设置', 409);
       // A read-only refresh must be able to catch up from an older revision.
       // Native-confirmed saves still require the exact committed revision.
-      const readOnlyRefresh = openCode && input.operation === 'configure' && input.nativeConfirmed && !Object.keys(input.changes).length;
+      const readOnlyRefresh = input.operation === 'configure' && input.nativeConfirmed && !Object.keys(input.changes).length;
       if (!readOnlyRefresh && view.snapshot.view.settings?.revision !== input.expectedSettingsRevision) {
         throw new DomainError('HARNESS_SETTINGS_STALE', '会话设置已变更，请刷新后重试', 409);
       }
@@ -563,7 +571,7 @@ async function dispatchHarness(id: string, nodeId: string, tokenHash: string, li
       if (row.harness === 'zcode') excluded.push({ payload: { contains: '"mode":' } });
     }
     if (!supportsHarnessSettings(node)) excluded.push({ payload: { contains: '"operation":"configure"' } }, { payload: { contains: '"expectedSettingsRevision":' } });
-    if (!supportsOpenCodeSettings(node)) excluded.push({ payload: { contains: '"nativeConfirmed":true' } });
+    if (!supportsConfirmedSettings(node, row.harness)) excluded.push({ payload: { contains: '"nativeConfirmed":true' } });
     if (!supportsHarnessWorkspace(node)) excluded.push({ payload: { contains: '"attachments":' } }, { payload: { contains: '"decision":"acceptForSession"' } },
       { payload: { contains: '"decision":"cancel"' } },
       ...HARNESS_WORKSPACE_OPERATIONS.map((operation) => ({ payload: { contains: '"operation":"' + operation + '"' } })));

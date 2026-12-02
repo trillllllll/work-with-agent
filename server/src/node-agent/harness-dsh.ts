@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { asObject, CodexRejected, type HarnessNotification, type HarnessRuntime } from './harness-codex.js';
 import { AcpConnection, AcpError } from './harness-acp.js';
-import { DshBridge, openDshAcp } from './harness-dsh-client.js';
+import { DSH_HOME, DshBridge, openDshAcp } from './harness-dsh-client.js';
+import { dshFailure, dshTurnError, saveDshFailure } from './harness-dsh-failure.js';
 import { dshAssistantItemId, dshRecordedPreset, dshToolKind, readDshTurns } from './harness-dsh-library.js';
 import { codexItems, codexText } from './harness-history.js';
 
@@ -19,7 +20,7 @@ type Prompt = {
   confirm: (result: Frame) => void;
   pending: Array<{ method: string; params: Frame; id?: number | string }>;
   committed: Set<string>;
-  reading?: Promise<void>;
+  reading?: ReturnType<DshHarnessRuntime['readCommitted']>;
 };
 
 function resumeFailure(error: unknown): never {
@@ -46,7 +47,7 @@ export class DshHarnessRuntime implements HarnessRuntime {
   private stream: Stream | null = null;
 
   constructor(private readonly cwd: string, private readonly notify: HarnessNotification, private readonly onExit: () => void,
-    private readonly advanced: () => boolean = () => false) {}
+    private readonly advanced: () => boolean = () => false, private readonly dataDir?: string) {}
 
   /** True once the bridge plugin joined this launch, which is what makes preset switching and streaming available. */
   get bridgeReady() { return this.bridge?.ready ?? false; }
@@ -82,6 +83,62 @@ export class DshHarnessRuntime implements HarnessRuntime {
     return codexText(this.config.find((option) => option.id === configId)?.currentValue);
   }
 
+  private async reloadConfig() {
+    const acp = await this.connect();
+    await acp.request('session/close', { sessionId: this.threadId });
+    const resumed = await acp.request('session/resume', { sessionId: this.threadId, cwd: this.cwd, mcpServers: [] }).catch(resumeFailure);
+    if (resumed.sessionId && resumed.sessionId !== this.threadId || !Array.isArray(resumed.configOptions)) {
+      throw new Error('DSH 未确认原会话设置');
+    }
+    this.config = codexItems(resumed.configOptions);
+  }
+
+  private async setConfig(configId: 'model' | 'reasoning_effort', value: string, confirm = true) {
+    const result = await (await this.connect()).request('session/set_config_option', { sessionId: this.threadId, configId, value });
+    if (!Array.isArray(result.configOptions)) throw new Error('DSH 未确认原会话设置');
+    this.config = codexItems(result.configOptions);
+    if (confirm && this.config.find((option) => option.id === configId)?.currentValue !== value) throw new Error('DSH 未确认原会话设置');
+  }
+
+  private async flushSelection() {
+    if (!this.bridgeReady) return this.reloadConfig();
+    const result = await this.bridge!.call<{ saved: boolean }>('session.flush', { sessionId: this.threadId });
+    if (!result?.saved) throw new Error('DSH 未确认原会话设置');
+  }
+
+  async applyModelSelection(model: string, effort: string | null) {
+    if (this.turn) throw new CodexRejected('请等当前轮结束后再保存');
+    const oldModel = this.current('model');
+    const oldEffort = this.current('reasoning_effort');
+    let modelConfirmed = false;
+    try {
+      if (model !== oldModel) await this.setConfig('model', model);
+      modelConfirmed = true;
+      const providerDefault = codexItems(this.config.find((option) => option.id === 'reasoning_effort')?.options)
+        .some((option) => option.value === '');
+      // Some routes expose only a concrete default effort, and ACP rejects the empty value there.
+      const target = effort ?? (providerDefault ? '' : this.current('reasoning_effort'));
+      if (target !== this.current('reasoning_effort')) await this.setConfig('reasoning_effort', target);
+      await this.flushSelection();
+      if (model !== this.current('model') || target !== this.current('reasoning_effort')) throw new Error('DSH 未确认原会话设置');
+      return this.current('reasoning_effort') || null;
+    } catch (error) {
+      const rejected = error instanceof AcpError && error.code === -32602;
+      if (rejected && !modelConfirmed) throw new CodexRejected('DSH 未接受所选模型，请刷新会话设置后重试');
+      // A later option or flush can fail after the model changed. Reapply the previous confirmed selection.
+      if (oldModel) {
+        const restored = await (async () => {
+          await this.setConfig('model', oldModel);
+          if (oldEffort !== this.current('reasoning_effort')) await this.setConfig('reasoning_effort', oldEffort);
+          await this.flushSelection();
+          return oldModel === this.current('model') && oldEffort === this.current('reasoning_effort');
+        })().catch(() => false);
+        if (restored && rejected) throw new CodexRejected('DSH 未接受所选思考档位，请刷新会话设置后重试');
+      }
+      throw new Error('DSH 会话设置的保存结果待核实，请刷新后重试');
+    }
+  }
+
   private async recordedPreset(threadId: string) {
     const answer = await this.bridge?.call<{ current?: unknown }>('permission.current', { sessionId: threadId }) ?? null;
     const preset = codexText(answer?.current) || await dshRecordedPreset(threadId);
@@ -112,12 +169,7 @@ export class DshHarnessRuntime implements HarnessRuntime {
         this.registryCatalog = true;
       } else {
         // Without the bridge the ACP resume metadata is the native source of selectable options.
-        const resumed = await (await this.connect()).request('session/resume', {
-          sessionId: this.threadId, cwd: this.cwd, mcpServers: [],
-        }).catch(resumeFailure);
-        if (resumed.sessionId && resumed.sessionId !== this.threadId) throw new Error('DSH returned a different session');
-        if (!Array.isArray(resumed.configOptions)) throw new Error('Invalid DSH model catalog');
-        this.config = codexItems(resumed.configOptions);
+        await this.reloadConfig();
         this.catalog = null;
         this.registryCatalog = false;
       }
@@ -173,7 +225,7 @@ export class DshHarnessRuntime implements HarnessRuntime {
       this.preset = await this.recordedPreset(threadId);
       return this.selection();
     }
-    if (method === 'thread/turns/list') return readDshTurns(threadId, this.cwd, codexText(params.cursor) || null, Number(params.limit) || 20, true);
+    if (method === 'thread/turns/list') return readDshTurns(threadId, this.cwd, codexText(params.cursor) || null, Number(params.limit) || 20, true, this.dataDir);
     if (method === 'model/list') return { data: await this.models(params.refresh === true) };
     // DSH exposes no plan mode over ACP.
     if (method === 'collaborationMode/list') return { data: [] };
@@ -199,7 +251,10 @@ export class DshHarnessRuntime implements HarnessRuntime {
     const acp = await this.connect();
     const model = codexText(params.model);
     if (model && model !== this.current('model')) {
-      this.config = codexItems((await acp.request('session/set_config_option', { sessionId: this.threadId, configId: 'model', value: model })).configOptions);
+      await this.setConfig('model', model, false).catch((error: unknown) => {
+        if (error instanceof AcpError && error.code === -32602) throw new CodexRejected('DSH 未接受所选模型，请刷新会话设置后重试');
+        throw new Error('DSH 会话设置的保存结果待核实，请刷新后重试');
+      });
     }
     const effort = codexText(params.effort);
     // An effort the selected model does not offer keeps the provider default instead of failing the turn.
@@ -226,7 +281,7 @@ export class DshHarnessRuntime implements HarnessRuntime {
       inputs: textInputs, cancelled: false, bridged: this.bridgeReady, confirm, pending: [], committed: new Set() };
     this.turn = turn;
     const settled = acp.request('session/prompt', { sessionId: this.threadId, prompt: [{ type: 'text', text }, ...images] }, 0)
-      .then((result) => this.finish(turn, codexText(result.stopReason)), (error: Error) => this.finish(turn, '', error));
+      .then((result) => this.finish(turn, result), (error: Error) => this.finish(turn, {}, error));
     // The read-only fallback also covers a bridge that stopped reporting during prompt admission.
     const poll = setInterval(() => { void this.readCommitted(turn); }, 250);
     let timer: NodeJS.Timeout | undefined;
@@ -242,7 +297,7 @@ export class DshHarnessRuntime implements HarnessRuntime {
   }
 
   private async latestTurn() {
-    return (await readDshTurns(this.threadId, this.cwd, null, 1, true)).data[0];
+    return (await readDshTurns(this.threadId, this.cwd, null, 1, true, this.dataDir)).data[0];
   }
 
   private admit(turn: Prompt, id: string) {
@@ -255,25 +310,29 @@ export class DshHarnessRuntime implements HarnessRuntime {
     for (const update of turn.pending.splice(0)) this.onMessage(update.method, update.params, update.id);
   }
 
-  private readCommitted(turn: Prompt, includeText = !turn.bridged) {
+  private readCommitted(turn: Prompt, includeText = !turn.bridged): Promise<Awaited<ReturnType<typeof readDshTurns>>['data'][number] | undefined> {
     return turn.reading ??= this.latestTurn().then((latest) => {
       if (this.turn !== turn || !latest || latest.id === turn.previousId) return;
       this.admit(turn, latest.id);
-      if (latest.id !== turn.id || !includeText) return;
-      for (const item of latest.items) {
-        if (item.type === 'agentMessage') this.commitText(turn, item);
+      if (latest.id !== turn.id) return;
+      if (includeText) {
+        for (const item of latest.items) {
+          if (item.type === 'agentMessage') this.commitText(turn, item);
+        }
       }
+      return latest;
     }, () => {
       // An unreadable log is no evidence of whether ACP accepted the request.
+      return undefined;
     }).finally(() => { turn.reading = undefined; });
   }
 
-  private async finish(turn: Prompt, stopReason: string, error?: Error) {
+  private async finish(turn: Prompt, result: Frame, error?: Error) {
     if (this.turn !== turn) return;
-    // Drain the separate bridge channel, then fill any missing committed blocks from the log.
-    if (turn.bridged) await this.bridge?.call('ping', {}, 1_000);
+    // Drain the bridge and flush turn/end before reconciling ACP status with the log.
+    if (turn.bridged) await this.bridge?.call('session.flush', { sessionId: this.threadId }, 1_000);
     await turn.reading;
-    await this.readCommitted(turn, true);
+    const latest = await this.readCommitted(turn, true);
     this.discardStream();
     this.turn = null;
     this.tools.clear();
@@ -281,14 +340,23 @@ export class DshHarnessRuntime implements HarnessRuntime {
       // Invalid params and the explicit admission error are returned before DSH queues the prompt.
       // Internal errors can also come from a running turn, so keep those uncertain.
       if (error instanceof AcpError && (error.code === -32602 || /^(?:Internal error: )?(?:prompt was not queued:|unable to persist the prompt image batch$)/.test(error.message))) {
-        throw new CodexRejected(error.message);
+        throw new CodexRejected('DSH 拒绝了消息，未开始执行');
       }
       throw new Error('DSH 尚未确认收件，操作结果待核实');
     }
-    const status = turn.cancelled || stopReason === 'cancelled' ? 'interrupted'
-      : stopReason === 'end_turn' || stopReason === 'max_tokens' ? 'completed' : 'failed';
-    this.emit('turn/completed', { turn: { id: turn.id, status,
-      ...(status === 'failed' ? { error: (error?.message || 'DSH 当前轮执行失败').slice(0, 500) } : {}) } });
+    const stopReason = result.stopReason;
+    const status = turn.cancelled || stopReason === 'cancelled' || latest?.status === 'interrupted' ? 'interrupted'
+      : latest?.status === 'failed' ? 'failed'
+        : latest?.status === 'completed' || !error && (stopReason === 'end_turn' || stopReason === 'max_tokens') ? 'completed' : 'failed';
+    const facts = status === 'failed' ? {
+      ...dshFailure(stopReason === 'refusal' ? { code: 'CONTENT_REFUSED' } : null),
+      ...dshFailure(error ?? result), ...latest?.dshFailure,
+    } : undefined;
+    // Most failures are already durable in DSH. Keep ACP-only facts in executor data for the same history row.
+    if (facts && this.dataDir && (latest?.status !== 'failed' || dshTurnError(facts) !== dshTurnError(latest.dshFailure))) {
+      await saveDshFailure(this.dataDir, DSH_HOME(), this.cwd, this.threadId, turn.id, facts);
+    }
+    this.emit('turn/completed', { turn: { id: turn.id, status, ...(facts ? { dshFailure: facts } : {}) } });
   }
 
   private discardStream() {

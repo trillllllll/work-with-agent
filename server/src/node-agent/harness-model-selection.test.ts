@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HarnessController } from './harness-controller.js';
 import {
-  applyHarnessEvent, HARNESS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_OPENCODE_SETTINGS_FEATURE, HARNESS_WORKSPACE_FEATURE, harnessCommandSchema, harnessEventForClient, harnessSnapshotForClient, harnessSyncSchema,
+  applyHarnessEvent, HARNESS_DSH_SETTINGS_FEATURE, HARNESS_FEATURE, HARNESS_SETTINGS_FEATURE, HARNESS_OPENCODE_SETTINGS_FEATURE, HARNESS_WORKSPACE_FEATURE, harnessCommandSchema, harnessEventForClient, harnessSnapshotForClient, harnessSyncSchema,
   type HarnessDelivery, type HarnessSettingsChange, type HarnessSnapshot, type HarnessSync,
 } from './harness-protocol.js';
 import { changeClaudeSelection, changeCodexSelection, codexTurnSettings, readClaudeSettings, readCodexSelection, readCodexSettings } from './harness-settings.js';
@@ -425,31 +425,35 @@ it('relays model-less settings to negotiated clients, hides them from v1 clients
   }
 });
 
-it('advertises native-confirmed OpenCode settings only with a capable executor and never dispatches marked saves to a downgraded executor', async () => {
+it.each([
+  ['opencode', 'openCodeSettingsConfirmed', { harnessOpenCodeSettings: HARNESS_OPENCODE_SETTINGS_FEATURE }],
+  ['dsh', 'dshSettingsConfirmed', { harnessDshSettings: HARNESS_DSH_SETTINGS_FEATURE }],
+] as const)('advertises native-confirmed %s settings and dispatches saves only to a capable executor', async (harness, capability, upgradeCapability) => {
   const now = new Date().toISOString();
   const legacy = { harnessSessions: HARNESS_FEATURE, harnessSettings: HARNESS_SETTINGS_FEATURE,
-    harnessWorkspace: HARNESS_WORKSPACE_FEATURE, harnessKinds: ['opencode'] };
+    harnessWorkspace: HARNESS_WORKSPACE_FEATURE, harnessKinds: [harness] };
   const node = await prisma.agentNode.create({ data: { name: 'Synthetic Mac', tokenHash: randomUUID(),
     capabilitiesJson: JSON.stringify(legacy), createdAt: now, updatedAt: now, lastSeenAt: now } });
   const row = await prisma.harnessSession.create({ data: {
-    harness: 'opencode', nodeId: node.id, activeNodeId: node.id, startCommandId: randomUUID(),
+    harness, nodeId: node.id, activeNodeId: node.id, startCommandId: randomUUID(),
     locationId: 'fixture-location', projectName: 'Fixture project', title: 'Fixture', createdAt: now, updatedAt: now,
   } });
-  const settings = { ...readCodexSelection({ model: 'opencode/stub-model' }), models: [
-    { id: 'opencode/stub-model', label: 'Fixture', defaultEffort: null, efforts: ['high'] },
+  const model = harness === 'dsh' ? '["stub","stub-model"]' : 'opencode/stub-model';
+  const settings = { ...readCodexSelection({ model }), models: [
+    { id: model, label: 'Fixture', defaultEffort: null, efforts: ['high'] },
   ], catalogAvailable: true, planAvailable: false };
   const command = { commandId: 'native-save', operation: 'configure', expectedEpoch: 1, expectedSettingsRevision: 0,
-    nativeConfirmed: true, changes: { model: 'opencode/stub-model', effort: 'high', mode: 'default' } };
+    nativeConfirmed: true, changes: { model, effort: 'high', ...(harness === 'opencode' ? { mode: 'default' } : {}) } };
   try {
     await syncHarness(node, row.id, { type: 'snapshot', threadId: nativeId, epoch: 1, seq: 0,
       view: { messages: [], turn: null, approvals: [], error: null, settings } });
-    expect(await readHarnessSession(row.id)).toMatchObject({ openCodeSettingsConfirmed: false, settingsAvailable: true });
+    expect(await readHarnessSession(row.id)).toMatchObject({ [capability]: false, settingsAvailable: true });
     await expect(queueHarnessCommand(row.id, command)).rejects.toMatchObject({ code: 'HARNESS_SETTINGS_UNSUPPORTED' });
     const upgrade = () => prisma.agentNode.update({ where: { id: node.id }, data: {
-      capabilitiesJson: JSON.stringify({ ...legacy, harnessOpenCodeSettings: HARNESS_OPENCODE_SETTINGS_FEATURE }),
+      capabilitiesJson: JSON.stringify({ ...legacy, ...upgradeCapability }),
     } });
     await upgrade();
-    expect(await readHarnessSession(row.id)).toMatchObject({ openCodeSettingsConfirmed: true });
+    expect(await readHarnessSession(row.id)).toMatchObject({ [capability]: true });
     expect(await queueHarnessCommand(row.id, command)).toMatchObject({ status: 'queued' });
     const refresh = { ...command, commandId: 'native-read', expectedSettingsRevision: 99, changes: {} };
     expect(await queueHarnessCommand(row.id, refresh)).toMatchObject({ status: 'queued' });
