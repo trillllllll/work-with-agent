@@ -1,0 +1,1516 @@
+{
+ "binEntries": {
+  "node_modules/.bin/crc32": "symlink:../crc-32/bin/crc32.njs",
+  "node_modules/.bin/giget": "symlink:../giget/dist/cli.mjs",
+  "node_modules/.bin/jiti": "symlink:../jiti/lib/jiti-cli.mjs",
+  "node_modules/.bin/mkdirp": "symlink:../mkdirp/bin/cmd.js",
+  "node_modules/.bin/node-which": "symlink:../which/bin/node-which",
+  "node_modules/.bin/nypm": "symlink:../nypm/dist/cli.mjs",
+  "node_modules/.bin/prisma": "symlink:../prisma/build/index.js",
+  "node_modules/.bin/rimraf": "symlink:../rimraf/bin.js",
+  "node_modules/.bin/tsc": "symlink:../typescript/bin/tsc",
+  "node_modules/.bin/tsserver": "symlink:../typescript/bin/tsserver",
+  "node_modules/.bin/uuid": "symlink:../uuid/dist/bin/uuid",
+  "node_modules/.bin/web-push": "symlink:../web-push/src/cli.js",
+  "node_modules/sharp/node_modules/.bin/semver": "symlink:../semver/bin/semver.js"
+ },
+ "hiddenEntries": {
+  "client/node_modules": {
+   "kind": "absent-root"
+  },
+  "node_modules/.cache": {
+   "entries": [
+    "jiti"
+   ],
+   "kind": "dir"
+  }
+ },
+ "hiddenLocks": {
+  "node_modules/.package-lock.json": "8af3b1636fe5ea9eb47d5d7cd404c1f6652e7cc5bea6907f720b40062df0874e"
+ },
+ "meta": {
+  "cwd": "/app",
+  "node": "v22.23.5",
+  "nodeEnv": "production",
+  "npm": "10.9.9",
+  "platform": "linux-x64"
+ },
+ "nativeAddons": {
+  "node_modules/.prisma/client/libquery_engine-debian-openssl-1.1.x.so.node": "sha256:f20c6e2dcebff809532f24cc1af5e47bdd7e735c1ef8da49e36076fa4ac23515:21782408",
+  "node_modules/@img/sharp-linux-x64/lib/sharp-linux-x64-0.35.5.node": "sha256:cf896cc1b7f3ae9c3e8eb3d7b2b198b8de2824ff7d0681d684bab5a825def335:415112",
+  "node_modules/@img/sharp-linuxmusl-x64/lib/sharp-linuxmusl-x64-0.35.5.node": "sha256:14ce8ddd283c101f225089152da805632568bfa372d336ccbfdd811f4f1dca02:301328",
+  "node_modules/@napi-rs/canvas-linux-x64-gnu/skia.linux-x64-gnu.node": "sha256:b4af78b3eef20a5d30ca7a7544969bc812f35b9efdcccc4a7c6eb4465f7a3218:34777792",
+  "node_modules/@napi-rs/canvas-linux-x64-musl/skia.linux-x64-musl.node": "sha256:aaffa1cf32d5c77783c39aa918c640d8e85f51a0d2e2455bc449321d7c91590e:31045272",
+  "node_modules/@prisma/engines/libquery_engine-debian-openssl-1.1.x.so.node": "sha256:f20c6e2dcebff809532f24cc1af5e47bdd7e735c1ef8da49e36076fa4ac23515:21782408",
+  "node_modules/prisma/libquery_engine-debian-openssl-1.1.x.so.node": "sha256:f20c6e2dcebff809532f24cc1af5e47bdd7e735c1ef8da49e36076fa4ac23515:21782408"
+ },
+ "packageJsonMissing": [],
+ "packages": {
+  "node_modules/@emnapi/runtime": {
+   "name": "@emnapi/runtime",
+   "version": "1.11.3"
+  },
+  "node_modules/@fast-csv/format": {
+   "name": "@fast-csv/format",
+   "version": "4.3.5"
+  },
+  "node_modules/@fast-csv/format/node_modules/@types/node": {
+   "name": "@types/node",
+   "version": "14.18.63"
+  },
+  "node_modules/@fast-csv/parse": {
+   "name": "@fast-csv/parse",
+   "version": "4.3.6"
+  },
+  "node_modules/@fast-csv/parse/node_modules/@types/node": {
+   "name": "@types/node",
+   "version": "14.18.63"
+  },
+  "node_modules/@hono/node-server": {
+   "name": "@hono/node-server",
+   "version": "2.1.1"
+  },
+  "node_modules/@img/colour": {
+   "name": "@img/colour",
+   "version": "1.1.0"
+  },
+  "node_modules/@img/sharp-libvips-linux-x64": {
+   "name": "@img/sharp-libvips-linux-x64",
+   "version": "1.3.4"
+  },
+  "node_modules/@img/sharp-libvips-linuxmusl-x64": {
+   "name": "@img/sharp-libvips-linuxmusl-x64",
+   "version": "1.3.4"
+  },
+  "node_modules/@img/sharp-linux-x64": {
+   "name": "@img/sharp-linux-x64",
+   "version": "0.35.5"
+  },
+  "node_modules/@img/sharp-linuxmusl-x64": {
+   "name": "@img/sharp-linuxmusl-x64",
+   "version": "0.35.5"
+  },
+  "node_modules/@img/sharp-wasm32": {
+   "name": "@img/sharp-wasm32",
+   "version": "0.35.5"
+  },
+  "node_modules/@modelcontextprotocol/sdk": {
+   "name": "@modelcontextprotocol/sdk",
+   "version": "1.30.0"
+  },
+  "node_modules/@napi-rs/canvas": {
+   "name": "@napi-rs/canvas",
+   "version": "1.0.11"
+  },
+  "node_modules/@napi-rs/canvas-linux-x64-gnu": {
+   "name": "@napi-rs/canvas-linux-x64-gnu",
+   "version": "1.0.11"
+  },
+  "node_modules/@napi-rs/canvas-linux-x64-musl": {
+   "name": "@napi-rs/canvas-linux-x64-musl",
+   "version": "1.0.11"
+  },
+  "node_modules/@prisma/client": {
+   "name": "@prisma/client",
+   "version": "6.19.3"
+  },
+  "node_modules/@prisma/config": {
+   "name": "@prisma/config",
+   "version": "6.19.3"
+  },
+  "node_modules/@prisma/debug": {
+   "name": "@prisma/debug",
+   "version": "6.19.3"
+  },
+  "node_modules/@prisma/engines": {
+   "name": "@prisma/engines",
+   "version": "6.19.3"
+  },
+  "node_modules/@prisma/engines-version": {
+   "name": "@prisma/engines-version",
+   "version": "7.1.1-3.c2990dca591cba766e3b7ef5d9e8a84796e47ab7"
+  },
+  "node_modules/@prisma/fetch-engine": {
+   "name": "@prisma/fetch-engine",
+   "version": "6.19.3"
+  },
+  "node_modules/@prisma/get-platform": {
+   "name": "@prisma/get-platform",
+   "version": "6.19.3"
+  },
+  "node_modules/@standard-schema/spec": {
+   "name": "@standard-schema/spec",
+   "version": "1.1.0"
+  },
+  "node_modules/@streamparser/json": {
+   "name": "@streamparser/json",
+   "version": "0.0.26"
+  },
+  "node_modules/@types/debug": {
+   "name": "@types/debug",
+   "version": "4.1.13"
+  },
+  "node_modules/@types/mdast": {
+   "name": "@types/mdast",
+   "version": "4.0.4"
+  },
+  "node_modules/@types/ms": {
+   "name": "@types/ms",
+   "version": "2.1.0"
+  },
+  "node_modules/@types/unist": {
+   "name": "@types/unist",
+   "version": "3.0.3"
+  },
+  "node_modules/accepts": {
+   "name": "accepts",
+   "version": "2.0.0"
+  },
+  "node_modules/agent-base": {
+   "name": "agent-base",
+   "version": "7.1.4"
+  },
+  "node_modules/ajv": {
+   "name": "ajv",
+   "version": "8.20.0"
+  },
+  "node_modules/ajv-formats": {
+   "name": "ajv-formats",
+   "version": "3.0.1"
+  },
+  "node_modules/archiver": {
+   "name": "archiver",
+   "version": "5.3.2"
+  },
+  "node_modules/archiver-utils": {
+   "name": "archiver-utils",
+   "version": "2.1.0"
+  },
+  "node_modules/archiver/node_modules/readable-stream": {
+   "name": "readable-stream",
+   "version": "3.6.2"
+  },
+  "node_modules/array-buffer-byte-length": {
+   "name": "array-buffer-byte-length",
+   "version": "1.0.2"
+  },
+  "node_modules/arraybuffer.prototype.slice": {
+   "name": "arraybuffer.prototype.slice",
+   "version": "1.0.4"
+  },
+  "node_modules/asn1.js": {
+   "name": "asn1.js",
+   "version": "5.4.1"
+  },
+  "node_modules/async": {
+   "name": "async",
+   "version": "3.2.6"
+  },
+  "node_modules/async-function": {
+   "name": "async-function",
+   "version": "1.0.0"
+  },
+  "node_modules/available-typed-arrays": {
+   "name": "available-typed-arrays",
+   "version": "1.0.7"
+  },
+  "node_modules/balanced-match": {
+   "name": "balanced-match",
+   "version": "1.0.2"
+  },
+  "node_modules/base64-js": {
+   "name": "base64-js",
+   "version": "1.5.1"
+  },
+  "node_modules/big-integer": {
+   "name": "big-integer",
+   "version": "1.6.52"
+  },
+  "node_modules/binary": {
+   "name": "binary",
+   "version": "0.3.0"
+  },
+  "node_modules/bl": {
+   "name": "bl",
+   "version": "4.1.0"
+  },
+  "node_modules/bl/node_modules/readable-stream": {
+   "name": "readable-stream",
+   "version": "3.6.2"
+  },
+  "node_modules/bluebird": {
+   "name": "bluebird",
+   "version": "3.4.7"
+  },
+  "node_modules/bn.js": {
+   "name": "bn.js",
+   "version": "4.12.5"
+  },
+  "node_modules/body-parser": {
+   "name": "body-parser",
+   "version": "2.3.0"
+  },
+  "node_modules/body-parser/node_modules/content-type": {
+   "name": "content-type",
+   "version": "2.1.0"
+  },
+  "node_modules/brace-expansion": {
+   "name": "brace-expansion",
+   "version": "1.1.21"
+  },
+  "node_modules/buffer": {
+   "name": "buffer",
+   "version": "5.7.1"
+  },
+  "node_modules/buffer-crc32": {
+   "name": "buffer-crc32",
+   "version": "0.2.13"
+  },
+  "node_modules/buffer-equal-constant-time": {
+   "name": "buffer-equal-constant-time",
+   "version": "1.0.1"
+  },
+  "node_modules/buffer-indexof-polyfill": {
+   "name": "buffer-indexof-polyfill",
+   "version": "1.0.2"
+  },
+  "node_modules/buffers": {
+   "name": "buffers",
+   "version": "0.1.1"
+  },
+  "node_modules/bytes": {
+   "name": "bytes",
+   "version": "3.1.2"
+  },
+  "node_modules/c12": {
+   "name": "c12",
+   "version": "3.1.0"
+  },
+  "node_modules/call-bind": {
+   "name": "call-bind",
+   "version": "1.0.9"
+  },
+  "node_modules/call-bind-apply-helpers": {
+   "name": "call-bind-apply-helpers",
+   "version": "1.0.2"
+  },
+  "node_modules/call-bound": {
+   "name": "call-bound",
+   "version": "1.0.4"
+  },
+  "node_modules/chainsaw": {
+   "name": "chainsaw",
+   "version": "0.1.0"
+  },
+  "node_modules/character-entities": {
+   "name": "character-entities",
+   "version": "2.0.2"
+  },
+  "node_modules/chokidar": {
+   "name": "chokidar",
+   "version": "4.0.3"
+  },
+  "node_modules/citty": {
+   "name": "citty",
+   "version": "0.1.6"
+  },
+  "node_modules/compress-commons": {
+   "name": "compress-commons",
+   "version": "4.1.2"
+  },
+  "node_modules/compress-commons/node_modules/readable-stream": {
+   "name": "readable-stream",
+   "version": "3.6.2"
+  },
+  "node_modules/concat-map": {
+   "name": "concat-map",
+   "version": "0.0.1"
+  },
+  "node_modules/confbox": {
+   "name": "confbox",
+   "version": "0.2.4"
+  },
+  "node_modules/consola": {
+   "name": "consola",
+   "version": "3.4.2"
+  },
+  "node_modules/content-disposition": {
+   "name": "content-disposition",
+   "version": "1.1.0"
+  },
+  "node_modules/content-type": {
+   "name": "content-type",
+   "version": "1.0.5"
+  },
+  "node_modules/cookie": {
+   "name": "cookie",
+   "version": "0.7.2"
+  },
+  "node_modules/cookie-signature": {
+   "name": "cookie-signature",
+   "version": "1.2.2"
+  },
+  "node_modules/core-util-is": {
+   "name": "core-util-is",
+   "version": "1.0.3"
+  },
+  "node_modules/cors": {
+   "name": "cors",
+   "version": "2.8.6"
+  },
+  "node_modules/crc-32": {
+   "name": "crc-32",
+   "version": "1.2.2"
+  },
+  "node_modules/crc32-stream": {
+   "name": "crc32-stream",
+   "version": "4.0.3"
+  },
+  "node_modules/crc32-stream/node_modules/readable-stream": {
+   "name": "readable-stream",
+   "version": "3.6.2"
+  },
+  "node_modules/cross-spawn": {
+   "name": "cross-spawn",
+   "version": "7.0.6"
+  },
+  "node_modules/data-view-buffer": {
+   "name": "data-view-buffer",
+   "version": "1.0.2"
+  },
+  "node_modules/data-view-byte-length": {
+   "name": "data-view-byte-length",
+   "version": "1.0.2"
+  },
+  "node_modules/data-view-byte-offset": {
+   "name": "data-view-byte-offset",
+   "version": "1.0.1"
+  },
+  "node_modules/dayjs": {
+   "name": "dayjs",
+   "version": "1.11.23"
+  },
+  "node_modules/debug": {
+   "name": "debug",
+   "version": "4.4.3"
+  },
+  "node_modules/decode-named-character-reference": {
+   "name": "decode-named-character-reference",
+   "version": "1.3.0"
+  },
+  "node_modules/deepmerge-ts": {
+   "name": "deepmerge-ts",
+   "version": "7.1.5"
+  },
+  "node_modules/define-data-property": {
+   "name": "define-data-property",
+   "version": "1.1.4"
+  },
+  "node_modules/define-properties": {
+   "name": "define-properties",
+   "version": "1.2.1"
+  },
+  "node_modules/defu": {
+   "name": "defu",
+   "version": "6.1.7"
+  },
+  "node_modules/depd": {
+   "name": "depd",
+   "version": "2.0.0"
+  },
+  "node_modules/dequal": {
+   "name": "dequal",
+   "version": "2.0.3"
+  },
+  "node_modules/destr": {
+   "name": "destr",
+   "version": "2.0.5"
+  },
+  "node_modules/detect-libc": {
+   "name": "detect-libc",
+   "version": "2.1.2"
+  },
+  "node_modules/devlop": {
+   "name": "devlop",
+   "version": "1.1.0"
+  },
+  "node_modules/dotenv": {
+   "name": "dotenv",
+   "version": "16.6.1"
+  },
+  "node_modules/dunder-proto": {
+   "name": "dunder-proto",
+   "version": "1.0.1"
+  },
+  "node_modules/duplexer2": {
+   "name": "duplexer2",
+   "version": "0.1.4"
+  },
+  "node_modules/ecdsa-sig-formatter": {
+   "name": "ecdsa-sig-formatter",
+   "version": "1.0.11"
+  },
+  "node_modules/ee-first": {
+   "name": "ee-first",
+   "version": "1.1.1"
+  },
+  "node_modules/effect": {
+   "name": "effect",
+   "version": "3.21.0"
+  },
+  "node_modules/empathic": {
+   "name": "empathic",
+   "version": "2.0.0"
+  },
+  "node_modules/encodeurl": {
+   "name": "encodeurl",
+   "version": "2.0.0"
+  },
+  "node_modules/end-of-stream": {
+   "name": "end-of-stream",
+   "version": "1.4.5"
+  },
+  "node_modules/es-abstract": {
+   "name": "es-abstract",
+   "version": "1.24.2"
+  },
+  "node_modules/es-abstract-get": {
+   "name": "es-abstract-get",
+   "version": "1.0.0"
+  },
+  "node_modules/es-define-property": {
+   "name": "es-define-property",
+   "version": "1.0.1"
+  },
+  "node_modules/es-errors": {
+   "name": "es-errors",
+   "version": "1.3.0"
+  },
+  "node_modules/es-object-atoms": {
+   "name": "es-object-atoms",
+   "version": "1.1.2"
+  },
+  "node_modules/es-set-tostringtag": {
+   "name": "es-set-tostringtag",
+   "version": "2.1.0"
+  },
+  "node_modules/es-to-primitive": {
+   "name": "es-to-primitive",
+   "version": "1.3.4"
+  },
+  "node_modules/escape-html": {
+   "name": "escape-html",
+   "version": "1.0.3"
+  },
+  "node_modules/etag": {
+   "name": "etag",
+   "version": "1.8.1"
+  },
+  "node_modules/eventsource": {
+   "name": "eventsource",
+   "version": "3.0.7"
+  },
+  "node_modules/eventsource-parser": {
+   "name": "eventsource-parser",
+   "version": "3.1.1"
+  },
+  "node_modules/exceljs": {
+   "name": "exceljs",
+   "version": "4.4.0"
+  },
+  "node_modules/exceljs/node_modules/readable-stream": {
+   "name": "readable-stream",
+   "version": "3.6.2"
+  },
+  "node_modules/express": {
+   "name": "express",
+   "version": "5.2.1"
+  },
+  "node_modules/express-rate-limit": {
+   "name": "express-rate-limit",
+   "version": "8.7.0"
+  },
+  "node_modules/exsolve": {
+   "name": "exsolve",
+   "version": "1.1.1"
+  },
+  "node_modules/fast-check": {
+   "name": "fast-check",
+   "version": "3.23.2"
+  },
+  "node_modules/fast-csv": {
+   "name": "fast-csv",
+   "version": "4.3.6"
+  },
+  "node_modules/fast-deep-equal": {
+   "name": "fast-deep-equal",
+   "version": "3.1.3"
+  },
+  "node_modules/fast-uri": {
+   "name": "fast-uri",
+   "version": "3.1.8"
+  },
+  "node_modules/finalhandler": {
+   "name": "finalhandler",
+   "version": "2.1.1"
+  },
+  "node_modules/for-each": {
+   "name": "for-each",
+   "version": "0.3.5"
+  },
+  "node_modules/forwarded": {
+   "name": "forwarded",
+   "version": "0.2.0"
+  },
+  "node_modules/fresh": {
+   "name": "fresh",
+   "version": "2.0.0"
+  },
+  "node_modules/fs-constants": {
+   "name": "fs-constants",
+   "version": "1.0.0"
+  },
+  "node_modules/fs.realpath": {
+   "name": "fs.realpath",
+   "version": "1.0.0"
+  },
+  "node_modules/fstream": {
+   "name": "fstream",
+   "version": "1.0.12"
+  },
+  "node_modules/function-bind": {
+   "name": "function-bind",
+   "version": "1.1.2"
+  },
+  "node_modules/function.prototype.name": {
+   "name": "function.prototype.name",
+   "version": "1.2.0"
+  },
+  "node_modules/functions-have-names": {
+   "name": "functions-have-names",
+   "version": "1.2.3"
+  },
+  "node_modules/fzstd": {
+   "name": "fzstd",
+   "version": "0.1.1"
+  },
+  "node_modules/generator-function": {
+   "name": "generator-function",
+   "version": "2.0.1"
+  },
+  "node_modules/get-intrinsic": {
+   "name": "get-intrinsic",
+   "version": "1.3.0"
+  },
+  "node_modules/get-proto": {
+   "name": "get-proto",
+   "version": "1.0.1"
+  },
+  "node_modules/get-symbol-description": {
+   "name": "get-symbol-description",
+   "version": "1.1.0"
+  },
+  "node_modules/giget": {
+   "name": "giget",
+   "version": "2.0.0"
+  },
+  "node_modules/glob": {
+   "name": "glob",
+   "version": "7.2.3"
+  },
+  "node_modules/globalthis": {
+   "name": "globalthis",
+   "version": "1.0.4"
+  },
+  "node_modules/gopd": {
+   "name": "gopd",
+   "version": "1.2.0"
+  },
+  "node_modules/graceful-fs": {
+   "name": "graceful-fs",
+   "version": "4.2.11"
+  },
+  "node_modules/has-bigints": {
+   "name": "has-bigints",
+   "version": "1.1.0"
+  },
+  "node_modules/has-property-descriptors": {
+   "name": "has-property-descriptors",
+   "version": "1.0.2"
+  },
+  "node_modules/has-proto": {
+   "name": "has-proto",
+   "version": "1.2.0"
+  },
+  "node_modules/has-symbols": {
+   "name": "has-symbols",
+   "version": "1.1.0"
+  },
+  "node_modules/has-tostringtag": {
+   "name": "has-tostringtag",
+   "version": "1.0.2"
+  },
+  "node_modules/hasown": {
+   "name": "hasown",
+   "version": "2.0.4"
+  },
+  "node_modules/hono": {
+   "name": "hono",
+   "version": "4.13.8"
+  },
+  "node_modules/http-errors": {
+   "name": "http-errors",
+   "version": "2.0.1"
+  },
+  "node_modules/http_ece": {
+   "name": "http_ece",
+   "version": "1.2.0"
+  },
+  "node_modules/https-proxy-agent": {
+   "name": "https-proxy-agent",
+   "version": "7.0.6"
+  },
+  "node_modules/iconv-lite": {
+   "name": "iconv-lite",
+   "version": "0.7.3"
+  },
+  "node_modules/ieee754": {
+   "name": "ieee754",
+   "version": "1.2.1"
+  },
+  "node_modules/immediate": {
+   "name": "immediate",
+   "version": "3.0.6"
+  },
+  "node_modules/inflight": {
+   "name": "inflight",
+   "version": "1.0.6"
+  },
+  "node_modules/inherits": {
+   "name": "inherits",
+   "version": "2.0.4"
+  },
+  "node_modules/internal-slot": {
+   "name": "internal-slot",
+   "version": "1.1.0"
+  },
+  "node_modules/ip-address": {
+   "name": "ip-address",
+   "version": "10.7.2"
+  },
+  "node_modules/ipaddr.js": {
+   "name": "ipaddr.js",
+   "version": "1.9.1"
+  },
+  "node_modules/is-array-buffer": {
+   "name": "is-array-buffer",
+   "version": "3.0.5"
+  },
+  "node_modules/is-async-function": {
+   "name": "is-async-function",
+   "version": "2.1.1"
+  },
+  "node_modules/is-bigint": {
+   "name": "is-bigint",
+   "version": "1.1.0"
+  },
+  "node_modules/is-boolean-object": {
+   "name": "is-boolean-object",
+   "version": "1.2.2"
+  },
+  "node_modules/is-callable": {
+   "name": "is-callable",
+   "version": "1.2.7"
+  },
+  "node_modules/is-data-view": {
+   "name": "is-data-view",
+   "version": "1.0.2"
+  },
+  "node_modules/is-date-object": {
+   "name": "is-date-object",
+   "version": "1.1.0"
+  },
+  "node_modules/is-document.all": {
+   "name": "is-document.all",
+   "version": "1.0.0"
+  },
+  "node_modules/is-finalizationregistry": {
+   "name": "is-finalizationregistry",
+   "version": "1.1.1"
+  },
+  "node_modules/is-generator-function": {
+   "name": "is-generator-function",
+   "version": "1.1.2"
+  },
+  "node_modules/is-map": {
+   "name": "is-map",
+   "version": "2.0.3"
+  },
+  "node_modules/is-negative-zero": {
+   "name": "is-negative-zero",
+   "version": "2.0.3"
+  },
+  "node_modules/is-number-object": {
+   "name": "is-number-object",
+   "version": "1.1.1"
+  },
+  "node_modules/is-promise": {
+   "name": "is-promise",
+   "version": "4.0.0"
+  },
+  "node_modules/is-regex": {
+   "name": "is-regex",
+   "version": "1.2.1"
+  },
+  "node_modules/is-set": {
+   "name": "is-set",
+   "version": "2.0.3"
+  },
+  "node_modules/is-shared-array-buffer": {
+   "name": "is-shared-array-buffer",
+   "version": "1.0.4"
+  },
+  "node_modules/is-string": {
+   "name": "is-string",
+   "version": "1.1.1"
+  },
+  "node_modules/is-symbol": {
+   "name": "is-symbol",
+   "version": "1.1.1"
+  },
+  "node_modules/is-typed-array": {
+   "name": "is-typed-array",
+   "version": "1.1.15"
+  },
+  "node_modules/is-weakmap": {
+   "name": "is-weakmap",
+   "version": "2.0.2"
+  },
+  "node_modules/is-weakref": {
+   "name": "is-weakref",
+   "version": "1.1.1"
+  },
+  "node_modules/is-weakset": {
+   "name": "is-weakset",
+   "version": "2.0.4"
+  },
+  "node_modules/isarray": {
+   "name": "isarray",
+   "version": "1.0.0"
+  },
+  "node_modules/isexe": {
+   "name": "isexe",
+   "version": "2.0.0"
+  },
+  "node_modules/jiti": {
+   "name": "jiti",
+   "version": "2.7.0"
+  },
+  "node_modules/jose": {
+   "name": "jose",
+   "version": "6.2.12"
+  },
+  "node_modules/json-schema-traverse": {
+   "name": "json-schema-traverse",
+   "version": "1.0.0"
+  },
+  "node_modules/json-schema-typed": {
+   "name": "json-schema-typed",
+   "version": "8.0.2"
+  },
+  "node_modules/jszip": {
+   "name": "jszip",
+   "version": "3.10.2"
+  },
+  "node_modules/jwa": {
+   "name": "jwa",
+   "version": "2.0.1"
+  },
+  "node_modules/jws": {
+   "name": "jws",
+   "version": "4.0.1"
+  },
+  "node_modules/lazystream": {
+   "name": "lazystream",
+   "version": "1.0.1"
+  },
+  "node_modules/lie": {
+   "name": "lie",
+   "version": "3.3.0"
+  },
+  "node_modules/listenercount": {
+   "name": "listenercount",
+   "version": "1.0.1"
+  },
+  "node_modules/lodash.defaults": {
+   "name": "lodash.defaults",
+   "version": "4.2.0"
+  },
+  "node_modules/lodash.difference": {
+   "name": "lodash.difference",
+   "version": "4.5.0"
+  },
+  "node_modules/lodash.escaperegexp": {
+   "name": "lodash.escaperegexp",
+   "version": "4.1.2"
+  },
+  "node_modules/lodash.flatten": {
+   "name": "lodash.flatten",
+   "version": "4.4.0"
+  },
+  "node_modules/lodash.groupby": {
+   "name": "lodash.groupby",
+   "version": "4.6.0"
+  },
+  "node_modules/lodash.isboolean": {
+   "name": "lodash.isboolean",
+   "version": "3.0.3"
+  },
+  "node_modules/lodash.isequal": {
+   "name": "lodash.isequal",
+   "version": "4.5.0"
+  },
+  "node_modules/lodash.isfunction": {
+   "name": "lodash.isfunction",
+   "version": "3.0.9"
+  },
+  "node_modules/lodash.isnil": {
+   "name": "lodash.isnil",
+   "version": "4.0.0"
+  },
+  "node_modules/lodash.isplainobject": {
+   "name": "lodash.isplainobject",
+   "version": "4.0.6"
+  },
+  "node_modules/lodash.isundefined": {
+   "name": "lodash.isundefined",
+   "version": "3.0.1"
+  },
+  "node_modules/lodash.union": {
+   "name": "lodash.union",
+   "version": "4.6.0"
+  },
+  "node_modules/lodash.uniq": {
+   "name": "lodash.uniq",
+   "version": "4.5.0"
+  },
+  "node_modules/math-intrinsics": {
+   "name": "math-intrinsics",
+   "version": "1.1.0"
+  },
+  "node_modules/mdast-util-from-markdown": {
+   "name": "mdast-util-from-markdown",
+   "version": "2.1.0"
+  },
+  "node_modules/mdast-util-to-string": {
+   "name": "mdast-util-to-string",
+   "version": "4.0.0"
+  },
+  "node_modules/media-typer": {
+   "name": "media-typer",
+   "version": "1.1.1"
+  },
+  "node_modules/merge-descriptors": {
+   "name": "merge-descriptors",
+   "version": "2.0.0"
+  },
+  "node_modules/micromark": {
+   "name": "micromark",
+   "version": "4.0.2"
+  },
+  "node_modules/micromark-core-commonmark": {
+   "name": "micromark-core-commonmark",
+   "version": "2.0.3"
+  },
+  "node_modules/micromark-factory-destination": {
+   "name": "micromark-factory-destination",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-factory-label": {
+   "name": "micromark-factory-label",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-factory-space": {
+   "name": "micromark-factory-space",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-factory-title": {
+   "name": "micromark-factory-title",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-factory-whitespace": {
+   "name": "micromark-factory-whitespace",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-character": {
+   "name": "micromark-util-character",
+   "version": "2.1.1"
+  },
+  "node_modules/micromark-util-chunked": {
+   "name": "micromark-util-chunked",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-classify-character": {
+   "name": "micromark-util-classify-character",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-combine-extensions": {
+   "name": "micromark-util-combine-extensions",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-decode-numeric-character-reference": {
+   "name": "micromark-util-decode-numeric-character-reference",
+   "version": "2.0.2"
+  },
+  "node_modules/micromark-util-decode-string": {
+   "name": "micromark-util-decode-string",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-encode": {
+   "name": "micromark-util-encode",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-html-tag-name": {
+   "name": "micromark-util-html-tag-name",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-normalize-identifier": {
+   "name": "micromark-util-normalize-identifier",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-resolve-all": {
+   "name": "micromark-util-resolve-all",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-sanitize-uri": {
+   "name": "micromark-util-sanitize-uri",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-subtokenize": {
+   "name": "micromark-util-subtokenize",
+   "version": "2.1.0"
+  },
+  "node_modules/micromark-util-symbol": {
+   "name": "micromark-util-symbol",
+   "version": "2.0.1"
+  },
+  "node_modules/micromark-util-types": {
+   "name": "micromark-util-types",
+   "version": "2.0.2"
+  },
+  "node_modules/mime-db": {
+   "name": "mime-db",
+   "version": "1.54.0"
+  },
+  "node_modules/mime-types": {
+   "name": "mime-types",
+   "version": "3.0.2"
+  },
+  "node_modules/minimalistic-assert": {
+   "name": "minimalistic-assert",
+   "version": "1.0.1"
+  },
+  "node_modules/minimatch": {
+   "name": "minimatch",
+   "version": "3.1.5"
+  },
+  "node_modules/minimist": {
+   "name": "minimist",
+   "version": "1.2.8"
+  },
+  "node_modules/mkdirp": {
+   "name": "mkdirp",
+   "version": "0.5.6"
+  },
+  "node_modules/ms": {
+   "name": "ms",
+   "version": "2.1.3"
+  },
+  "node_modules/negotiator": {
+   "name": "negotiator",
+   "version": "1.1.0"
+  },
+  "node_modules/negotiator/node_modules/content-type": {
+   "name": "content-type",
+   "version": "2.1.0"
+  },
+  "node_modules/node-fetch-native": {
+   "name": "node-fetch-native",
+   "version": "1.6.7"
+  },
+  "node_modules/normalize-path": {
+   "name": "normalize-path",
+   "version": "3.0.0"
+  },
+  "node_modules/nypm": {
+   "name": "nypm",
+   "version": "0.6.9"
+  },
+  "node_modules/nypm/node_modules/citty": {
+   "name": "citty",
+   "version": "0.2.2"
+  },
+  "node_modules/object-assign": {
+   "name": "object-assign",
+   "version": "4.1.1"
+  },
+  "node_modules/object-inspect": {
+   "name": "object-inspect",
+   "version": "1.13.4"
+  },
+  "node_modules/object-keys": {
+   "name": "object-keys",
+   "version": "1.1.1"
+  },
+  "node_modules/object.assign": {
+   "name": "object.assign",
+   "version": "4.1.7"
+  },
+  "node_modules/ohash": {
+   "name": "ohash",
+   "version": "2.0.12"
+  },
+  "node_modules/on-finished": {
+   "name": "on-finished",
+   "version": "2.4.1"
+  },
+  "node_modules/once": {
+   "name": "once",
+   "version": "1.4.0"
+  },
+  "node_modules/own-keys": {
+   "name": "own-keys",
+   "version": "1.0.2"
+  },
+  "node_modules/pako": {
+   "name": "pako",
+   "version": "1.0.11"
+  },
+  "node_modules/parseurl": {
+   "name": "parseurl",
+   "version": "1.3.3"
+  },
+  "node_modules/path-is-absolute": {
+   "name": "path-is-absolute",
+   "version": "1.0.1"
+  },
+  "node_modules/path-key": {
+   "name": "path-key",
+   "version": "3.1.1"
+  },
+  "node_modules/path-to-regexp": {
+   "name": "path-to-regexp",
+   "version": "8.4.2"
+  },
+  "node_modules/pathe": {
+   "name": "pathe",
+   "version": "2.0.3"
+  },
+  "node_modules/pdfjs-dist": {
+   "name": "pdfjs-dist",
+   "version": "6.4.299"
+  },
+  "node_modules/perfect-debounce": {
+   "name": "perfect-debounce",
+   "version": "1.0.0"
+  },
+  "node_modules/pkce-challenge": {
+   "name": "pkce-challenge",
+   "version": "5.0.1"
+  },
+  "node_modules/pkg-types": {
+   "name": "pkg-types",
+   "version": "2.3.1"
+  },
+  "node_modules/possible-typed-array-names": {
+   "name": "possible-typed-array-names",
+   "version": "1.1.0"
+  },
+  "node_modules/prisma": {
+   "name": "prisma",
+   "version": "6.19.3"
+  },
+  "node_modules/process-nextick-args": {
+   "name": "process-nextick-args",
+   "version": "2.0.1"
+  },
+  "node_modules/proxy-addr": {
+   "name": "proxy-addr",
+   "version": "2.0.7"
+  },
+  "node_modules/pure-rand": {
+   "name": "pure-rand",
+   "version": "6.1.0"
+  },
+  "node_modules/qs": {
+   "name": "qs",
+   "version": "6.16.0"
+  },
+  "node_modules/range-parser": {
+   "name": "range-parser",
+   "version": "1.3.0"
+  },
+  "node_modules/raw-body": {
+   "name": "raw-body",
+   "version": "3.0.2"
+  },
+  "node_modules/rc9": {
+   "name": "rc9",
+   "version": "2.1.2"
+  },
+  "node_modules/readable-stream": {
+   "name": "readable-stream",
+   "version": "2.3.8"
+  },
+  "node_modules/readdir-glob": {
+   "name": "readdir-glob",
+   "version": "1.1.3"
+  },
+  "node_modules/readdir-glob/node_modules/brace-expansion": {
+   "name": "brace-expansion",
+   "version": "2.1.7"
+  },
+  "node_modules/readdir-glob/node_modules/minimatch": {
+   "name": "minimatch",
+   "version": "5.1.9"
+  },
+  "node_modules/readdirp": {
+   "name": "readdirp",
+   "version": "4.1.2"
+  },
+  "node_modules/reflect.getprototypeof": {
+   "name": "reflect.getprototypeof",
+   "version": "1.0.10"
+  },
+  "node_modules/regexp.prototype.flags": {
+   "name": "regexp.prototype.flags",
+   "version": "1.5.4"
+  },
+  "node_modules/require-from-string": {
+   "name": "require-from-string",
+   "version": "2.0.2"
+  },
+  "node_modules/rimraf": {
+   "name": "rimraf",
+   "version": "2.7.1"
+  },
+  "node_modules/router": {
+   "name": "router",
+   "version": "2.2.0"
+  },
+  "node_modules/safe-array-concat": {
+   "name": "safe-array-concat",
+   "version": "1.1.4"
+  },
+  "node_modules/safe-array-concat/node_modules/isarray": {
+   "name": "isarray",
+   "version": "2.0.5"
+  },
+  "node_modules/safe-buffer": {
+   "name": "safe-buffer",
+   "version": "5.1.2"
+  },
+  "node_modules/safe-push-apply": {
+   "name": "safe-push-apply",
+   "version": "1.0.0"
+  },
+  "node_modules/safe-push-apply/node_modules/isarray": {
+   "name": "isarray",
+   "version": "2.0.5"
+  },
+  "node_modules/safe-regex-test": {
+   "name": "safe-regex-test",
+   "version": "1.1.0"
+  },
+  "node_modules/safer-buffer": {
+   "name": "safer-buffer",
+   "version": "2.1.2"
+  },
+  "node_modules/saxes": {
+   "name": "saxes",
+   "version": "5.0.1"
+  },
+  "node_modules/send": {
+   "name": "send",
+   "version": "1.2.1"
+  },
+  "node_modules/serve-static": {
+   "name": "serve-static",
+   "version": "2.2.1"
+  },
+  "node_modules/set-function-length": {
+   "name": "set-function-length",
+   "version": "1.2.2"
+  },
+  "node_modules/set-function-name": {
+   "name": "set-function-name",
+   "version": "2.0.2"
+  },
+  "node_modules/set-proto": {
+   "name": "set-proto",
+   "version": "1.0.0"
+  },
+  "node_modules/setimmediate": {
+   "name": "setimmediate",
+   "version": "1.0.5"
+  },
+  "node_modules/setprototypeof": {
+   "name": "setprototypeof",
+   "version": "1.2.0"
+  },
+  "node_modules/sharp": {
+   "name": "sharp",
+   "version": "0.35.5"
+  },
+  "node_modules/sharp/node_modules/semver": {
+   "name": "semver",
+   "version": "7.8.5"
+  },
+  "node_modules/shebang-command": {
+   "name": "shebang-command",
+   "version": "2.0.0"
+  },
+  "node_modules/shebang-regex": {
+   "name": "shebang-regex",
+   "version": "3.0.0"
+  },
+  "node_modules/side-channel": {
+   "name": "side-channel",
+   "version": "1.1.1"
+  },
+  "node_modules/side-channel-list": {
+   "name": "side-channel-list",
+   "version": "1.0.1"
+  },
+  "node_modules/side-channel-map": {
+   "name": "side-channel-map",
+   "version": "1.0.1"
+  },
+  "node_modules/side-channel-weakmap": {
+   "name": "side-channel-weakmap",
+   "version": "1.0.2"
+  },
+  "node_modules/statuses": {
+   "name": "statuses",
+   "version": "2.0.2"
+  },
+  "node_modules/stop-iteration-iterator": {
+   "name": "stop-iteration-iterator",
+   "version": "1.1.0"
+  },
+  "node_modules/string.prototype.trim": {
+   "name": "string.prototype.trim",
+   "version": "1.2.11"
+  },
+  "node_modules/string.prototype.trimend": {
+   "name": "string.prototype.trimend",
+   "version": "1.0.10"
+  },
+  "node_modules/string.prototype.trimstart": {
+   "name": "string.prototype.trimstart",
+   "version": "1.0.8"
+  },
+  "node_modules/string_decoder": {
+   "name": "string_decoder",
+   "version": "1.1.1"
+  },
+  "node_modules/tar-stream": {
+   "name": "tar-stream",
+   "version": "2.2.0"
+  },
+  "node_modules/tar-stream/node_modules/readable-stream": {
+   "name": "readable-stream",
+   "version": "3.6.2"
+  },
+  "node_modules/tinyexec": {
+   "name": "tinyexec",
+   "version": "1.3.1"
+  },
+  "node_modules/tmp": {
+   "name": "tmp",
+   "version": "0.2.7"
+  },
+  "node_modules/toidentifier": {
+   "name": "toidentifier",
+   "version": "1.0.1"
+  },
+  "node_modules/traverse": {
+   "name": "traverse",
+   "version": "0.3.10"
+  },
+  "node_modules/tslib": {
+   "name": "tslib",
+   "version": "2.8.1"
+  },
+  "node_modules/type-is": {
+   "name": "type-is",
+   "version": "2.1.0"
+  },
+  "node_modules/type-is/node_modules/content-type": {
+   "name": "content-type",
+   "version": "2.1.0"
+  },
+  "node_modules/typed-array-buffer": {
+   "name": "typed-array-buffer",
+   "version": "1.0.3"
+  },
+  "node_modules/typed-array-byte-length": {
+   "name": "typed-array-byte-length",
+   "version": "1.0.3"
+  },
+  "node_modules/typed-array-byte-offset": {
+   "name": "typed-array-byte-offset",
+   "version": "1.0.5"
+  },
+  "node_modules/typed-array-length": {
+   "name": "typed-array-length",
+   "version": "1.0.8"
+  },
+  "node_modules/typedarray.prototype.slice": {
+   "name": "typedarray.prototype.slice",
+   "version": "1.0.6"
+  },
+  "node_modules/typescript": {
+   "name": "typescript",
+   "version": "5.9.3"
+  },
+  "node_modules/unbox-primitive": {
+   "name": "unbox-primitive",
+   "version": "1.1.0"
+  },
+  "node_modules/undici": {
+   "name": "undici",
+   "version": "7.30.1"
+  },
+  "node_modules/unist-util-stringify-position": {
+   "name": "unist-util-stringify-position",
+   "version": "4.0.0"
+  },
+  "node_modules/unpipe": {
+   "name": "unpipe",
+   "version": "1.0.0"
+  },
+  "node_modules/unzipper": {
+   "name": "unzipper",
+   "version": "0.10.14"
+  },
+  "node_modules/util-deprecate": {
+   "name": "util-deprecate",
+   "version": "1.0.2"
+  },
+  "node_modules/uuid": {
+   "name": "uuid",
+   "version": "8.3.2"
+  },
+  "node_modules/vary": {
+   "name": "vary",
+   "version": "1.1.2"
+  },
+  "node_modules/web-push": {
+   "name": "web-push",
+   "version": "3.6.7"
+  },
+  "node_modules/which": {
+   "name": "which",
+   "version": "2.0.2"
+  },
+  "node_modules/which-boxed-primitive": {
+   "name": "which-boxed-primitive",
+   "version": "1.1.1"
+  },
+  "node_modules/which-builtin-type": {
+   "name": "which-builtin-type",
+   "version": "1.2.1"
+  },
+  "node_modules/which-builtin-type/node_modules/isarray": {
+   "name": "isarray",
+   "version": "2.0.5"
+  },
+  "node_modules/which-collection": {
+   "name": "which-collection",
+   "version": "1.0.2"
+  },
+  "node_modules/which-typed-array": {
+   "name": "which-typed-array",
+   "version": "1.1.24"
+  },
+  "node_modules/wrappy": {
+   "name": "wrappy",
+   "version": "1.0.2"
+  },
+  "node_modules/xmlchars": {
+   "name": "xmlchars",
+   "version": "2.2.0"
+  },
+  "node_modules/zip-stream": {
+   "name": "zip-stream",
+   "version": "4.1.1"
+  },
+  "node_modules/zip-stream/node_modules/archiver-utils": {
+   "name": "archiver-utils",
+   "version": "3.0.4"
+  },
+  "node_modules/zip-stream/node_modules/readable-stream": {
+   "name": "readable-stream",
+   "version": "3.6.2"
+  },
+  "node_modules/zod": {
+   "name": "zod",
+   "version": "3.25.76"
+  },
+  "node_modules/zod-to-json-schema": {
+   "name": "zod-to-json-schema",
+   "version": "3.25.2"
+  },
+  "server/node_modules/@xmldom/xmldom": {
+   "name": "@xmldom/xmldom",
+   "version": "0.9.12"
+  }
+ },
+ "prisma": {
+  "cli": "prisma@6.19.3",
+  "client": "@prisma/client@6.19.3",
+  "engines": {
+   "node_modules/@prisma/engines/LICENSE": "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:11357",
+   "node_modules/@prisma/engines/README.md": "sha256:aba404ddff047bce44cecb3349f78155832d70a327e7b33b974c29d671c0099b:740",
+   "node_modules/@prisma/engines/dist/index.d.ts": "sha256:dc9939fa1ce1c04a94f56e016916372cabc5a6adf0111c00830f43318fed7cc1:1060",
+   "node_modules/@prisma/engines/dist/index.js": "sha256:081a5337dc0bdfc04804b7c71971e7f29526d737097c34a83440c95c2523d4e7:5647",
+   "node_modules/@prisma/engines/dist/scripts/localinstall.d.ts": "sha256:8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881:11",
+   "node_modules/@prisma/engines/dist/scripts/localinstall.js": "sha256:fe5a7de5fea1363a03917eb8c56c7402ec5aa6750bf6e5e179cb4c53b32731f0:68569",
+   "node_modules/@prisma/engines/dist/scripts/postinstall.d.ts": "sha256:8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881:11",
+   "node_modules/@prisma/engines/dist/scripts/postinstall.js": "sha256:14bb8640afbce8a9cd1e7f05cf8676069a05d2058f704dfd1a272507a78f419e:5762",
+   "node_modules/@prisma/engines/libquery_engine-debian-openssl-1.1.x.so.node": "sha256:f20c6e2dcebff809532f24cc1af5e47bdd7e735c1ef8da49e36076fa4ac23515:21782408",
+   "node_modules/@prisma/engines/package.json": "sha256:9a37d6e75fb63c0f5cf93cb238054405668a5ef24a7fb770869129c1854ecc57:1075",
+   "node_modules/@prisma/engines/schema-engine-debian-openssl-1.1.x": "sha256:bb18ae5d10db88600957946b68411471c5b46b412fed27b3f816b39f15532802:24483720",
+   "node_modules/@prisma/engines/scripts/postinstall.js": "sha256:c4219fdab06232498675a5372968a9eed209696a1a825c88ccc4f247a922f1b0:1092"
+  },
+  "enginesPackage": "@prisma/engines@6.19.3",
+  "generatedClient": {
+   ".prisma/client/client.d.ts": "sha256:d5eb5865d4cbaa9985cc3cfb920b230cdcf3363f1e70903a08dc4baab80b0ce1:23",
+   ".prisma/client/client.js": "sha256:7fb2958626ff9bd585ec82af0935a4f71e852a183a0345145b828e2a9c1fd44a:166",
+   ".prisma/client/default.d.ts": "sha256:d5eb5865d4cbaa9985cc3cfb920b230cdcf3363f1e70903a08dc4baab80b0ce1:23",
+   ".prisma/client/default.js": "sha256:773f2836a698a5fe850cf320d1f849ca04e620e9b47f05816683260cba2b8b1c:182",
+   ".prisma/client/edge.d.ts": "sha256:7378dd41401ba1acff435b9c317a5b919a3d38479ed3dbd4a25c8b4fd623a224:25",
+   ".prisma/client/edge.js": "sha256:3d42988d81fe80659ad3c0c7038851f48de2a6ce7340de3bc5931603c02abc01:500390",
+   ".prisma/client/index-browser.js": "sha256:c65eca3bf63e698613483d9525878e00bc603a9856b3d069c5751922ef5dec71:48428",
+   ".prisma/client/index.d.ts": "sha256:2c9922aa322b3764c0befdcd4ebc0341d4b80b1872b3218284b3a54e925773c4:7115674",
+   ".prisma/client/index.js": "sha256:6159bf4c6a451176fa9651d503f6ead32d58d90c5762218efcc0ba0725f2a731:501089",
+   ".prisma/client/libquery_engine-debian-openssl-1.1.x.so.node": "sha256:f20c6e2dcebff809532f24cc1af5e47bdd7e735c1ef8da49e36076fa4ac23515:21782408",
+   ".prisma/client/package.json": "sha256:d22a655d1e4831f67ee0a0868f4b19c14e4bcad0fde5332f49f223d8227263c2:5309",
+   ".prisma/client/query_engine_bg.js": "sha256:7beb67f0d750a1cb5277ba06910f114a96f19545c0bed82a03f01dfd9de10d26:16688",
+   ".prisma/client/query_engine_bg.wasm": "sha256:7ec8cd57e69e5e061c71accb0ae4ea5a258b074e51da112c6d871d398e259eba:2171299",
+   ".prisma/client/schema.prisma": "sha256:07fd7fc2567950abd0d137113c52486344b842460f44a18f6471567d47db0dd5:64945",
+   ".prisma/client/wasm-edge-light-loader.mjs": "sha256:48311a316daab3b1c21dd227b7277d03436a7d10d78b19b3b625cd25ffa1674b:184",
+   ".prisma/client/wasm-worker-loader.mjs": "sha256:48b4f73d61fe341ea5b59f09059f730dfb600249985a64f0456508dd4c81b01b:177",
+   ".prisma/client/wasm.d.ts": "sha256:7378dd41401ba1acff435b9c317a5b919a3d38479ed3dbd4a25c8b4fd623a224:25",
+   ".prisma/client/wasm.js": "sha256:a3c72743b740558649911a4275aafc441d8c2b62e841962d967f883a8baaad36:219883"
+  }
+ },
+ "stats": {
+  "bytes": 493347335,
+  "files": 15241
+ },
+ "symlinks": {
+  "node_modules/dovun-server": "../server"
+ }
+}
