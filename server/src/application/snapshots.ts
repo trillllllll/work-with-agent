@@ -1,10 +1,11 @@
 import { runtimeEnv, runtimeSetting } from '../shared/runtime-env.js';
 import { existsSync, readdirSync, renameSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
+import { Prisma } from '@prisma/client';
 import type { Readable } from 'node:stream';
 import { prisma } from '../infrastructure/prisma.js';
 import { DomainError } from '../domain/task.js';
@@ -67,9 +68,28 @@ export function snapshotFileName(manifest: SnapshotManifest) {
   return `dovun-snapshot-${stamp}.zip`;
 }
 
+const snapshotBusyAttempts = 2;
+const snapshotBusyDelayMs = 100;
+
+function isSqliteBusy(error: unknown) {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2010') return false;
+  const code = (error.meta as { code?: unknown } | undefined)?.code;
+  return code === 5 || code === 6 || code === '5' || code === '6';
+}
+
 async function vacuumIntoCopy(target: string) {
   const literal = `'${target.replace(/'/g, "''")}'`;
-  await prisma.$executeRawUnsafe(`VACUUM INTO ${literal}`);
+  for (let attempt = 1; attempt <= snapshotBusyAttempts; attempt += 1) {
+    try {
+      await prisma.$executeRawUnsafe(`VACUUM INTO ${literal}`);
+      return;
+    } catch (error) {
+      if (!isSqliteBusy(error)) throw error;
+      await rm(target, { force: true });
+      if (attempt === snapshotBusyAttempts) throw new DomainError('SNAPSHOT_DATABASE_BUSY', '数据库持续被占用，快照未发布，请稍后重试', 503);
+      await new Promise<void>((resolveDelay) => setTimeout(resolveDelay, snapshotBusyDelayMs));
+    }
+  }
 }
 
 /** Builds a full workspace snapshot in memory: manifest, consistent SQLite copy, and all knowledge blobs. */
@@ -120,6 +140,14 @@ function assertCompatible(manifest: SnapshotManifest) {
   }
 }
 
+async function readSnapshotArchive(zipBytes: Buffer) {
+  const zip = await JSZip.loadAsync(zipBytes).catch(() => { throw new DomainError('SNAPSHOT_INVALID', '无法读取快照文件', 400); });
+  const manifest = await readManifest(zip);
+  assertCompatible(manifest);
+  if (!(zip.file('dovun.db') ?? zip.file('agent-studio.db'))) throw new DomainError('SNAPSHOT_INVALID', '快照缺少数据库文件', 400);
+  return { zip, manifest };
+}
+
 type ImportOptions = { backup?: boolean; mode?: 'merge' | 'replace' };
 
 async function copySnapshotBlobs(zip: JSZip) {
@@ -143,11 +171,8 @@ async function copySnapshotBlobs(zip: JSZip) {
  */
 export async function importSnapshot(zipBytes: Buffer, options: ImportOptions = {}) {
   const mode = options.mode ?? 'replace';
-  const zip = await JSZip.loadAsync(zipBytes).catch(() => { throw new DomainError('SNAPSHOT_INVALID', '无法读取快照文件', 400); });
-  const manifest = await readManifest(zip);
-  assertCompatible(manifest);
-  const dbEntry = zip.file('dovun.db') ?? zip.file('agent-studio.db');
-  if (!dbEntry) throw new DomainError('SNAPSHOT_INVALID', '快照缺少数据库文件', 400);
+  const { zip, manifest } = await readSnapshotArchive(zipBytes);
+  const dbEntry = (zip.file('dovun.db') ?? zip.file('agent-studio.db'))!;
   if (options.backup !== false) await writeBackupSnapshot('import');
   const live = databasePath();
   await mkdir(dirname(live), { recursive: true });
@@ -231,6 +256,23 @@ export function scheduleRestart() {
   setTimeout(() => process.exit(75), 1_000).unref();
 }
 
+async function publishSnapshot(target: string, name: string, bytes: Buffer) {
+  await mkdir(target, { recursive: true });
+  const staging = await mkdtemp(join(target, '.snapshot-'));
+  try {
+    const temporary = join(staging, name);
+    await writeFile(temporary, bytes, { flag: 'wx' });
+    const stagedBytes = await readFile(temporary);
+    if (stagedBytes.length !== bytes.length || !stagedBytes.equals(bytes)) {
+      throw new DomainError('SNAPSHOT_PUBLISH_FAILED', '快照暂存字节校验失败，未发布', 500);
+    }
+    await readSnapshotArchive(stagedBytes);
+    await rename(temporary, join(target, name));
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
 /** Daily container snapshots; explicit DOVUN_SNAPSHOT_DIR (legacy WWA_* in 0.3) can override or disable. */
 export function startSnapshotScheduler() {
   const configured = runtimeSetting('SNAPSHOT_DIR', '/data/snapshots')?.trim();
@@ -240,8 +282,7 @@ export function startSnapshotScheduler() {
   const run = async () => {
     try {
       const { bytes, manifest } = await createSnapshot();
-      await mkdir(target, { recursive: true });
-      await writeFile(join(target, snapshotFileName(manifest)), bytes);
+      await publishSnapshot(target, snapshotFileName(manifest), bytes);
       const stale = (await readdir(target)).filter((name) => name.endsWith('.zip')).sort().slice(0, -keep);
       for (const name of stale) await unlink(join(target, name)).catch(() => {});
       console.log(`已创建定时快照 ${snapshotFileName(manifest)}（保留 ${keep} 份）`);
