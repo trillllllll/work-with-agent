@@ -1,0 +1,69 @@
+{
+ "base_image_id": "sha256:7c063ccbfd881f692494e2345876515b0bb801db479c918efa8d63f3d5b5bdd8",
+ "base_sha": "405eee64b7cd0088ac73a7cc6d306464ded705ca",
+ "controlled_experiment": {
+  "base_commit_closure": {
+   "bytes": 493347335,
+   "files": 15241,
+   "hidden_locks_sha256": "d23c7908cb594a7c9de0a442314a1f961324bd4a964a64f2285af41612dac258",
+   "native_addons_sha256": "6cfb8eed26f178e412b3ca680095c98095600c8f05743a503fd109f946f26d3b",
+   "node": "v22.23.5",
+   "npm": "10.9.9",
+   "package_json_missing": [],
+   "packages": 355,
+   "packages_sha256": "07f319731e3117f689532353a9112187c302db1c343b69de372441f2e5af6ffa",
+   "platform": "linux-x64",
+   "prisma_cli": "prisma@6.19.3",
+   "prisma_client": "@prisma/client@6.19.3",
+   "prisma_engines_package": "@prisma/engines@6.19.3",
+   "prisma_engines_tree_sha256": "1de891a0ecbc9afd5e0a6e3890889b80ded438c4d71cb7222b929d46068f5b96",
+   "prisma_generated_client_sha256": "b63e999015d8602eb8c908678a6e71774383216f5f377329f34afc5caee2363c"
+  },
+  "identical": true,
+  "node_base_digest": "sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb",
+  "target_commit_closure": {
+   "bytes": 493347335,
+   "files": 15241,
+   "hidden_locks_sha256": "d23c7908cb594a7c9de0a442314a1f961324bd4a964a64f2285af41612dac258",
+   "native_addons_sha256": "6cfb8eed26f178e412b3ca680095c98095600c8f05743a503fd109f946f26d3b",
+   "node": "v22.23.5",
+   "npm": "10.9.9",
+   "package_json_missing": [],
+   "packages": 355,
+   "packages_sha256": "07f319731e3117f689532353a9112187c302db1c343b69de372441f2e5af6ffa",
+   "platform": "linux-x64",
+   "prisma_cli": "prisma@6.19.3",
+   "prisma_client": "@prisma/client@6.19.3",
+   "prisma_engines_package": "@prisma/engines@6.19.3",
+   "prisma_engines_tree_sha256": "1de891a0ecbc9afd5e0a6e3890889b80ded438c4d71cb7222b929d46068f5b96",
+   "prisma_generated_client_sha256": "b63e999015d8602eb8c908678a6e71774383216f5f377329f34afc5caee2363c"
+  }
+ },
+ "live_probe": {
+  "closure": {
+   "bytes": 478342650,
+   "files": 15333,
+   "hidden_locks_sha256": "d9584596c2c7ae1fad852939a4cd5b4c272c4e3ea51b33b33801812907960365",
+   "native_addons_sha256": "2f092749476b9544d91bdc9f2c7e4807816c1d09150745062fbee1e437ba1c22",
+   "node": "v22.23.4",
+   "npm": "10.9.9",
+   "package_json_missing": [],
+   "packages": 356,
+   "packages_sha256": "a09b13408c4b97c7d685a60b9506f2f21f3355d92114c70fbf1bbf02a6a03b9d",
+   "platform": "linux-x64",
+   "prisma_cli": "prisma@6.19.3",
+   "prisma_client": "@prisma/client@6.19.3",
+   "prisma_engines_package": "@prisma/engines@6.19.3",
+   "prisma_engines_tree_sha256": "78ee1c0a0c98e6168580d76991ba176e82e64e386633281832dfe736d200fda1",
+   "prisma_generated_client_sha256": "81c90ddd336ca4ca5f19bdad119a90964201b0fab2914f1fc924edea7c9731fa"
+  },
+  "image_id": "sha256:7c063ccbfd881f692494e2345876515b0bb801db479c918efa8d63f3d5b5bdd8",
+  "notes": "Live closure vs the controlled closures differs only by environment artifacts: the Prisma engine variant is openssl-3.0.x (selected by the Prisma CLI from this image's OS and proven in production since 2026-12-02), plus root node_modules/@types/node, five dangling .bin links, a jiti cache directory, node v22.23.4, and the corresponding hidden-lock digest. All are commit-independent and runtime-inert; the controlled comparison proves both commits resolve identically in any fixed environment, so the target's required closure under the actual environment is the live image's closure. The span adds no production dependency, runtime import, lifecycle script, lockfileVersion, workspace manifest, Prisma schema or migration change."
+ },
+ "method": "Controlled experiment: base and target commits were installed by the verbatim server/Dockerfile runtime sequence (npm ci, npm prune --omit=dev, npm install --no-save prisma, prisma generate) in linux/amd64 containers from one pinned node digest; the resulting runtime closures were byte-identical. Live anchor: the same read-only inventory script was piped into a throwaway container from the actual immutable production base image (read-only rootfs, network disabled, memory 256m, cpus 0.5, timeout 150) with zero production writes; its closure is recorded in live_probe.closure and re-derived from the sibling inventory file.",
+ "platform": "linux/amd64",
+ "produced_at": "2026-12-03T11:20:00Z",
+ "schema": "dovun-dependency-proof/1",
+ "target_sha": "a377c03f198efd6476aff53cb535c405380c430f",
+ "verdict": "identical"
+}
