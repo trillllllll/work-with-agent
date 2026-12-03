@@ -30,7 +30,7 @@ export type ReadCandidate = ReadLocation & { pairingRevision: number; computer: 
 export type DiscoverReadInput = {
   scope: Scope;
   selection: unknown;
-  target: { kind: 'project'; name: string }
+  target: { kind: 'project'; name: string; device?: string | null; question?: string }
     | { kind: 'location'; nodeId: string; locationId: string; projectPath?: string };
 };
 
@@ -108,6 +108,12 @@ export function discoverReadTarget(input: DiscoverReadInput, catalog: ReadCatalo
   if (!paired.length) return { kind: 'none', reasonCode: 'NO_PAIRING' };
   const nodes = new Map(paired.filter(supportsRead).map((node) => [node.nodeId, node]));
   const target = input.target;
+  // Compare the user's original words with real node names, including ineligible nodes.
+  // A provider omitting a named Windows computer must not broaden a request to any paired Mac.
+  const question = target.kind === 'project' && target.question ? normalizeName(target.question) : '';
+  const mentioned = question && target.kind === 'project' ? catalog.nodes.map(node => normalizeName(node.name))
+    .filter(name => name && name !== normalizeName(target.name) && !/^(?:mac|macos|苹果电脑)$/i.test(name) && question.includes(name)) : [];
+  const namedDevices = mentioned.filter(name => !mentioned.some(other => other !== name && other.includes(name)));
   const seen = new Set<string>();
   const online: ReadCandidate[] = [];
   const offline: ReadCandidate[] = [];
@@ -120,6 +126,9 @@ export function discoverReadTarget(input: DiscoverReadInput, catalog: ReadCatalo
         normalizeName(name) !== '' && normalizeName(name) === normalizeName(target.name));
     const node = nodes.get(location.nodeId);
     if (!matches || !node || !validLocation(location, node)) continue;
+    if (namedDevices.length && !namedDevices.includes(normalizeName(node.name))) continue;
+    if (target.kind === 'project' && target.device && !/^(?:mac|macos|苹果电脑)$/i.test(target.device)
+      && normalizeName(node.name) !== normalizeName(target.device)) continue;
     // Browser references carry no location kind. A conflicting reference cannot be selected.
     if (catalog.locations.some((other) => sameScope(other.scope, location.scope)
       && other.nodeId === location.nodeId && other.locationId === location.locationId

@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { SettingsService } from '../application/settings.js';
 import { app } from '../app.js';
-import { AgentService, ModelAdapter } from '../agent.js';
+import { AgentService, ModelAdapter, type ModelMessage } from '../agent.js';
 import { prisma, personalStore as db } from '../infrastructure/prisma.js';
 import { searchWorkspace } from '../agent/workspace-search.js';
 import { pendingDirectories } from '../application/harness-directories.js';
@@ -117,7 +117,7 @@ it('advertises V2 on the normal routes and deduplicates accepted work without bl
 });
 
 function mockPersonal(stream: Awaited<ReturnType<ModelAdapter['personalTurn']>>['stream']) {
-  return vi.spyOn(ModelAdapter.prototype, 'personalTurn').mockResolvedValue({ contextWindow: null, stream });
+  return vi.spyOn(ModelAdapter.prototype, 'personalTurn').mockResolvedValue({ contextWindow: null, decide: async () => ({ kind: 'chat' }), stream });
 }
 
 it('scopes current facts and versions and retracts shared facts from actual prompts', async () => {
@@ -333,6 +333,10 @@ it('retries a truncated model stream on the same turn and publishes only the com
   const frame = (text: string, finish?: string) =>
     'data: ' + JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: finish }] }) + '\n\n';
   const fetch = vi.spyOn(globalThis, 'fetch')
+    .mockImplementationOnce(async (_url, init) => {
+      expect(JSON.parse(String(init?.body)).stream).toBe(false);
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"kind":"chat"}' } }] });
+    })
     .mockImplementationOnce(async (url, init) => {
       expect(String(url)).toBe('http://synthetic.invalid/v1/chat/completions');
       expect(JSON.parse(String(init?.body)).tools).toBeUndefined();
@@ -345,10 +349,10 @@ it('retries a truncated model stream on the same turn and publishes only the com
     expect(await workPersonal()).toBe(true);
     expect((await turnAt(data.seq)).data.answer).toBe('');
     expect((await http('/api/personal/send', request)).data.seq).toBe(data.seq);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
     await vi.waitFor(async () => expect(await workPersonal()).toBe(true));
     expect((await turnAt(data.seq)).data).toMatchObject({ status: 'completed', answer: '完整合成回复' });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(3);
     const attempts = await db.personalRuntimeRun.findMany({ where: { taskId: data.taskId }, orderBy: { attempt: 'asc' } });
     expect(attempts.map(row => row.status)).toEqual(['retryable', 'committed']);
   } finally {
@@ -450,7 +454,7 @@ it('withholds a recall that references a memory corrected while the model was re
     const event = await db.personalInbox.findUniqueOrThrow({ where: { id: task.rootEventId } });
     expect(event.errorCode).toBe('PERSONAL_SOURCE_CHANGED');
     const staleRetry = vi.fn<Awaited<ReturnType<ModelAdapter['personalTurn']>>['stream']>();
-    model.mockResolvedValue({ contextWindow: null, stream: staleRetry });
+    model.mockResolvedValue({ contextWindow: null, decide: async () => ({ kind: 'chat' }), stream: staleRetry });
     // A correction moves the timeline context fence beyond this accepted turn.
     for (let retry = 0; retry < 2; retry++) {
       await vi.waitFor(async () => expect(await workPersonal()).toBe(true), { timeout: 2_000 });
@@ -531,6 +535,98 @@ it('allows the paired node to return a personal directory without giving it a pe
   expect(await db.personalProjectDirectory.findUnique({ where: { id: selected.data.id } }))
     .toMatchObject({ timelineId, nodeId, path });
   expect(await db.harnessDirectory.findFirst({ where: { nodeId, path } })).toBeNull();
+});
+
+it('describes supported personal capabilities without offering an unavailable tool', async () => {
+  await http('/api/personal');
+  const context = await preview('你都能帮我做什么？');
+  const instructions = String(context.messages[0].content);
+  expect(instructions).toMatch(/记忆/);
+  expect(instructions).toMatch(/Git 分支/);
+  expect(instructions).toMatch(/批准|授权/);
+  expect(instructions).not.toMatch(/read_app_knowledge|search_workspace/);
+});
+
+it('preserves literal provider prose in storage, timeline, originals, sources and later chat', async () => {
+  const question = '解释这段协议示例';
+  const answer = '例子里写了 <tool_call>查分支</tool_call>。\n最后这句话也属于说明。';
+  const model = mockPersonal(async function* () {
+    yield { text: answer.slice(0, 15) };
+    yield { text: answer.slice(15) };
+  });
+  try {
+    const { data } = await http('/api/personal/send', { question, requestKey: randomUUID() });
+    expect(await workPersonal()).toBe(true);
+    const stored = await db.personalTurn.findUniqueOrThrow({ where: { seq: data.seq } });
+    expect(stored).toMatchObject({ kind: 'chat', answer });
+    expect((await turnAt(data.seq)).data.answer).toBe(answer);
+    expect((await http('/api/personal/originals?q=' + encodeURIComponent('最后这句话'))).data.rows)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ seq: data.seq, answer })]));
+    expect((await http('/api/personal/sources/conversation/' + data.seq)).data.content).toBe(question + '\n\n' + answer);
+    const documents = (await preview('继续解释')).messages.slice(1, -1).map(m => JSON.parse(String(m.content)));
+    expect(documents.flatMap(d => d.parts)).toContainEqual(expect.objectContaining({ role: 'assistant', text: answer }));
+    expect(await db.personalDeviceRead.count({ where: { seq: data.seq } })).toBe(0);
+  } finally { model.mockRestore(); }
+});
+
+it('automatically cites the current scoped revision beyond the recent chat window', async () => {
+  const { id } = await timelineFor('local-owner');
+  const old = '合成读书笔记在红色本子里';
+  const current = '合成读书笔记在蓝色本子里';
+  const saved = await http('/api/personal/send', { requestKey: randomUUID(), question: '记住：' + old });
+  expect(await workPersonal()).toBe(true);
+  const [memory] = await readFacts(id, 'personal', old);
+  await fact({ requestKey: randomUUID(), action: 'correct', memoryId: memory.id, revision: 1, content: current });
+  const filler = mockPersonal(async function* () { yield { text: '今天晴。' }; });
+  try {
+    for (let i = 0; i < 13; i++) {
+      await http('/api/personal/send', { requestKey: randomUUID(), question: '天气记录 ' + i });
+      expect(await workPersonal()).toBe(true);
+    }
+    let prompt: any[] = [];
+    filler.mockResolvedValue({ contextWindow: null, decide: async () => ({ kind: 'chat' }), stream: async function* (messages) {
+      prompt = messages.slice(1, -1).map(m => JSON.parse(String(m.content)));
+      const part = prompt.find(d => d.kind === 'fact' && d.parts.some((p: any) => p.text === current))?.parts[0];
+      yield { text: part ? part.text + '[' + part.source + '](#source-' + part.source + ')' : '没有找到' };
+    } });
+    const { data } = await http('/api/personal/send', { requestKey: randomUUID(), question: '读书笔记放在哪里？' });
+    expect(await workPersonal()).toBe(true);
+    expect(prompt.filter(d => d.kind === 'recent')).toHaveLength(12);
+    expect(prompt.every(d => d.seq !== saved.data.seq)).toBe(true);
+    expect(JSON.stringify(prompt)).not.toContain(old);
+    const result = (await turnAt(data.seq)).data;
+    expect(result.answer).toBe(current + '[1](#source-1)');
+    expect(result.sources).toMatchObject([{ kind: 'memory', id: memory.id, revision: 2 }]);
+    expect((await http('/api/personal/sources/memory/' + memory.id + '?revision=1')).status).toBe(404);
+  } finally { filler.mockRestore(); }
+});
+
+it('rechecks scoped memory before sending the actual reply after interpretation', async () => {
+  const content = '合成云图样本在北面';
+  const { id } = await timelineFor('local-owner');
+  await fact({ requestKey: randomUUID(), action: 'remember', content });
+  const [memory] = await readFacts(id, 'personal', content);
+  const stream = vi.fn(async function* (messages: ModelMessage[]) {
+    expect(JSON.stringify(messages)).not.toContain(content);
+    yield { text: '没有可用记录' };
+  });
+  const choose = vi.spyOn(ModelAdapter.prototype, 'personalTurn').mockResolvedValue({
+    contextWindow: null, stream, decide: async messages => {
+      expect(JSON.stringify(messages)).not.toContain(content);
+      await db.memory.update({ where: { id: memory.id }, data: { status: 'retired', revision: { increment: 1 } } });
+      return { kind: 'chat' };
+    },
+  });
+  try {
+    const { data } = await http('/api/personal/send', { requestKey: randomUUID(), question: '合成云图样本在哪？' });
+    expect(await workPersonal()).toBe(true);
+    expect(stream).not.toHaveBeenCalled();
+    expect((await turnAt(data.seq)).data.answer).toBe('');
+    // Finish the original retry with its updated source set.
+    await vi.waitFor(async () => expect(await workPersonal()).toBe(true), { timeout: 2_000 });
+    expect(stream).toHaveBeenCalledTimes(1);
+    expect((await turnAt(data.seq)).data.answer).toBe('没有可用记录');
+  } finally { choose.mockRestore(); }
 });
 
 it('rejects a model-generated operation without dispatching any node job', async () => {

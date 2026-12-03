@@ -3,7 +3,7 @@ import type { AssistantSource } from '../domain/assistant-source.js';
 import { DomainError } from '../domain/task.js';
 import { personalStore as db } from '../infrastructure/prisma.js';
 import { publishedRead } from './authorization/production-store.js';
-import { citationPattern, personalReplyText, withoutCitations } from './reply-text.js';
+import { citationPattern, withoutCitations } from './reply-text.js';
 
 export type PersonalSourceRef =
   | { kind: 'memory'; id: string; revision: number }
@@ -46,7 +46,7 @@ async function evidenceFor(timelineId: string, refs: PersonalSourceRef[], tx: Pr
     if (row.kind === 'chat') {
       if (dependencies.get(row.seq)?.some(ref => !permitted?.has(sourceKey(ref)))) continue;
       const source = { kind: 'conversation' as const, id, title: row.question.slice(0, 96), createdAt: row.createdAt };
-      const content = row.question + '\n\n' + withoutCitations(personalReplyText(row.answer));
+      const content = row.question + '\n\n' + withoutCitations(row.answer);
       result.set(sourceKey(source), { source, content });
     } else {
       const receipt = receipts.find((grant) => grant.seq === row.seq);
@@ -81,7 +81,7 @@ function mutableSourceRefs(sourcesJson: string) {
 
 export async function visibleReplies(timelineId: string, rows: PersonalTurn[], read: Prisma.TransactionClient = db) {
   const refsFor = rows.map((row) => {
-    const answer = row.kind === 'chat' ? personalReplyText(row.answer) : row.answer;
+    const { answer } = row;
     const refs = JSON.parse(row.sourcesJson) as PersonalSourceRef[];
     const picked = row.kind === 'chat' && row.status === 'completed'
       ? [...answer.matchAll(citationPattern())].flatMap((match) => {

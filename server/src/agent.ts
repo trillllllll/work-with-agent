@@ -1,3 +1,4 @@
+import { readIntentResponse, type IntentRequest } from './personal/chat-intent.js';
 import { mermaidHasContent } from './shared/mermaid-policy.js';
 import { recordStudyProgress } from './agent/study-progress.js';
 import { readAssistantReasoning, type AssistantReasoning } from './domain/assistant-reasoning.js';
@@ -205,7 +206,15 @@ export class ModelAdapter {
     assertGenericModelTarget(config.baseUrl, config.apiKey);
     // Pack against the same profile that will receive this payload, even if settings change during a run.
     const stream: ModelStream = (messages, signal) => this.streamConfig(config, messages, signal, false, [], identityId);
-    return { contextWindow: config.contextWindow ?? null, stream };
+    const decide: IntentRequest = async (messages, signal) => {
+      const call = this.callContext(config, false);
+      const response = await this.request(config, messages, false, false, signal, [], call, identityId);
+      const decision = await readIntentResponse(response);
+      logModelCall({ ...call.base, phase: decision === undefined ? 'stream_error' : 'completed', durationMs: Date.now() - call.started,
+        status: response.status, upstreamRequestId: call.upstreamRequestId });
+      return decision;
+    };
+    return { contextWindow: config.contextWindow ?? null, stream, decide };
   }
 
   async subscriptionTurn(profileId: string, live: AbortSignal) {

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { DomainError } from '../../domain/task.js';
 import { selectionSchema } from '../../node-agent/personal-read.js';
 import { applyFact, factInput } from '../facts.js';
+import type { BranchTarget } from '../chat-intent.js';
 import { indexText } from '../store.js';
 import { sourcesStillCurrent } from '../sources.js';
 import {
@@ -42,7 +43,7 @@ const operationId = z.string().min(1).max(128);
 const inputBase = { requestKey: operationId, question: z.string().trim().min(1).max(8000) };
 const inputSchema = z.discriminatedUnion('kind', [
   z.object({ ...inputBase, kind: z.literal('chat'), quoteSeq: positive.optional() }).strict(),
-  z.object({ ...inputBase, kind: z.literal('device_intent'), project: z.string().min(1).max(96), selection: selectionSchema }).strict(),
+  z.object({ ...inputBase, kind: z.literal('device_intent'), project: z.string().min(1).max(96), device: z.string().min(1).max(96).nullish(), selection: selectionSchema }).strict(),
   z.object({ ...inputBase, kind: z.literal('fact'), fact: factInput }).strict(),
   z.object({
     ...inputBase, kind: z.literal('read'), nodeId: operationId, locationId: operationId,
@@ -82,10 +83,15 @@ export class PersonalRuntime {
   }
 
   acceptInput(scope: Scope, raw: PersonalInput) {
-    const { requestKey, question, ...details } = inputSchema.parse(raw);
+    const { requestKey, question, ...accepted } = inputSchema.parse(raw);
+    // Older senders classified a device qualifier as part of the project name.
+    // Preserve their accepted digest while interpreting a new qualified request in chat.
+    const qualified = accepted.kind === 'device_intent' && accepted.selection.kind === 'branch'
+      && /(?:\s上\s*|上的|(?:Mac|电脑)\s*上|\s+on\s+)/iu.test(accepted.project);
+    const details = qualified ? { kind: 'chat' as const, quoteSeq: undefined } : accepted;
     const quoteSeq = details.kind === 'chat' ? details.quoteSeq : undefined;
     if (requestKey.startsWith('[')) throw new DomainError('INVALID_INPUT', '请求标识无效', 400);
-    const hash = inputDigest({ question, ...details });
+    const hash = inputDigest({ question, ...accepted });
     return this.write(scope, async tx => {
       const prior = await existingEvent(tx, scope, stableKey(['chat', requestKey]), hash);
       if (prior) {
@@ -112,7 +118,7 @@ export class PersonalRuntime {
       }, taskId, now, hash);
       const stage = turn.kind === 'device' ? 'discover' : 'respond';
       await createTask(tx, event, initialCheckpoint(scope, taskId, event.id, { kind: 'turn', seq: turn.seq }, stage),
-        details.kind, JSON.stringify(details));
+        details.kind, JSON.stringify(details.kind === 'chat' && quoteSeq === undefined ? { ...details, interpretChat: true } : details));
       return { turn, eventId: event.id, taskId, replay: false };
     });
   }
@@ -412,7 +418,7 @@ export class PersonalRuntime {
   // call assertRuntimeWrite and currentScheduleIntent inside their write tx.
   inspectWork(scope: Scope, taskId: string, expectedRevision: number, leaseEpoch: number) {
     return this.write(scope, async tx => {
-      const { work } = await this.currentWork(tx, scope, taskId, expectedRevision, leaseEpoch, this.now());
+      const { task, work } = await this.currentWork(tx, scope, taskId, expectedRevision, leaseEpoch, this.now());
       const goal = work.checkpoint.goalRef;
       if (goal.kind === 'schedule') {
         const intent = await currentScheduleIntent(tx, work.checkpoint);
@@ -420,8 +426,37 @@ export class PersonalRuntime {
         return { work, intent } as const;
       }
       const turn = await tx.personalTurn.findFirstOrThrow({ where: { timelineId: scope.timelineId, seq: goal.seq } });
-      const task = await tx.personalRuntimeTask.findUniqueOrThrow({ where: { id: taskId } });
-      return { work, turn, input: inputSchema.parse({ ...JSON.parse(task.inputJson), requestKey: turn.requestKey, question: turn.question }) } as const;
+      const { interpretChat, ...details } = JSON.parse(task.inputJson);
+      const input = inputSchema.parse({ ...details, requestKey: turn.requestKey, question: turn.question });
+      return { work, turn, input, interpretChat: interpretChat === true && input.kind === 'chat' && !input.quoteSeq &&
+        work.event.id === work.checkpoint.rootEventId && work.run.attempt === 1 } as const;
+    });
+  }
+
+  // Pin the decision before discovery. A recovered lease reads this same device input.
+  // The accepted inbox hash stays bound to the original HTTP request.
+  promoteBranch(claim: ClaimedWork, target: BranchTarget, sourceRefs: PersonalSourceRef[]) {
+    const { scope, taskId, revision, originSeq } = claim.checkpoint;
+    return this.write(scope, async tx => {
+      const { task, work } = await this.currentWork(tx, scope, taskId, revision, claim.run.leaseEpoch, this.now());
+      const cp = work.checkpoint;
+      if (task.inputKind !== 'chat' || JSON.parse(task.inputJson).interpretChat !== true || work.run.attempt !== 1 ||
+        work.event.kind !== 'chat.accepted' || work.event.id !== claim.event.id || work.event.id !== cp.rootEventId ||
+        work.event.payload.quoteSeq || cp.stage !== 'respond' || cp.action || cp.wait || originSeq !== cp.originSeq ||
+        originSeq !== work.event.payload.originSeq || cp.goalRef.kind !== 'turn' || cp.goalRef.seq !== originSeq) throw runtimeConflict();
+      if (this.ports.validateSources && !await this.ports.validateSources(tx, work, cp, sourceRefs, this.now())) {
+        throw runtimeConflict('PERSONAL_SOURCE_CHANGED');
+      }
+      const details = { kind: 'device_intent' as const, project: target.project,
+        device: target.device, selection: { kind: 'branch' as const } };
+      const checkpoint = { ...cp, stage: 'discover' as const };
+      const changed = await tx.personalTurn.updateMany({ where: { timelineId: scope.timelineId, seq: originSeq,
+        requestKey: work.event.payload.requestKey, runtimeTaskId: taskId, kind: 'chat' }, data: { kind: 'device' } });
+      if (changed.count !== 1) throw runtimeConflict();
+      await tx.personalRuntimeTask.update({ where: { id: taskId }, data: { inputKind: details.kind,
+        inputJson: JSON.stringify(details), checkpointJson: JSON.stringify(checkpoint), activityRevision: { increment: 1 } } });
+      this.assertLeaseClock(work);
+      return { ...work, checkpoint };
     });
   }
 
@@ -482,6 +517,7 @@ export class PersonalRuntime {
 
       const output = outcome.output;
       if (revoking && output) throw runtimeConflict('PERSONAL_OUTPUT_INVALID');
+      if (output?.kind === 'reply' && task.inputKind === 'device_intent') throw runtimeConflict();
       let reply = output?.kind === 'reply' || output?.kind === 'notify' ? output : undefined;
       if (task.inputKind === 'fact' && outcome.state === 'completed' && cp.originSeq !== null) {
         const row = await tx.personalTurn.findFirstOrThrow({ where: { timelineId: scope.timelineId, seq: cp.originSeq, runtimeTaskId: taskId } });

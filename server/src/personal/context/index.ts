@@ -1,6 +1,6 @@
 import type { ModelMessage } from '../../agent.js';
 import { messagesTokens } from '../../agent/context-budget.js';
-import { personalReplyText, withoutCitations } from '../reply-text.js';
+import { withoutCitations } from '../reply-text.js';
 import type { PersonalSourceRef } from '../sources.js';
 import type {
   BackgroundContextInput, ContextGoalRef, ContextInput, ContextOutput, ContextRange, ContextScope,
@@ -127,7 +127,7 @@ async function turnParts(turn: ContextTurn, cutoffAt: string, check: CheckSource
     && answer.dependencies.every(validRef)
     && (explicit || !answer.dependencies.some((dep) => dep.kind === 'personal_read'))
     && await check(answer.dependencies)) {
-    const text = turn.kind === 'chat' ? withoutCitations(personalReplyText(answer.content)) : answer.content;
+    const text = turn.kind === 'chat' ? withoutCitations(answer.content) : answer.content;
     if (text.trim()) parts.push({ role: 'assistant', text, ref, dependencies: answer.dependencies });
   }
   return parts;

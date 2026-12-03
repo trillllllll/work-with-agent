@@ -99,7 +99,7 @@ export type PersonalActivity = {
 
 export type PersonalInput = { requestKey: string; question: string } & (
   | { kind: 'chat'; quoteSeq?: number }
-  | { kind: 'device_intent'; project: string; selection: Selection }
+  | { kind: 'device_intent'; project: string; device?: string | null; selection: Selection }
   | { kind: 'fact'; fact: z.infer<typeof factInput> }
   | { kind: 'read'; nodeId: string; locationId: string; projectPath: string; selection: Selection }
 );

@@ -207,7 +207,8 @@ export function readTarget(input?: PersonalInput, intent?: ScheduleIntent): Disc
   if (input?.kind === 'read') return { kind: 'location', nodeId: input.nodeId, locationId: input.locationId, projectPath: input.projectPath };
   const project = input?.kind === 'device_intent' ? input.project
     : intent?.kind === 'check' ? deviceIntent(intent.question)?.project : undefined;
-  if (project) return { kind: 'project', name: project };
+  if (project) return { kind: 'project', name: project,
+    ...(input?.kind === 'device_intent' && input.device !== undefined && { device: input.device, question: input.question }) };
 }
 
 export async function advanceDevice(tx: Tx, work: ClaimedWork, now: string, target?: DiscoverReadInput['target'],
@@ -219,7 +220,12 @@ export async function advanceDevice(tx: Tx, work: ClaimedWork, now: string, targ
     const result = checkReadPublication(snapshot.current, now);
     if (result.kind === 'denied') return failed(snapshot.job.error === 'UNSAFE_RESULT' ? 'UNSAFE_RESULT' : result.reasonCode);
     if (result.outcome.kind === 'failed') return failed(result.outcome.code);
-    return; // The processor builds a scoped background model request for this receipt.
+    if (target?.kind === 'project' && cp.goalRef.kind === 'turn' && snapshot.current.job.binding.grant.selection.kind === 'branch') {
+      return { state: 'completed', nextStage: 'settle', output: {
+        kind: 'notify', text: result.outcome.value, sourceRefs: [{ kind: 'personal_read', id: String(cp.originSeq) }],
+      } };
+    }
+    return; // Other reads and scheduled checks retain their scoped background reply.
   }
   if (event.kind === 'approval.changed' && event.payload.decision !== 'approve') {
     const { decision } = event.payload;

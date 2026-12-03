@@ -4,9 +4,9 @@ import { DomainError } from '../../domain/task.js';
 import { personalStore as db } from '../../infrastructure/prisma.js';
 import { assertPersonalContextCurrent, buildPersonalContext, PersonalContextError } from '../context/index.js';
 import { advanceDevice, createReadNodeAdapter, devicePorts, publication, readTarget } from '../authorization/production.js';
+import { proposeBranch } from '../chat-intent.js';
 import { deviceIntent } from '../device-intent.js';
 import { contextInput, personalContextReads } from '../context/production.js';
-import { personalReplyText } from '../reply-text.js';
 import { currentOwnerTimeline } from '../store.js';
 import type { AdvanceOutcome, Scope } from './contracts.js';
 import { PersonalRuntime, type RuntimePorts } from './runtime.js';
@@ -84,6 +84,20 @@ export function createPersonalIntegration(
       }
       await db.$transaction(tx => assertPersonalContextCurrent(input, context, reads(tx)));
       signal.throwIfAborted();
+      if (input.mode === 'foreground' && 'interpretChat' in inspected && inspected.interpretChat) {
+        const branch = await proposeBranch(context, selected.decide, signal);
+        if (branch) {
+          signal.throwIfAborted();
+          work = await runtime.promoteBranch(work, branch, context.sourceRefs);
+          const discovery = await db.$transaction(tx => advanceDevice(tx, work, clock(),
+            { kind: 'project', name: branch.project, device: branch.device, question: inspected.turn.question }, { kind: 'branch' }));
+          if (!discovery) throw new DomainError('PERSONAL_STATE_CHANGED', '设备读取状态已变化', 409);
+          return discovery;
+        }
+        // Memory may have been corrected while the separate decision was in flight.
+        await db.$transaction(tx => assertPersonalContextCurrent(input, context, reads(tx)));
+        signal.throwIfAborted();
+      }
       let raw = '';
       for await (const delta of selected.stream(context.messages, modelSignal, false, [], 'personal')) {
         if (delta.toolCalls?.length || delta.toolDelta) throw new DomainError('PERSONAL_UNSUPPORTED_TOOL', '模型返回了不支持的操作', 502);
@@ -99,9 +113,8 @@ export function createPersonalIntegration(
         outcome = parsed.data.kind === 'silent' ? { kind: 'silent', reasonCode: 'NO_CHANGE' }
           : { kind: 'notify', text: parsed.data.text, sourceRefs: context.sourceRefs };
       } else {
-        const text = personalReplyText(raw);
-        if (!text.trim()) throw new DomainError('PERSONAL_EMPTY_REPLY', '模型未返回正文', 502);
-        outcome = { kind: isReceipt ? 'notify' : 'reply', text, sourceRefs: context.sourceRefs };
+        if (!raw.trim()) throw new DomainError('PERSONAL_EMPTY_REPLY', '模型未返回正文', 502);
+        outcome = { kind: isReceipt ? 'notify' : 'reply', text: raw, sourceRefs: context.sourceRefs };
       }
       return { state: 'completed', nextStage: 'settle', output: outcome };
     } catch (error) {

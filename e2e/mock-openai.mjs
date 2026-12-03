@@ -13,7 +13,7 @@ function recordPersonalPayload(body, raw) {
   const markers = new Set(Array.from(raw.matchAll(/\[personal-e2e:([a-zA-Z0-9_-]{8,64})\]/g), match => match[1]));
   if (markers.size !== 1) return;
   const samples = personalCaptures.get(markers.values().next().value);
-  if (samples && samples.length < 32) samples.push({ model: body.model, messages: body.messages, tools: body.tools ?? [] });
+  if (samples && samples.length < 32) samples.push({ model: body.model, stream: body.stream, messages: body.messages, tools: body.tools ?? [] });
 }
 // Requests that an interactive html block must never be able to make; the html e2e asserts this stays 0.
 let htmlLeaks = 0;
@@ -105,6 +105,19 @@ export const mockOpenAIHandler = async (req, res) => {
   }
   if (latestUser.includes('正式流式验收')) { await streamProductionFixture(res, latestUser, body.tools ?? []); return; }
   const system = String(messages.find((item) => item.role === 'system')?.content ?? '');
+  const consult = latestUser === '你能查合成 Mac 上 Fixture 的当前 Git 分支吗？我先了解下。';
+  const politeRead = latestUser === '你能帮我查一下合成 Mac 上 Fixture 的当前 Git 分支吗？';
+  if (body.model === 'mock-model' && (consult || politeRead)) {
+    if (body.stream === false) {
+      const decision = consult ? { kind: 'chat' }
+        : { kind: 'read_branch', request: '帮我查一下', project: 'Fixture', device: '合成 Mac' };
+      return json(res, 200, { choices: [{ index: 0, finish_reason: 'stop',
+        message: { role: 'assistant', content: JSON.stringify(decision) } }] });
+    }
+    if (body.stream === true && consult && system.includes('Git 分支') && system.includes('批准')) {
+      return stream(res, [{ choices: [{ delta: { content: '我可以查共享项目的当前 Git 分支。你提出具体请求并批准后，配对的 Mac 才会读取。' }, finish_reason: 'stop' }] }]);
+    }
+  }
   if (system.includes('[编排计划]') || system.includes('[编排验收]') || system.includes('[编排最终验收]')) {
     // Orchestrator model: independent subtasks, accept every report, final satisfied.
     let output;

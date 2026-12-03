@@ -4,7 +4,7 @@ import { personalStore as db } from '../infrastructure/prisma.js';
 import { DomainError } from '../domain/task.js';
 import { ownerActor } from '../application/security.js';
 import { visibleReplies } from './sources.js';
-import { personalReplyText, withoutCitations } from './reply-text.js';
+import { withoutCitations } from './reply-text.js';
 import type { Selection } from '../node-agent/personal-read.js';
 
 export const now = () => new Date().toISOString();
@@ -55,8 +55,8 @@ export function publicTurn({
     choices: JSON.parse(choices) as number[],
     seq,
     question,
-    answer: kind === 'chat' ? withoutCitations(personalReplyText(answer)) : answer,
-    error: kind === 'chat' ? personalReplyText(error) : error,
+    answer: kind === 'chat' ? withoutCitations(answer) : answer,
+    error,
     status: status === 'queued' ? 'running' : status,
     createdAt,
     kind,

@@ -452,3 +452,49 @@ it('migrates old rows additively and interrupts only unfinished V1 work when the
   const accepted = await chat('new-record', undefined, instance(client));
   expect(accepted.turn.seq).toBeGreaterThan(14);
 });
+
+it('fences branch promotion to the first live chat claim and resumes it on the same turn', async () => {
+  const body = { kind: 'chat' as const, requestKey: 'promotion', question: '帮我看看青瓷上的蓝本分支' };
+  const { turn, taskId } = await runtime.acceptInput(scope, body);
+  const claim = (await runtime.claimNext(scope))!;
+  const branch = { project: '蓝本', device: '青瓷' };
+  await expect(runtime.promoteBranch({ ...claim, checkpoint: { ...claim.checkpoint, revision: 9 } }, branch, []))
+    .rejects.toMatchObject({ code: 'PERSONAL_LEASE_LOST' });
+  await expect(runtime.promoteBranch({ ...claim, run: { ...claim.run, leaseEpoch: 9 } }, branch, []))
+    .rejects.toMatchObject({ code: 'PERSONAL_LEASE_LOST' });
+  await expect(runtime.promoteBranch({ ...claim, checkpoint: { ...claim.checkpoint, originSeq: turn.seq + 1 } }, branch, []))
+    .rejects.toThrow();
+  expect((await db.personalTurn.findUniqueOrThrow({ where: { seq: turn.seq } })).kind).toBe('chat');
+  await runtime.promoteBranch(claim, branch, []);
+  await expect(advance(claim, reply)).rejects.toMatchObject({ code: 'PERSONAL_STATE_CHANGED' });
+  await expect(runtime.promoteBranch(claim, branch, [])).rejects.toThrow();
+  expect(await db.personalTurn.count()).toBe(1);
+  expect((await runtime.acceptInput(scope, body)).turn.seq).toBe(turn.seq);
+  now = new Date(Date.parse(claim.run.leaseUntil) + 1).toISOString();
+  const restarted = instance(connect(database));
+  const next = (await restarted.claimNext(scope))!;
+  const saved = await restarted.inspectWork(scope, taskId, next.checkpoint.revision, next.run.leaseEpoch);
+  expect(saved).toMatchObject({ turn: { seq: turn.seq, kind: 'device' },
+    work: { checkpoint: { stage: 'discover' } }, input: { kind: 'device_intent', ...branch, selection: { kind: 'branch' } } });
+  expect(await db.personalDeviceRead.count()).toBe(0);
+});
+
+it('keeps accepted request hashes and legacy pending inputs when routing device-qualified speech', async () => {
+  // This is the shape produced by the old deterministic parser for this user sentence.
+  const raw = { kind: 'device_intent' as const, question: '查一下 Mac 上 蓝本 当前 Git 分支', project: 'Mac 上 蓝本',
+    selection: { kind: 'branch' as const }, requestKey: 'qualified' };
+  const first = await runtime.acceptInput(scope, raw);
+  expect(first.turn.kind).toBe('chat');
+  expect((await runtime.acceptInput(scope, raw)).eventId).toBe(first.eventId);
+  const legacy = await chat('before-upgrade', '你能帮我查一下 Mac 上蓝本的当前分支吗？');
+  await db.personalRuntimeTask.update({ where: { id: legacy.taskId }, data: { inputJson: '{"kind":"chat"}' } });
+  const firstClaim = must(await runtime.claimNext(scope));
+  await advance(firstClaim, reply);
+  const claim = must(await runtime.claimNext(scope));
+  expect(await runtime.inspectWork(scope, legacy.taskId, claim.checkpoint.revision, claim.run.leaseEpoch))
+    .toMatchObject({ interpretChat: false, input: { kind: 'chat' } });
+  await expect(runtime.promoteBranch(claim, { project: '蓝本', device: 'Mac' }, [])).rejects.toThrow();
+  await advance(claim, reply);
+  const simple = await runtime.acceptInput(scope, { ...raw, requestKey: 'simple', question: '查 蓝本 当前 Git 分支', project: '蓝本' });
+  expect(simple.turn.kind).toBe('device');
+});

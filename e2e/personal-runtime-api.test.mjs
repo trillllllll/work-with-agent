@@ -256,6 +256,10 @@ test('personal HTTP acceptance survives a process exit and records the resumed p
     const guarded = await send(restarted, checkQuestion);
     beforeProviderResponse = async request => {
       if (request.messages.at(-1).content !== checkQuestion) return;
+      if (!request.stream) {
+        assert.ok(!JSON.stringify(request.messages).includes('合成琥珀台账使用编号青三'));
+        return;
+      }
       assert.ok(JSON.stringify(request.messages).includes('合成琥珀台账使用编号青三'));
       await db.memory.update({ where: { id: facts[0].id }, data: { status: 'retired', revision: { increment: 1 } } });
     };
@@ -270,8 +274,8 @@ test('personal HTTP acceptance survives a process exit and records the resumed p
     await restarted.command('clock', { now: '2026-12-02T08:00:05.000Z' });
     assert.equal(await restarted.command('run'), true);
     const calls = json(await providerRequest({ path: capturePath })).filter(call => call.messages.at(-1).content === checkQuestion);
-    assert.equal(calls.length, 2);
-    assert.ok(!JSON.stringify(calls[1]).includes('合成琥珀台账使用编号青三'));
+    assert.deepEqual(calls.map(call => call.stream), [false, true, true]);
+    assert.ok(!JSON.stringify(calls[2]).includes('合成琥珀台账使用编号青三'));
     t.diagnostic(JSON.stringify({ scenario: 'authorization changed during model I/O', seq: guarded.seq, taskId: guarded.taskId, code: run.errorCode }));
   }
   const roots = await realpath(directory);
@@ -547,7 +551,7 @@ test('personal HTTP acceptance survives a process exit and records the resumed p
   await recurringApi.command('clock', { now: '2026-12-05T08:04:03.000Z' });
   await send(recurringApi, budgetQuestion);
   await recurringApi.command('run');
-  const budgetPayload = json(await providerRequest({ path: capturePath })).find(call => call.messages.at(-1).content === budgetQuestion);
+  const budgetPayload = json(await providerRequest({ path: capturePath })).find(call => call.stream && call.messages.at(-1).content === budgetQuestion);
   const serialized = JSON.stringify(budgetPayload.messages);
   assert.ok(!serialized.includes(oversized) && !serialized.includes(foreignTurn.question));
   const excerpt = budgetPayload.messages.slice(1, -1).map(message => JSON.parse(message.content)).find(row => row.seq === long.seq);

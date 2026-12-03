@@ -605,14 +605,29 @@ test.describe('Always-on DTO', () => {
 });
 
 
-personalTest('V2 正式入口保留跨话题原话并把 Mac 回执送回原消息', async ({ page, request }) => {
+personalTest('V2 正式入口保留跨话题原话并把 Mac 回执送回原消息', async ({ page, request }, testInfo) => {
   const timeline = (await (await request.get(api + '/api/personal')).json()).data;
   const line = await db.personalTimeline.findUniqueOrThrow({ where: { id: timeline.timelineId } });
   expect(timeline.contractVersion).toBe(2);
   const marker = randomUUID();
   const capture = 'http://127.0.0.1:' + (process.env.E2E_MOCK_PORT ?? '4010') + '/personal-capture/' + marker;
   expect((await request.post(capture)).ok()).toBe(true);
+  type CapturedCall = { stream: boolean; tools: unknown[]; messages: { role: string; content: string }[] };
+  const callsFor = async (question: string) => {
+    const response = await request.get(capture);
+    expect(response.ok()).toBe(true);
+    const calls: CapturedCall[] = await response.json();
+    return calls.filter(call => call.messages.at(-1)?.content === question);
+  };
   try {
+    const memory = '甲七的合成校验码是 ' + randomUUID();
+    const saved = await request.post(api + '/api/personal/facts', {
+      headers: { 'X-Dovun-Personal-Contract': '2' },
+      data: { requestKey: randomUUID(), action: 'remember', content: memory, audiences: [] },
+    });
+    expect(saved.ok()).toBe(true);
+    const { data: fact } = await saved.json();
+    await expect.poll(async () => (await (await request.get(api + '/api/personal/turns/' + fact.seq)).json()).data.status).toBe('completed');
     if ((page.viewportSize()?.width ?? 1200) < 1024) await page.setViewportSize({ width: 390, height: 844 });
     await enter(page);
     const alpha = `[personal-e2e:${marker}] 样例甲编号为甲七`;
@@ -621,13 +636,23 @@ personalTest('V2 正式入口保留跨话题原话并把 Mac 回执送回原消�
     for (const text of [alpha, beta, current]) {
       await expect((await sendTurn(page, text)).getByText('Mock 模型回复。', { exact: true })).toBeVisible();
     }
-    const calls = await (await request.get(capture)).json();
-    const final = calls.find((call: { messages: { content: string }[] }) => call.messages.at(-1)?.content === current);
+    const calls = await callsFor(current);
+    await testInfo.attach('个人助手判断与回答请求', { contentType: 'application/json', body: JSON.stringify(calls, null, 2) });
+    expect(calls.map(call => call.stream)).toEqual([false, true]);
+    const decision = calls.find(call => call.stream === false)!;
+    expect(decision.tools).toEqual([]);
+    expect(decision.messages.map(message => message.role)).toEqual(['system', 'user', 'user']);
+    expect(JSON.parse(decision.messages[1].content)).toEqual({ recent: [alpha, beta] });
+    expect(decision.messages.at(-1)).toEqual({ role: 'user', content: current });
+    expect(JSON.stringify(decision.messages)).not.toContain(memory);
+    const final = calls.find(call => call.stream === true)!;
     expect(final.tools).toEqual([]);
     expect(final.messages.at(-1)).toEqual({ role: 'user', content: current });
     const history = final.messages.slice(1, -1).map((message: { content: string }) => JSON.parse(message.content));
     expect(history.flatMap((row: { parts: Array<{ role?: string; text: string }> }) =>
       row.parts.filter(part => part.role === 'user').map(part => part.text))).toEqual([alpha, beta]);
+    expect(history.filter(row => row.kind === 'fact').flatMap(row =>
+      row.parts.map((part: { text: string }) => part.text))).toContain(memory);
 
     const pairing = await request.post(api + '/api/nodes', { data: { name: '合成 Mac' } });
     expect(pairing.ok()).toBe(true);
@@ -647,14 +672,32 @@ personalTest('V2 正式入口保留跨话题原话并把 Mac 回执送回原消�
       return (await res.json()).data.jobs;
     };
     expect(await pulse()).toEqual([]);
-    const read = await sendTurn(page, '请查 Fixture 当前 Git 分支');
+    const consult = '你能查合成 Mac 上 Fixture 的当前 Git 分支吗？我先了解下。';
+    const info = await sendTurn(page, consult);
+    const answer = info.locator('[data-role="assistant"]');
+    await expect(answer).toContainText('共享项目的当前 Git 分支');
+    await expect(answer).toContainText('批准后');
+    expect((await callsFor(consult)).map(call => call.stream)).toEqual([false, true]);
+    await expect(info.getByRole('button', { name: '选择查询设备', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '需要你决定' })).toHaveCount(0);
+    expect(await db.personalDeviceRead.count({ where: { timelineId: line.id } })).toBe(0);
+    expect(await db.nodeJob.count({ where: { nodeId: node.node.id, kind: 'personal_read' } })).toBe(0);
+    expect(await pulse()).toEqual([]);
+
+    const polite = '你能帮我查一下合成 Mac 上 Fixture 的当前 Git 分支吗？';
+    const read = await sendTurn(page, polite);
     await expect(read.getByText('合成 Mac', { exact: false }).first()).toBeVisible();
     const approve = read.getByRole('button', { name: /批准|允许/ });
     await expect(approve).toBeEnabled();
+    const approvalId = await read.getByRole('region', { name: '需要你决定' }).getAttribute('data-approval-id');
+    expect(approvalId).toBeTruthy();
+    expect((await callsFor(polite)).map(call => call.stream)).toEqual([false]);
+    expect(await pulse()).toEqual([]);
     await approve.press('Enter');
     let leased: Awaited<ReturnType<typeof pulse>> = [];
     await expect.poll(async () => { leased = await pulse(); return leased.length; }).toBe(1);
     const job = leased[0];
+    expect(job.payload.approvalId).toBe(approvalId);
     const other = await sendTurn(page, '另一个合成话题');
     await expect(other.getByText('Mock 模型回复。', { exact: true })).toBeVisible();
     const path = api + '/api/v1/node/jobs/' + job.id;
@@ -663,6 +706,7 @@ personalTest('V2 正式入口保留跨话题原话并把 Mac 回执送回原消�
     } });
     expect(begin.ok()).toBe(true);
     const { data: grant } = await begin.json();
+    expect(grant).toMatchObject({ root, selection: { kind: 'branch' } });
     const receipt = await request.post(path + '/result', { headers, data: {
       leaseToken: job.leaseToken, ok: true, result: { version: 2, dispatchKey: job.payload.dispatchKey, grantRevision: job.payload.grantRevision, admissionId: grant.admissionId,
         outcome: { kind: 'ok', value: 'fixture/mobile' } },

@@ -11,6 +11,7 @@
     "build": "npm run build -w server && npm run build -w client",
     "prisma:generate": "npm run prisma:generate -w server",
     "test": "node scripts/test.mjs",
+    "test:bdd": "node scripts/test-bdd.mjs",
     "test:all": "npm test && npm run e2e",
     "db:migrate": "npm run db:migrate -w server",
     "e2e": "playwright test",
@@ -30,6 +31,7 @@
     "controls:check": "node scripts/design-tokens.mjs --check && node scripts/check-control-reuse.mjs"
   },
   "devDependencies": {
+    "@cucumber/cucumber": "13.3.0",
     "@playwright/test": "^1.55.0",
     "@tauri-apps/cli": "^2.11.5",
     "concurrently": "^9.1.2"
