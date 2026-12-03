@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { toast } from 'sonner';
 import { ModelPicker } from '@/components/settings/ModelPicker.js';
 import { Button } from '@/components/ui/button.js';
@@ -15,21 +16,25 @@ type ChatModelPickerProps = {
   onSubscriptionPick: (id: string) => void;
 };
 
-export function ChatModelPicker({ settings, identityId, disabled, subscriptionProfileId, onSubscriptionPick }: ChatModelPickerProps) {
-  const { t } = useTranslation('chat');
-  const queryClient = useQueryClient();
-  const profiles = settings?.profiles ?? [];
-  const active = profiles.find((profile) => profile.id === settings?.activeProfileId) ?? profiles.find(profile => profile.source !== 'kimi-code');
-  const subscriptions = profiles.filter(profile => profile.source === 'kimi-code');
-  const selected = subscriptions.find(profile => profile.id === subscriptionProfileId);
+export function chatNextModelStatus(settings: Settings | undefined, identityId: 'work' | 'study', subscriptionProfileId: string | null | undefined, t: TFunction) {
+  const selected = settings?.profiles?.find(profile => profile.source === 'kimi-code' && profile.id === subscriptionProfileId);
   const needsChoice = subscriptionProfileId === null;
   const resolved = settings?.identityModels ? settings.identityModels[identityId] : identityId === 'work' && settings?.model && settings.baseUrl && settings.apiKeyConfigured ? { model: settings.model } : null;
   const genericTarget = resolved ? `${t('settings:modelSettings.generic')} · ${resolved.model}` : t('settings:modelSettings.noUsableModel');
   const target = needsChoice ? t('settings:modelSettings.chooseProfile') : subscriptionProfileId
     ? selected ? `${t('settings:modelSettings.subscription')} · ${selected.name} · ${selected.model}` : t('settings:modelSettings.selectionMissing')
     : genericTarget;
-  const label = t('settings:modelSettings.nextModel', { target });
-  const genericSelected = Boolean(resolved && !needsChoice && !subscriptionProfileId);
+  return { label: t('settings:modelSettings.nextModel', { target }), resolved, genericTarget };
+}
+
+export function ChatModelPicker({ settings, identityId, disabled, subscriptionProfileId, onSubscriptionPick }: ChatModelPickerProps) {
+  const { t } = useTranslation('chat');
+  const queryClient = useQueryClient();
+  const profiles = settings?.profiles ?? [];
+  const active = profiles.find((profile) => profile.id === settings?.activeProfileId) ?? profiles.find(profile => profile.source !== 'kimi-code');
+  const subscriptions = profiles.filter(profile => profile.source === 'kimi-code');
+  const { label, resolved, genericTarget } = chatNextModelStatus(settings, identityId, subscriptionProfileId, t);
+  const genericSelected = Boolean(resolved && subscriptionProfileId !== null && !subscriptionProfileId);
   const switchModel = useMutation({
     mutationFn: (model: string) => api<Settings>(`/api/settings/profiles/${active!.id}`, { method: 'PATCH', body: JSON.stringify({ model }) }),
     onSuccess: (data, model) => {

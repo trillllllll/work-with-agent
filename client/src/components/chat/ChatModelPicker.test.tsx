@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it } from 'vitest';
 import i18n from '@/i18n/index.js';
 import type { Settings } from '@/lib/api.js';
-import { ChatModelPicker } from './ChatModelPicker.js';
+import { ChatModelPicker, chatNextModelStatus } from './ChatModelPicker.js';
 
 const settings = {
   baseUrl: 'https://global.example.invalid/v1', model: 'global-model', apiKeyConfigured: true, apiKeyMasked: 'syn...ture', activeProfileId: 'global',
@@ -25,6 +25,16 @@ function render(identityId: 'work' | 'study', subscriptionProfileId: string | nu
 
 describe('chat next-turn model status', () => {
   beforeEach(async () => { await i18n.changeLanguage('zh-CN'); });
+
+  it('shares exact next-turn labels across identity overrides, missing models and subscription reset', () => {
+    expect(chatNextModelStatus(settings, 'work', '', i18n.t).label).toBe('下一条会用：通用 API（按量） · global-model');
+    expect(chatNextModelStatus(settings, 'study', '', i18n.t).label).toBe('下一条会用：通用 API（按量） · study-override');
+    expect(chatNextModelStatus(settings, 'work', 'kimi', i18n.t).label).toBe('下一条会用：Kimi Code 会员套餐 · Kimi synthetic · k3');
+    expect(chatNextModelStatus(settings, 'work', null, i18n.t).label).toBe('下一条会用：选择本次模型');
+    const unavailable = { ...settings, identityModels: { work: null, study: null } };
+    expect(chatNextModelStatus(unavailable, 'work', '', i18n.t).label).toBe('下一条会用：没有可用模型');
+    expect(chatNextModelStatus(unavailable, 'study', '', i18n.t).label).toBe('下一条会用：没有可用模型');
+  });
 
   it('uses the server-resolved identity override instead of presenting the global default as the study model', () => {
     const html = render('study', '');

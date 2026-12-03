@@ -159,6 +159,10 @@ test('same model ID keeps generic default and one-shot Kimi channels distinct', 
   await expect(subscriptionCard).not.toContainText('当前默认');
 
   await page.goto('/#/chat');
+  const nextModel = page.getByTestId('assistant-next-model');
+  await expect(nextModel).toBeVisible();
+  await expect(nextModel).toHaveText(`下一条会用：通用 API（按量） · ${model}`);
+  await expect(page.getByRole('button', { name: '关闭详情' })).toHaveCount(0);
   await page.getByTestId('assistant-input-tools').click();
   const picker = page.getByTestId('assistant-model-trigger');
   await expect(picker).toContainText(`下一条会用：通用 API（按量） · ${model}`);
@@ -174,6 +178,11 @@ test('same model ID keeps generic default and one-shot Kimi channels distinct', 
   await expect(subscriptionOption).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '关闭详情' }).click();
+  await expect(nextModel).toBeVisible();
+  await expect(nextModel).toHaveText(`下一条会用：Kimi Code 会员套餐 · Same ID Kimi · ${model}`);
+  const composerShot = test.info().outputPath('same-id-kimi-composer.png');
+  await page.screenshot({ path: composerShot, animations: 'disabled' });
+  await test.info().attach('same-id-kimi-composer', { path: composerShot, contentType: 'image/png' });
 
   const ring = page.getByTestId('context-usage-ring');
   await page.getByLabel('向 AI 提问').fill('Synthetic fixture: read the clock.');
@@ -185,6 +194,9 @@ test('same model ID keeps generic default and one-shot Kimi channels distinct', 
   await page.getByRole('button', { name: '发送', exact: true }).click();
   expect((await kimiOutgoing).postDataJSON().subscriptionProfileId).toBe(subscriptionId);
   await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText('Synthetic subscription tool turn complete.');
+  await expect(nextModel).toBeVisible();
+  await expect(nextModel).toHaveText('下一条会用：选择本次模型');
+  await expect(nextModel).not.toContainText('Same ID Kimi');
 
   await page.getByTestId('assistant-input-tools').click();
   await expect(picker).toContainText('下一条会用：选择本次模型');
@@ -194,6 +206,8 @@ test('same model ID keeps generic default and one-shot Kimi channels distinct', 
   await genericOption.click();
   await expect(picker).toContainText(`下一条会用：通用 API（按量） · ${model}`);
   await page.getByRole('button', { name: '关闭详情' }).click();
+  await expect(nextModel).toBeVisible();
+  await expect(nextModel).toHaveText(`下一条会用：通用 API（按量） · ${model}`);
   await page.getByLabel('向 AI 提问').fill('Synthetic same-id generic follow-up.');
   await expect(ring).toHaveAttribute('data-window', '128000');
   await expect(ring).toContainText('%');

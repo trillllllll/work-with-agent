@@ -25,7 +25,7 @@ import { openSkillEditor } from '@/components/skills/skill-format.js';
 import { ContextUsageDetails } from './ContextUsageDetails.js';
 import { compactTokens, shownContextUsage, windowPercent } from '@/lib/context-usage.js';
 import { ChatComposer } from './ChatComposer.js';
-import { ChatModelPicker } from './ChatModelPicker.js';
+import { ChatModelPicker, chatNextModelStatus } from './ChatModelPicker.js';
 import { WebSearchToggle } from './WebSearchToggle.js';
 import { AssistantInputProvider } from './assistant-input.js';
 import { StudyTopicBar } from './StudyTopicBar.js';
@@ -60,8 +60,8 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
   const settings = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/api/settings') });
   const modelIdentity = identityId === 'study' ? 'study' : 'work';
   const selectedSubscription = settings.data?.profiles?.find(p => p.id === chat.subscriptionProfileId && p.source === 'kimi-code');
-  const identityModel = settings.data?.identityModels ? settings.data.identityModels[modelIdentity] : modelIdentity === 'work' && settings.data?.model && settings.data.baseUrl && settings.data.apiKeyConfigured ? { model: settings.data.model } : null;
-  const configured = chat.subscriptionProfileId === null ? false : chat.subscriptionProfileId ? Boolean(selectedSubscription) : Boolean(identityModel);
+  const nextModelStatus = chatNextModelStatus(settings.data, modelIdentity, chat.subscriptionProfileId, t);
+  const configured = chat.subscriptionProfileId === null ? false : chat.subscriptionProfileId ? Boolean(selectedSubscription) : Boolean(nextModelStatus.resolved);
   const [drafting, setDrafting] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [inputToolsOpen, setInputToolsOpen] = useState(false);
@@ -197,6 +197,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
       composerAreaProps={{ 'data-testid': 'assistant-context' }}
       composerLead={<>
         <span className="sr-only">{chat.contextCleared ? t('chatPanel.noReference') : chat.context?.label}</span>
+        <span data-testid="assistant-next-model" role="status" className="block min-w-0 px-3 pb-1 text-[11px] leading-relaxed break-words text-muted-foreground">{nextModelStatus.label}</span>
         {workV2 && pending.length > 0 && <p className="assistant-v2-pending" data-testid="assistant-pending-decisions">{t('chatPanel.pendingDecisions', { count: pending.length })}<Button type="button" variant="link" size="bare" onClick={() => window.dispatchEvent(new CustomEvent('dovun-locate-approval', { detail: { approvalId: pending[0].approvalId } }))}>{t('chatPanel.viewPending')}</Button></p>}
         <ComposerAttachments items={pendingItems} />
       </>}
