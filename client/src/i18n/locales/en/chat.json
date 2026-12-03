@@ -770,6 +770,8 @@
     "empty": "Estimating the next request. Older conversations without recorded statistics show no invented data.",
     "latest": "Latest request · Call {{round}} · Estimated tokens",
     "preview": "Before sending · Includes current draft · Estimated tokens",
+    "rough": "This send · Rough estimate of loaded messages and current input",
+    "roughHint": "Only loaded user/assistant messages and this input are counted. System instructions, tools and attachments are excluded, so this is not the actual request total. This run's stats replace it when they arrive.",
     "ofWindow": "{{percent}}% of limit",
     "badgeTitle": "View context usage · {{percent}}% of limit used",
     "tokenValue": "About {{tokens}} tokens",

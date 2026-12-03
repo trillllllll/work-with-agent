@@ -1,5 +1,5 @@
 import { runEventOrder, replayAfterSnapshot } from '@/lib/run-event-order.js';
-import type { ContextUsage } from '@/lib/context-usage.js';
+import { canApplyContextStats, estimateSubmittedContext, sendContextWindow, type ContextUsage } from '@/lib/context-usage.js';
 import { readMessageBlocks } from '@/lib/message-blocks.js';
 import { contextLabel, attachmentError, appendAssistantPrompt, type ChatAttachment, type ChatContextV3 } from '@/lib/assistant-context.js';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type SetStateAction } from 'react';
@@ -14,7 +14,7 @@ type ApprovalLookup = {
     supersededByApprovalId?: string | null;
   } | null;
 };
-import { ApiError, api as networkApi, parseApproval, streamChat as networkStreamChat, type ApprovalResponse, type View } from '../lib/api.js';
+import { ApiError, api as networkApi, parseApproval, streamChat as networkStreamChat, type ApprovalResponse, type Settings, type View } from '../lib/api.js';
 import { buildChatContext } from '../lib/chat-context.js';
 import type { TaskFilters } from '../components/tasks/TaskFilterBar.js';
 import { useLibrarySnapshot } from '../components/library/store.js';
@@ -271,7 +271,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
       for (const event of replayed.events) if (event.conversationId === id && event.runId && (event.seq ?? 0) > (snapshot.watermarks[event.runId] ?? 0)) { restored = applyMessageEvent(restored, event); nextApprovals = applyApprovalEvent(nextApprovals, event); }
       let restoredStats = snapshot.contextStats ?? null;
       for (const event of replayed.events) if (event.conversationId === id && event.runId && (event.seq ?? 0) > (snapshot.watermarks[event.runId] ?? 0) && event.contextStats) restoredStats = event.contextStats;
-      setContextStats(restoredStats);
+      updateContextStats(restoredStats);
       if (replayed.gaps.size && restored.length) restored = restored.map((message, index) => index === 0 ? { ...message, needsSnapshot: true } : message);
       setMessages(restored);
       for (const [key, event] of seenEvents.current) if (event.runId && (event.seq ?? 0) <= (snapshot.watermarks[event.runId] ?? 0)) seenEvents.current.delete(key);
@@ -525,6 +525,11 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
   // Only requested while the assistant is visible; a superseded request is aborted.
   const [draftPreview, setDraftPreview] = useState<{ scope: string; key: string; stats: ContextUsage } | null>(null);
   const [submittedPreview, setSubmittedPreview] = useState<ContextUsage | null>(null);
+  const submittedStatsOwner = useRef<{ requestKey: string; runId: string } | null>(null);
+  const updateContextStats = (stats: ContextUsage | null, requestKey?: string) => {
+    if (!stats) { if (!submittedStatsOwner.current) setContextStats(null); return; }
+    if (canApplyContextStats(stats, submittedStatsOwner.current, requestKey)) setContextStats(stats);
+  };
   const previewSeq = useRef(0);
   // Keyed on the newest message so loading older pages does not re-estimate the next send.
   const tail = messages.length ? messages[messages.length - 1] : undefined;
@@ -572,8 +577,16 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     }
     refusedRequest.current = null;
     pendingRequestBody.current = storedBody; pendingRequestKey.current = requestKey;
-    // Keep the matching draft estimate while waiting for this run’s first stats event.
-    setSubmittedPreview(contextPreviewEnabled && draftPreview?.scope === previewScope && draftPreview.key === previewKey ? draftPreview.stats : null);
+    // Keep a matching estimate, or immediately account for the input and loaded messages without claiming unknown context.
+    const matchingPreview = contextPreviewEnabled && draftPreview?.scope === previewScope && draftPreview.key === previewKey ? draftPreview.stats : null;
+    const settings = queryClient.getQueryData<Settings>(['settings']);
+    // A non-work identity may be server-configured with another model that never inherits the global
+    // window, so only a server-recorded window for this exact identity+subscription scope may back
+    // the rough estimate; without one the ring shows tokens instead of inventing a percentage.
+    const scopedPreviewWindow = !subscriptionProfileId && draftPreview?.scope === previewScope ? draftPreview.stats.contextWindow ?? null : null;
+    const currentContextWindow = sendContextWindow({ subscriptionProfileId, identityId: identityIdRef.current, settings, cachedWindow: scopedPreviewWindow });
+    submittedStatsOwner.current = { requestKey, runId: '' };
+    setSubmittedPreview(contextPreviewEnabled ? matchingPreview ?? estimateSubmittedContext(message, messages, currentContextWindow) : null);
     setContextStats(null);
     activeRunId.current = ''; loadGeneration.current++; busyRef.current = true;
     onErrorRef.current(''); setInterrupted(false); setBusy(true); setPausedRun(null);
@@ -592,7 +605,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
       if (serverEvent.runId) runId = serverEvent.runId;
       if(serverEvent.type==='error'&&!runId){receivedError=true;preRunRejection=serverEvent;return;}
       if (typeof serverEvent.seq === 'number') lastSeq = Math.max(lastSeq, serverEvent.seq);
-      const applied = applyLiveEvent(serverEvent);
+      const applied = applyLiveEvent(serverEvent, requestKey);
       if (!applied) return;
       if (serverEvent.type === 'error') receivedError = true;
       if (serverEvent.type === 'done' || serverEvent.type === 'run_state' && (serverEvent.state === 'completed' || serverEvent.state === 'waiting_approval' || serverEvent.state === 'paused' || serverEvent.state === 'failed' || serverEvent.state === 'cancelled')) receivedDone = true;
@@ -600,10 +613,10 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     try {
       await streamChat(requestBody, consume, { onAccepted: () => { accepted = true; } });
       if(preRunRejection&&!runId){accepted=false;const rejection=preRunRejection as SseEvent;throw new ApiError(rejection.message??tRef.current('errors.chatRequestFailed'),rejection.code,400);}
-      if (!receivedDone && !receivedError && runId) await trackRun(runId, lastSeq);
+      if (!receivedDone && !receivedError && runId) await trackRun(runId, lastSeq, requestKey);
       if (!receivedDone && !receivedError && !runId) {
         const found = await findRequest(requestKey); adoptRequest(found); runId = found.id;
-        await trackRun(runId, 0);
+        await trackRun(runId, 0, requestKey);
       }
       clearPendingRequest();
       if (accepted && !receivedError) {
@@ -625,7 +638,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
       }
       if (runId) {
         try {
-          await trackRun(runId, lastSeq);
+          await trackRun(runId, lastSeq, requestKey);
           await reloadConversation(conversationRef.current, true);
           clearPendingRequest();
           setInterrupted(false);
@@ -661,6 +674,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     finally {
       if (subscriptionProfileId) setSubscriptionProfileId(null);
       if (accepted) await reloadConversation(conversationRef.current, true);
+      if (submittedStatsOwner.current?.requestKey === requestKey) submittedStatsOwner.current = null;
       setSubmittedPreview(null); busyRef.current = false; setBusy(false);
     }
   };
@@ -679,8 +693,9 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     } catch (reason) { onErrorRef.current(reason instanceof Error ? reason.message : tRef.current('errors.cannotContinue')); }
     finally { setBusy(false); }
   };
-  const applyLiveEvent = (event: SseEvent) => {
+  const applyLiveEvent = (event: SseEvent, requestKey?: string) => {
     if(!scopeCurrent())return false;
+    if (event.runId && requestKey && submittedStatsOwner.current?.requestKey === requestKey && !submittedStatsOwner.current.runId) submittedStatsOwner.current.runId = event.runId;
     if (event.conversationId && event.conversationId !== conversationRef.current) {
       if (!conversationRef.current) newConversationRef.current = event.conversationId;
       conversationRef.current = event.conversationId;
@@ -702,7 +717,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
         return false;
       }
     }
-    if (event.type === 'context_stats' && event.contextStats) setContextStats(event.contextStats);
+    if (event.type === 'context_stats' && event.contextStats) updateContextStats(event.contextStats, requestKey);
     if (event.type === 'run_state' && event.state === 'paused' && event.pauseReason === 'user_stopped') {
       setMessages((current) => current.map((message) => ({ ...message, status: message.status === 'streaming' ? 'failed' : message.status, blocks: message.blocks?.map((block) => block.status === 'pending' ? { ...block, status: 'error', error: tRef.current('errors.stoppedIncomplete') } : block) })));
     }
@@ -715,7 +730,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     if (event.type === 'done') invalidate();
     return true;
   };
-  const trackRun = async (runId: string, after: number) => {
+  const trackRun = async (runId: string, after: number, requestKey?: string) => {
     let lastSeq = after;
     const trackingConversation = conversationRef.current;
     const deadline = Date.now() + 100_000;
@@ -725,7 +740,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
       if (conversationRef.current !== trackingConversation) return;
       for (const item of events) {
         lastSeq = Math.max(lastSeq, item.seq);
-        applyLiveEvent({ ...item.data, type: item.data.type || item.type, runId, seq: item.seq });
+        applyLiveEvent({ ...item.data, type: item.data.type || item.type, runId, seq: item.seq }, requestKey);
       }
       if (conversationRef.current !== trackingConversation) return;
       const run = await api<{ state: string; pauseReason?: string | null; errorMessage?: string | null }>(`/api/agent/runs/${runId}`);

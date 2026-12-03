@@ -734,6 +734,8 @@
     "empty": "正在估算下一次请求的上下文。历史会话未记录统计时，不补造数据。",
     "latest": "最近请求 · 第 {{round}} 次调用 · token 估算",
     "preview": "发送前预估 · 含当前输入 · token 估算",
+    "rough": "本次发送粗估 · 已加载对话与本次输入",
+    "roughHint": "仅按当前已加载的用户/助手消息和本次输入计算；不含系统说明、工具与附件，不代表实际请求总量。收到本轮统计后更新。",
     "ofWindow": "占上限 {{percent}}%",
     "badgeTitle": "查看上下文统计 · 已用上限的 {{percent}}%",
     "tokenValue": "约 {{tokens}} token",
