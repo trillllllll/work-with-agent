@@ -1,0 +1,76 @@
+name: Server application artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: Full reviewed target commit SHA on the selected workflow ref
+        required: true
+        type: string
+      baseline_sha:
+        description: Full revision of the verified running server image
+        required: true
+        type: string
+      baseline_image_id:
+        description: Verified running local Docker image ID (sha256:…)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  linux-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TARGET_SHA: ${{ inputs.target_sha }}
+      BASE_SHA: ${{ inputs.baseline_sha }}
+      BASE_IMAGE_ID: ${{ inputs.baseline_image_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the artifact tool
+        run: python3 -B scripts/server-release-artifact.test.py
+      - name: Verify compatibility and select the exact revision
+        shell: bash
+        run: |
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$TARGET_SHA" "$GITHUB_SHA"
+          tool="$RUNNER_TEMP/server-release-artifact.py"
+          cp scripts/server-release-artifact.py "$tool"
+          python3 "$tool" check --target "$TARGET_SHA" --base "$BASE_SHA" --base-image "$BASE_IMAGE_ID"
+          git checkout --detach "$TARGET_SHA"
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run prisma:generate
+      - run: npm test
+      - run: npm run build
+      - name: Pack and verify the application
+        id: pack
+        shell: bash
+        run: |
+          test "$(uname -s)/$(uname -m)" = "Linux/x86_64"
+          tool="$RUNNER_TEMP/server-release-artifact.py"
+          archive="$RUNNER_TEMP/dovun-web-$TARGET_SHA.tar.gz"
+          flags=(--target "$TARGET_SHA" --base "$BASE_SHA" --base-image "$BASE_IMAGE_ID")
+          digest="$(python3 "$tool" pack "${flags[@]}" "$archive")"
+          python3 "$tool" verify "${flags[@]}" --sha256 "$digest" "$archive"
+          printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+          {
+            printf 'Target commit %s\n\nBaseline commit %s\n\n' "$TARGET_SHA" "$BASE_SHA"
+            printf 'Baseline image ID %s\n\nApplication tar.gz SHA-256 \x60%s\x60\n\n' "$BASE_IMAGE_ID" "$digest"
+            printf 'Application tar.gz size %s bytes\n' "$(wc -c < "$archive")"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dovun-web-${{ inputs.target_sha }}
+          path: ${{ steps.pack.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
