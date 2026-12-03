@@ -136,12 +136,35 @@ describe('model profiles', () => {
     expect(down.body.data).toEqual({ reason: 'unreachable' });
   });
 
+  it('clears a Kimi subscription window only when the model really changes', async () => {
+    const created = await createProfile({ source: 'kimi-code', name: 'Synthetic Kimi', baseUrl: 'https://api.kimi.com/coding/v1', model: 'k3', apiKey: 'sk-kimi-synthetic_window', contextWindow: 262144 });
+    const id = created.body.data.profiles[0].id;
+    const same = await request(app).patch(`/api/settings/profiles/${id}`).send({ model: 'k3' });
+    expect(same.body.data.profiles[0].contextWindow).toBe(262144);
+    const changed = await request(app).patch(`/api/settings/profiles/${id}`).send({ model: 'k3-256k' });
+    expect(changed.body.data.profiles[0]).toMatchObject({ model: 'k3-256k', contextWindow: null });
+    expect(changed.body.data.profiles[0].contextWindow).not.toBe(1048576);
+  });
+
   it('accepts a model-only PATCH on a profile, keeping everything else', async () => {
     const created = await createProfile({ name: '智谱', baseUrl: 'https://zhipu.example.com/v1', model: 'glm-4.6', apiKey: 'zhipu-key-1234', contextWindow: 200000 });
     const id = created.body.data.profiles[0].id;
     const patched = await request(app).patch(`/api/settings/profiles/${id}`).send({ model: 'glm-4.5-air' });
     expect(patched.status).toBe(200);
     expect(patched.body.data.profiles[0]).toMatchObject({ name: '智谱', baseUrl: 'https://zhipu.example.com/v1', model: 'glm-4.5-air', contextWindow: 200000, apiKeyMasked: 'zhi...1234' });
+  });
+
+  it('publishes only the model names resolved for each assistant identity', async () => {
+    await createProfile({ name: 'Global', baseUrl: 'https://global.example.com/v1', model: 'global-model', apiKey: 'global-key-1234' });
+    await prisma.appSetting.update({ where: { id: 'default' }, data: { assistantIdentityJson: JSON.stringify({ study: { baseUrl: 'https://study.example.com/v1', model: 'study-override', apiKey: 'study-key-5678' } }) } });
+    const loaded = await request(app).get('/api/settings');
+    expect(loaded.body.data.identityModels).toEqual({ work: { model: 'global-model' }, study: { model: 'study-override' } });
+    expect(loaded.text).not.toContain('study-key-5678');
+    expect(loaded.text).not.toContain('https://study.example.com/v1');
+
+    await prisma.appSetting.update({ where: { id: 'default' }, data: { openaiApiKey: '' } });
+    const unavailable = await request(app).get('/api/settings');
+    expect(unavailable.body.data.identityModels).toEqual({ work: null, study: null });
   });
 
   it('routes the legacy PATCH into the active profile', async () => {

@@ -58,8 +58,10 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
   const { t } = useTranslation('chat');
   const action = usePlatformAction();
   const settings = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/api/settings') });
+  const modelIdentity = identityId === 'study' ? 'study' : 'work';
   const selectedSubscription = settings.data?.profiles?.find(p => p.id === chat.subscriptionProfileId && p.source === 'kimi-code');
-  const configured = chat.subscriptionProfileId === null ? false : chat.subscriptionProfileId ? Boolean(selectedSubscription) : Boolean(settings.data?.model && settings.data?.baseUrl && settings.data?.apiKeyConfigured);
+  const identityModel = settings.data?.identityModels ? settings.data.identityModels[modelIdentity] : modelIdentity === 'work' && settings.data?.model && settings.data.baseUrl && settings.data.apiKeyConfigured ? { model: settings.data.model } : null;
+  const configured = chat.subscriptionProfileId === null ? false : chat.subscriptionProfileId ? Boolean(selectedSubscription) : Boolean(identityModel);
   const [drafting, setDrafting] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [inputToolsOpen, setInputToolsOpen] = useState(false);
@@ -196,7 +198,6 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
       composerLead={<>
         <span className="sr-only">{chat.contextCleared ? t('chatPanel.noReference') : chat.context?.label}</span>
         {workV2 && pending.length > 0 && <p className="assistant-v2-pending" data-testid="assistant-pending-decisions">{t('chatPanel.pendingDecisions', { count: pending.length })}<Button type="button" variant="link" size="bare" onClick={() => window.dispatchEvent(new CustomEvent('dovun-locate-approval', { detail: { approvalId: pending[0].approvalId } }))}>{t('chatPanel.viewPending')}</Button></p>}
-        {chat.subscriptionProfileId && <p className="px-3 text-xs text-muted-foreground">{t('settings:modelSettings.nextTurn', { name: selectedSubscription?.name ?? t('settings:modelSettings.selectionMissing') })}</p>}
         <ComposerAttachments items={pendingItems} />
       </>}
       composer={<ChatComposer input={input} busy={busy} reference={referencedApproval} onChange={setInput} onSend={send} sendDisabled={chat.subscriptionProfileId === null} placeholder={messages.length ? t('composer.continuePlaceholder') : t('composer.placeholder')} onStop={() => void chat.stop()} stopping={chat.stopping}
@@ -215,7 +216,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
             </div>
           </ConversationSheetSection>
           <ConversationSheetSection label={t('chatPanel.generationGroup')}>
-            <div className="flex min-w-0 flex-wrap items-center gap-2"><ChatModelPicker settings={settings.data} disabled={busy} subscriptionProfileId={chat.subscriptionProfileId} onSubscriptionPick={chat.setSubscriptionProfileId} /><WebSearchToggle enabled={chat.webSearchEnabled} busy={busy} onToggle={chat.setWebSearch} /></div>
+            <div className="flex min-w-0 flex-wrap items-center gap-2"><ChatModelPicker settings={settings.data} identityId={modelIdentity} disabled={busy} subscriptionProfileId={chat.subscriptionProfileId} onSubscriptionPick={chat.setSubscriptionProfileId} /><WebSearchToggle enabled={chat.webSearchEnabled} busy={busy} onToggle={chat.setWebSearch} /></div>
           </ConversationSheetSection>
         </ConversationSheet>}
         {historyOpen && <ConversationSheet title={t('chatPickers.history')} onClose={() => setHistoryOpen(false)} returnFocus={historyInHeader ? historyTrigger : moreTrigger}>

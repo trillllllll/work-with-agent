@@ -9,7 +9,7 @@ export type ModelConfig = { source?: ModelSource; baseUrl: string; apiKey: strin
 /** One saved provider config in `model_profiles_json`; the API key stays server-side like the legacy row. */
 export type StoredModelProfile = { source?: ModelSource; id: string; name: string; baseUrl: string; apiKey: string; model: string; contextWindow: number | null };
 export type PublicModelProfile = { source?: ModelSource; id: string; name: string; baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null };
-export type PublicSettings = { baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null; profiles: PublicModelProfile[]; activeProfileId: string };
+export type PublicSettings = { baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null; profiles: PublicModelProfile[]; activeProfileId: string; identityModels: Record<'work' | 'study', { model: string } | null> };
 /** 0 / empty means unknown. Kept within a plausible model-window range. */
 export const CONTEXT_WINDOW_MIN = 1024;
 export const CONTEXT_WINDOW_MAX = 10_000_000;
@@ -59,7 +59,14 @@ export class SettingsService {
     const { profiles, activeProfileId } = await this.ensureProfiles();
     const setting = await this.getStored();
     const apiKey = await this.credentialsStore.read();
-    return { baseUrl: setting?.openaiBaseUrl ?? '', model: setting?.openaiModel ?? '', contextWindow: windowOrNull(setting?.openaiContextWindow), apiKeyConfigured: Boolean(apiKey), apiKeyMasked: this.mask(apiKey ?? ''), activeProfileId, profiles: profiles.map((profile) => this.toPublicProfile(profile)) } satisfies PublicSettings;
+    const identityModels: PublicSettings['identityModels'] = { work: null, study: null };
+    for (const identityId of ['work', 'study'] as const) {
+      try {
+        const config = await this.credentials(identityId);
+        identityModels[identityId] = config ? { model: config.model } : null;
+      } catch { identityModels[identityId] = null; }
+    }
+    return { baseUrl: setting?.openaiBaseUrl ?? '', model: setting?.openaiModel ?? '', contextWindow: windowOrNull(setting?.openaiContextWindow), apiKeyConfigured: Boolean(apiKey), apiKeyMasked: this.mask(apiKey ?? ''), activeProfileId, profiles: profiles.map((profile) => this.toPublicProfile(profile)), identityModels } satisfies PublicSettings;
   }
   /** 模型配置：全局一套；非 work 身份可用 app_settings.assistantIdentityJson 覆盖 baseUrl/apiKey/model，空字段回落全局。 */
   async credentials(identityId?: string): Promise<ModelConfig | null> {
@@ -159,7 +166,10 @@ export class SettingsService {
     const apiKey = input.apiKey?.trim() || existing?.apiKey || '';
     if (!apiKey) throw badRequest('首次配置必须提供 API Key');
     this.validateKey(apiKey);
-    const contextWindow = input.contextWindow === undefined ? existing?.contextWindow ?? null : windowOrNull(this.validateWindow(input.contextWindow)) ?? null;
+    const keepWindow = existing && (source !== 'kimi-code' || model === existing.model);
+    const contextWindow = input.contextWindow === undefined
+      ? keepWindow ? existing.contextWindow : null
+      : windowOrNull(this.validateWindow(input.contextWindow)) ?? null;
     const next: StoredModelProfile = { ...(source === 'kimi-code' ? { source } : {}), id: existing?.id ?? this.newProfileId(), name, baseUrl, apiKey, model, contextWindow };
     if (source === 'kimi-code') {
       if (existing && baseUrl !== existing.baseUrl && !input.apiKey?.trim()) throw badRequest('更换地区时请重新填写该地区的套餐密钥');

@@ -62,7 +62,7 @@ test('same-content conversation stays readable across container widths and theme
     await page.screenshot({ path: `${evidence}/${info.project.name}-${theme}-${width}.png`, animations: 'disabled' });
   }
   await panel.getByTestId('assistant-input-tools').click();
-  await expect(page.getByTestId('assistant-model-trigger')).toHaveText('mock-model');
+  await expect(page.getByTestId('assistant-model-trigger')).toHaveText('下一条会用：通用 API（按量） · mock-model');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByTestId('context-usage-trigger').click();
@@ -213,16 +213,16 @@ test('composer model picker switches and persists the active profile model', asy
   await page.goto('/#/chat');
   await page.getByTestId('assistant-input-tools').click();
   const trigger = page.getByTestId('assistant-model-trigger');
-  await expect(trigger).toHaveText('mock-model');
+  await expect(trigger).toHaveText('下一条会用：通用 API（按量） · mock-model');
   await trigger.click();
   await page.getByRole('button', { name: '获取模型列表', exact: true }).click();
   await page.getByRole('option', { name: /mock-model-next/ }).click();
-  await expect(trigger).toHaveText('mock-model-next');
+  await expect(trigger).toHaveText('下一条会用：通用 API（按量） · mock-model-next');
   const settings = (await (await request.get(`${api}/api/settings`)).json()).data;
   expect(settings.model).toBe('mock-model-next');
   expect(settings.profiles.find((profile: { id: string }) => profile.id === settings.activeProfileId).model).toBe('mock-model-next');
   await page.reload();
   await page.getByTestId('assistant-input-tools').click();
-  await expect(trigger).toHaveText('mock-model-next');
+  await expect(trigger).toHaveText('下一条会用：通用 API（按量） · mock-model-next');
   await expect(page.getByTestId('context-usage-trigger')).toBeVisible();
 });

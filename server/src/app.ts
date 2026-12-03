@@ -272,7 +272,7 @@ const settingsBody = z.object({ source: z.literal('api').optional(), baseUrl: z.
   try { send(res, { ...await settings.save(req.body, (config) => agent.testConnection(config)), cli: await cliSettings() }); } catch (error) { next(error); }
 });
 // 上下文上限先问供应商的 /models；读不到时前端保留手填。只读不写，也不回传 Key。
-const contextWindowProbeBody = z.object({ baseUrl: z.string().trim().max(2000).optional(), model: z.string().trim().max(200).optional(), apiKey: z.string().trim().max(1000).optional() }).strict();
+const contextWindowProbeBody = z.object({ baseUrl: z.string().trim().max(2000).optional(), model: z.string().trim().max(200).optional(), apiKey: z.string().trim().max(1000).optional(), profileId: z.string().trim().max(80).optional() }).strict();
 app.post('/api/settings/context-window/probe', schema(contextWindowProbeBody), async (req, res, next) => {
   try { send(res, await settings.probeContextWindow(req.body)); } catch (error) { next(error); }
 });

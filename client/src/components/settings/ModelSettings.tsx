@@ -1,4 +1,4 @@
-import { kimiCodeRegions, type ModelSource } from '../../../../server/src/domain/kimi-code.js';
+import { kimiCodeModelIds, kimiCodeRegions, type ModelSource } from '../../../../server/src/domain/kimi-code.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { Surface } from '@/components/ui/surface.js';
 import { Badge } from '@/components/ui/badge.js';
@@ -185,22 +185,20 @@ function ProfileCard({ profile, active, busy, last, onActivate, onEdit, onDuplic
         <dt className="text-xs text-muted-foreground">{t('modelSettings.model')}</dt>
         <dd className="min-w-0">
           <span className="flex items-center gap-2">
-            {profile.source === 'kimi-code' ? <span className="font-mono">{profile.model}</span> : <>
-            <ModelPicker profileId={profile.id} value={profile.model} onPick={onPickModel}>
+            <ModelPicker profileId={profile.id} staticModelIds={profile.source === 'kimi-code' ? kimiCodeModelIds : undefined} value={profile.model} onPick={onPickModel}>
               <Button
                 type="button"
                 variant="plain"
                 size="bare"
                 className="-mx-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 font-mono text-[13px] transition-colors hover:bg-accent disabled:opacity-50"
                 disabled={busy}
-                title={t('modelSettings.modelFetch')}
+                title={t(profile.source === 'kimi-code' ? 'modelSettings.modelChoose' : 'modelSettings.modelFetch')}
               >
                 {profile.model}
                 <ChevronDown className="size-3 text-muted-foreground" aria-hidden="true" />
               </Button>
             </ModelPicker>
-            <span className="text-[11px] text-muted-foreground">{t('modelSettings.modelFetchHint')}</span>
-            </>}
+            <span className="text-[11px] text-muted-foreground">{t(profile.source === 'kimi-code' ? 'modelSettings.modelStaticHint' : 'modelSettings.modelFetchHint')}</span>
           </span>
         </dd>
         <dt className="text-xs text-muted-foreground">{t('modelSettings.contextWindowLabel')}</dt>
@@ -247,9 +245,9 @@ function ProfileEditorDialog({ profile, onClose, onSaved }: ProfileEditorDialogP
     onSuccess: data => onSaved(data, subscription),
     onError: (error: Error) => toast.error(error.message),
   });
-  // 先填接口地址和模型再读窗口；编辑已配置档案时 Key 留空则走服务端保存的那把。
+  // 只有同一档案且标准化地址不变时，Key 留空才复用已存值；新草稿必须显式输入。
   const probe = useMutation<ContextWindowProbe, Error, void>({
-    mutationFn: () => api('/api/settings/context-window/probe', { method: 'POST', body: JSON.stringify({ baseUrl: baseUrlDraft.trim(), model: modelDraft.trim(), ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}) }) }),
+    mutationFn: () => api('/api/settings/context-window/probe', { method: 'POST', body: JSON.stringify({ baseUrl: baseUrlDraft.trim(), model: modelDraft.trim(), ...(profile ? { profileId: profile.id } : {}), ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}) }) }),
     onSuccess: (data) => {
       if (data.contextWindow) {
         setWindowDraft(String(data.contextWindow));
@@ -317,19 +315,29 @@ function ProfileEditorDialog({ profile, onClose, onSaved }: ProfileEditorDialogP
         <div className="mb-4">
           <Label htmlFor="settings-profile-model">{t('modelSettings.model')}</Label>
           <div className="flex gap-2">
-            <Input id="settings-profile-model" required value={modelDraft} onChange={(event) => setModelDraft(event.target.value)} placeholder={subscription ? "kimi-for-coding" : "gpt-4o-mini"} className="min-w-0 font-mono" />
-            {!subscription && <ModelPicker
-              baseUrl={baseUrlDraft}
-              apiKey={apiKeyDraft}
-              profileId={profile?.apiKeyConfigured ? profile.id : undefined}
+            <Input id="settings-profile-model" required value={modelDraft} onChange={(event) => {
+              const model = event.target.value;
+              setModelDraft(model);
+              if (subscription && model !== modelDraft) setWindowDraft('');
+            }} placeholder={subscription ? "kimi-for-coding" : "gpt-4o-mini"} className="min-w-0 font-mono" />
+            <ModelPicker
+              baseUrl={subscription ? undefined : baseUrlDraft}
+              apiKey={subscription ? undefined : apiKeyDraft}
+              profileId={subscription ? undefined : profile?.apiKeyConfigured ? profile.id : undefined}
+              staticModelIds={subscription ? kimiCodeModelIds : undefined}
+              cacheCatalog={false}
               value={modelDraft}
-              onPick={(model, contextWindow) => { setModelDraft(model); if (contextWindow && !windowDraft) setWindowDraft(String(contextWindow)); }}
+              onPick={(model, contextWindow) => {
+                if (subscription && model !== modelDraft) setWindowDraft('');
+                setModelDraft(model);
+                if (!subscription && contextWindow && !windowDraft) setWindowDraft(String(contextWindow));
+              }}
             >
               <Button type="button" variant="outline" className="shrink-0">
-                {t('modelSettings.modelFetch')}
+                {t(subscription ? 'modelSettings.modelChoose' : 'modelSettings.modelFetch')}
                 <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
               </Button>
-            </ModelPicker>}
+            </ModelPicker>
           </div>
           <p className="mt-1.5 text-xs text-muted-foreground">{t(subscription ? 'modelSettings.manualModel' : 'modelSettings.modelPickerHint')}</p>
         </div>

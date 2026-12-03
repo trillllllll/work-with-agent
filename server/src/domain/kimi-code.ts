@@ -4,6 +4,8 @@ export const kimiCodeRegions = {
   overseas: 'https://api.kimi.ai/coding/v1',
 } as const;
 export type ModelSource = 'api' | 'kimi-code';
+export const kimiCodeModelIds = ['k3.1-pro', 'k3.1-pro-highspeed', 'k3', 'k3-256k', 'kimi-for-coding', 'kimi-for-coding-highspeed'] as const;
+export const kimiCodeModelsUrl = 'https://www.kimi.com/code/docs/kimi-code/models.html';
 export const isKimiCodeBase = (url: string) => Object.values(kimiCodeRegions).some(base => base === url);
 
 export type KimiLimit = 'quota' | 'concurrency' | 'temporary' | 'credit';
