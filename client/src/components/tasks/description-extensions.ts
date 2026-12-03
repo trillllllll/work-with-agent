@@ -5,7 +5,7 @@ import type { EditorView, NodeView } from '@tiptap/pm/view';
 import type { Node as PMNode, NodeType } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Image } from '@tiptap/extension-image';
-import { Table } from '@tiptap/extension-table';
+import { Table, TableView } from '@tiptap/extension-table';
 import { isTaskImageSrc } from '@/lib/task-description.js';
 
 /** 原文片段：不支持的 Markdown 块逐字保留为原子块，点击打开纯文本编辑弹层。 */
@@ -162,6 +162,62 @@ export function TaskImageNode(taskIdGetter: () => string, handlers: { zoom: (src
   });
 }
 
+class TaskDescriptionTableView extends TableView {
+  private readonly scrollControl: HTMLDivElement;
+  private readonly resizeObserver = new ResizeObserver(() => this.updateScrollAccess());
+
+  constructor(node: PMNode, cellMinWidth: number, view?: EditorView, attributes?: Record<string, unknown>) {
+    super(node, cellMinWidth, view, attributes);
+    // The mobile drawer checks this shared opt-out at touchstart, even at either scroll boundary.
+    this.dom.setAttribute('data-mobile-nav-ignore', '');
+    this.dom.tabIndex = -1;
+    // Chromium can move focus from an editable descendant back to the editing host.
+    // Give scrolling its own non-editable tab stop without changing the table's editable contentDOM.
+    this.scrollControl = this.dom.insertBefore(this.dom.ownerDocument.createElement('div'), this.table);
+    this.scrollControl.setAttribute('data-task-table-scroll-control', '');
+    this.scrollControl.contentEditable = 'false';
+    this.scrollControl.setAttribute('role', 'group');
+    this.scrollControl.tabIndex = 0;
+    this.scrollControl.hidden = true;
+    this.scrollControl.addEventListener('keydown', this.scrollWithKeys);
+    this.resizeObserver.observe(this.dom);
+    this.resizeObserver.observe(this.table);
+    i18n.on('languageChanged', this.updateScrollAccess);
+  }
+
+  private updateScrollAccess = () => {
+    const overflow = this.dom.clientWidth > 0 && this.dom.scrollWidth > this.dom.clientWidth + 1;
+    this.scrollControl.hidden = !overflow;
+    if (overflow) {
+      this.dom.setAttribute('role', 'region');
+      this.dom.setAttribute('aria-label', t('tasks:descriptionEditor.scrollTable'));
+      this.scrollControl.setAttribute('aria-label', t('tasks:descriptionEditor.scrollTableWithKeys'));
+    } else {
+      this.dom.removeAttribute('role');
+      this.dom.removeAttribute('aria-label');
+    }
+  };
+
+  private scrollWithKeys = (event: KeyboardEvent) => {
+    switch (event.key) {
+      case 'ArrowLeft': this.dom.scrollLeft -= 56; break;
+      case 'ArrowRight': this.dom.scrollLeft += 56; break;
+      case 'Home': this.dom.scrollLeft = 0; break;
+      case 'End': this.dom.scrollLeft = this.dom.scrollWidth; break;
+      case 'Tab': event.stopPropagation(); return; // Leave traversal to the browser.
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  destroy() {
+    this.resizeObserver.disconnect();
+    this.scrollControl.removeEventListener('keydown', this.scrollWithKeys);
+    i18n.off('languageChanged', this.updateScrollAccess);
+  }
+}
+
 /** GFM 列对齐保留在 table 节点属性上。 */
 export const AlignedTable = Table.extend({
   addAttributes() {
@@ -181,7 +237,7 @@ export const AlignedTable = Table.extend({
       },
     };
   },
-});
+}).configure({ resizable: false, cellMinWidth: 120, View: TaskDescriptionTableView });
 
 /** 光标在代码块里时，图片改插到代码块之后，避免把代码挤出代码块。 */
 export function imageInsertAt(doc: PMNode, pos: number): number {

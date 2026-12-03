@@ -17,6 +17,8 @@
   "descriptionEditor": {
     "addDetails": "Add details",
     "detailsLabel": "Details",
+    "scrollTable": "Scroll task table horizontally",
+    "scrollTableWithKeys": "Use arrow keys to scroll the table",
     "editRawTitle": "Edit source fragment",
     "rawContent": "Source content",
     "apply": "Apply",

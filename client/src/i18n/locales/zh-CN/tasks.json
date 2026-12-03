@@ -16,6 +16,8 @@
   "descriptionEditor": {
     "addDetails": "添加详情",
     "detailsLabel": "详情",
+    "scrollTable": "横向滚动任务表格",
+    "scrollTableWithKeys": "用方向键横向滚动表格",
     "editRawTitle": "编辑原文片段",
     "rawContent": "原文内容",
     "apply": "应用",

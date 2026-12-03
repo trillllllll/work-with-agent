@@ -1,6 +1,21 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { drawerSettleDuration, drawerSettlesOpen, NavigationDrawerMotion, VelocityTracker } from './navigation-drawer-motion.js';
+import { contentOwnsPan, drawerSettleDuration, drawerSettlesOpen, NavigationDrawerMotion, VelocityTracker } from './navigation-drawer-motion.js';
+
+describe('contentOwnsPan', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps the gesture with a horizontal scroller at either boundary and leaves outside targets to navigation', () => {
+    const ordinary = { closest: () => null, clientWidth: 350, scrollWidth: 350, parentElement: null };
+    const table = { ...ordinary, scrollWidth: 600, scrollLeft: 0, parentElement: ordinary };
+    const cell = { ...ordinary, parentElement: table };
+    vi.stubGlobal('getComputedStyle', (node: unknown) => ({ overflowX: node === table ? 'auto' : 'visible' }));
+    expect(contentOwnsPan(cell as unknown as Element)).toBe(true);
+    table.scrollLeft = table.scrollWidth - table.clientWidth;
+    expect(contentOwnsPan(cell as unknown as Element)).toBe(true);
+    expect(contentOwnsPan(ordinary as unknown as Element)).toBe(false);
+  });
+});
 
 describe('drawerSettlesOpen', () => {
   it('opens on a rightward flick that travelled far enough', () => {

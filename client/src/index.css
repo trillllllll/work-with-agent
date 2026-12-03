@@ -1134,14 +1134,26 @@
 }
 
 .task-prose .tableWrapper {
+  position: relative;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   margin: 0 0 8px;
   max-width: 100%;
 }
 
+.task-prose [data-task-table-scroll-control] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.task-prose .tableWrapper:has(> [data-task-table-scroll-control]:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 .task-prose table {
   border-collapse: collapse;
-  max-width: 100%;
 }
 
 .task-prose th, .task-prose td {

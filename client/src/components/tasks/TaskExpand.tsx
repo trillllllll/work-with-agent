@@ -721,12 +721,16 @@ function ParentTaskLink() {
 
 function rememberEditorCaret(pending: { current: EditorCaret | null }) {
   if (typeof document === 'undefined') return;
-  const caret = editorCaret(document.activeElement);
+  const active = document.activeElement;
+  if (active?.hasAttribute('data-task-table-scroll-control')) {
+    pending.current = null;
+    return;
+  }
+  const caret = editorCaret(active);
   if (caret) {
     pending.current = caret;
     return;
   }
-  const active = document.activeElement;
   if (active instanceof HTMLElement && active !== document.body && !active.closest('[data-task-editor]')) pending.current = null;
 }
 

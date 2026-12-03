@@ -163,7 +163,7 @@ export function DescriptionEditor({ value, taskId, readonly, fill, openDescripti
       ...createEditorCore({ horizontalRule: false }),
       Placeholder.configure({ placeholder: () => translate('tasks:descriptionEditor.addDetails'), showOnlyWhenEditable: true }),
       UploadDecorations,
-      AlignedTable.configure({ resizable: false }),
+      AlignedTable,
       TableRow,
       TableCell,
       TableHeader,
