@@ -23,6 +23,11 @@ RUNTIME_PATHS = {
     "scripts/reconcile-workspaces.mjs", "scripts/verify-workspace-files.mjs",
 }
 SCHEMA = "server/prisma/schema.prisma"
+PROOF_SCHEMA = "dovun-dependency-proof/1"
+PROOF_COVERED_CHANGES = ("package.json", "package-lock.json")
+LIFECYCLE_SCRIPTS = ("preinstall", "install", "postinstall", "prepare", "prepublish")
+CLOSURE_DIGESTS = ("packages_sha256", "hidden_locks_sha256", "native_addons_sha256",
+                   "prisma_generated_client_sha256", "prisma_engines_tree_sha256")
 PRISMA_HEADER = re.compile(
     rb'\s*generator\s+client\s*\{\s*provider\s*=\s*"prisma-client-js"\s*\}'
     rb'\s*datasource\s+db\s*\{\s*provider\s*=\s*"sqlite"'
@@ -117,7 +122,119 @@ def runtime_inputs(revision, paths):
     return inputs
 
 
-def release(target, base, image):
+def digest_pairs(pairs):
+    if not pairs:
+        return sha256(b"")
+    return sha256("\n".join(f"{key}|{pairs[key]}" for key in sorted(pairs)).encode())
+
+
+def closure_digest(inventory):
+    packages = inventory["packages"]
+    identities = "\n".join(f"{location}|{meta.get('name')}@{meta.get('version')}"
+                           for location, meta in sorted(packages.items())).encode()
+    prisma = inventory.get("prisma") or {}
+    stats = inventory.get("stats") or {}
+    meta = inventory.get("meta") or {}
+    return {
+        "packages": len(packages), "package_json_missing": sorted(inventory.get("packageJsonMissing") or []),
+        "files": stats.get("files"), "bytes": stats.get("bytes"),
+        "packages_sha256": sha256(identities),
+        "hidden_locks_sha256": digest_pairs(inventory.get("hiddenLocks") or {}),
+        "native_addons_sha256": digest_pairs(inventory.get("nativeAddons") or {}),
+        "prisma_cli": prisma.get("cli"), "prisma_client": prisma.get("client"),
+        "prisma_engines_package": prisma.get("enginesPackage"),
+        "prisma_generated_client_sha256": digest_pairs(prisma.get("generatedClient") or {}),
+        "prisma_engines_tree_sha256": digest_pairs(prisma.get("engines") or {}),
+        "node": meta.get("node"), "npm": meta.get("npm"), "platform": meta.get("platform"),
+    }
+
+
+def allow_proof_delta(base, target):
+    before, after = json.loads(blob(base, "package.json")), json.loads(blob(target, "package.json"))
+
+    def stripped(package):
+        return {key: value for key, value in package.items()
+                if key not in ("version", "devDependencies", "scripts")}
+
+    require(stripped(before) == stripped(after),
+            "package.json changed beyond devDependencies and scripts; stop thin release regardless of proof")
+
+    def lifecycle(package):
+        return {key: (package.get("scripts") or {}).get(key) for key in LIFECYCLE_SCRIPTS}
+
+    require(lifecycle(before) == lifecycle(after),
+            "Install lifecycle scripts changed; stop thin release regardless of proof")
+
+    before_lock = json.loads(blob(base, "package-lock.json"))
+    after_lock = json.loads(blob(target, "package-lock.json"))
+    require(before_lock.get("lockfileVersion") == after_lock.get("lockfileVersion"),
+            "package-lock lockfileVersion changed; stop thin release regardless of proof")
+    for key in sorted(before_lock["packages"].keys() | after_lock["packages"].keys()):
+        entry, updated = before_lock["packages"].get(key), after_lock["packages"].get(key)
+        if entry == updated:
+            continue
+        if key in ("", "server", "client"):
+
+            def workspace(package):
+                return {field: value for field, value in package.items()
+                        if field != "version" and not (key == "" and field == "devDependencies")}
+
+            require(entry is not None and updated is not None and workspace(entry) == workspace(updated),
+                    f"Workspace lock entry changed beyond dev manifest fields: {key}")
+            continue
+        marked = updated if updated is not None else entry
+        require(marked.get("dev") or marked.get("devOptional"),
+                f"Production lock entry changed; stop thin release regardless of proof: {key}")
+
+
+def read_json(path):
+    with Path(path).open("rb") as handle:
+        return json.loads(handle.read())
+
+
+def require_closure_digests(closure, label):
+    for field in CLOSURE_DIGESTS:
+        require(bool(re.fullmatch(r"[0-9a-f]{64}", str(closure.get(field) or ""))),
+                f"Dependency proof {label} is missing a valid {field}")
+
+
+def validate_dependency_proof(dep_proof, target, base, image, changed):
+    require(set(changed) <= set(PROOF_COVERED_CHANGES),
+            "Dependency proof does not cover runtime input changes: " + ", ".join(changed))
+    receipt = read_json(dep_proof)
+    require(receipt.get("schema") == PROOF_SCHEMA, "Unsupported dependency proof schema")
+    require(receipt.get("verdict") == "identical", "Dependency proof verdict is not identical")
+    require(receipt.get("platform") == "linux/amd64", "Dependency proof platform is not linux/amd64")
+    for field, expected in (("target_sha", target), ("base_sha", base), ("base_image_id", image)):
+        require(receipt.get(field) == expected, f"Dependency proof {field} does not match this release")
+
+    experiment = receipt.get("controlled_experiment") or {}
+    closures = {name: experiment.get(name) for name in ("base_commit_closure", "target_commit_closure")}
+    require(experiment.get("identical") is True, "Controlled install comparison did not prove identical closures")
+    require(closures["base_commit_closure"] == closures["target_commit_closure"],
+            "Controlled install closures differ")
+    for name, closure in closures.items():
+        require_closure_digests(closure, name)
+
+    live = receipt.get("live_probe") or {}
+    require(live.get("image_id") == image, "Dependency proof does not anchor the live baseline image")
+    closure = live.get("closure") or {}
+    require_closure_digests(closure, "live_probe.closure")
+
+    stem = Path(dep_proof).with_suffix("")
+    anchors = (
+        ("controlled_experiment.base_commit_closure",
+         stem.with_name(stem.name + ".controlled-base.inventory.json"), closures["base_commit_closure"]),
+        ("controlled_experiment.target_commit_closure",
+         stem.with_name(stem.name + ".controlled-target.inventory.json"), closures["target_commit_closure"]),
+        ("live_probe.closure", stem.with_name(stem.name + ".inventory.json"), closure),
+    )
+    for label, path, expected in anchors:
+        require(path.is_file(), f"Missing inventory anchor for {label}: {path.name}")
+        require(closure_digest(read_json(path)) == expected, f"Inventory anchor does not match {label}")
+
+
+def release(target, base, image, dep_proof=None):
     require(re.fullmatch(r"[0-9a-f]{40}", target) and re.fullmatch(r"[0-9a-f]{40}", base),
             "Target and baseline must be full lowercase commit SHAs")
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "Baseline must have a verified local Docker image ID")
@@ -126,7 +243,11 @@ def release(target, base, image):
             "Baseline must be an ancestor of the target")
     before, after = runtime_inputs(base, base_paths), runtime_inputs(target, target_paths)
     changed = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
-    require(not changed, "Runtime inputs changed; stop thin release: " + ", ".join(changed))
+    if changed:
+        if dep_proof is None:
+            require(False, "Runtime inputs changed; stop thin release: " + ", ".join(changed))
+        allow_proof_delta(base, target)
+        validate_dependency_proof(dep_proof, target, base, image, changed)
 
     committed = {path: path for path in PACKAGES[:2]}
     emitted = set()
@@ -264,13 +385,14 @@ def main():
         arguments.add_argument("--target", required=True)
         arguments.add_argument("--base", required=True)
         arguments.add_argument("--base-image", required=True)
+        arguments.add_argument("--dep-proof", type=Path)
         if command != "check":
             arguments.add_argument("archive", type=Path)
         if command == "verify":
             arguments.add_argument("--sha256", required=True)
     args = parser.parse_args()
     try:
-        manifest = release(args.target, args.base, args.base_image)
+        manifest = release(args.target, args.base, args.base_image, args.dep_proof)
         if args.command == "pack":
             pack(args.archive, *manifest)
         elif args.command == "verify":
