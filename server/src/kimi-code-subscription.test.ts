@@ -114,6 +114,7 @@ describe('Kimi Code personal subscription', () => {
     expect((await post('/api/settings/profiles/' + id + '/activate', {})).status).toBe(400);
     expect((await post('/api/settings/models', { profileId: id })).status).toBe(400);
     expect((await post('/api/settings/models', { profileId: id, baseUrl: 'https://wrong.invalid/v1' })).status).toBe(400);
+    expect((await post('/api/settings/context-window/probe', { profileId: id })).status).toBe(400);
     expect((await post('/api/chat/context-preview', { subscriptionProfileId: id })).body.data.contextWindow).toBe(8192);
     expect(noNetwork).not.toHaveBeenCalled();
 

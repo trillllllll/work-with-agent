@@ -94,16 +94,17 @@ export class SettingsService {
   }
   /** Window for the model a given identity actually calls; null when unknown. */
   async contextWindow(identityId?: string) { return (await this.credentials(identityId))?.contextWindow ?? null; }
-  /**
-   * Reads the window the provider publishes for this model. Draft values from the
-   * form win over stored ones, so the window can be read before saving. Falls back
-   * to the stored API key, and never writes: the field stays manually editable.
-   */
-  async probeContextWindow(input: { baseUrl?: string; model?: string; apiKey?: string } = {}): Promise<ModelWindowProbe> {
+  /** Read-only probe. Only a legacy empty query or an unchanged saved profile may reuse its Key. */
+  async probeContextWindow(input: { baseUrl?: string; model?: string; apiKey?: string; profileId?: string } = {}): Promise<ModelWindowProbe> {
     const setting = await this.getStored();
-    const baseUrl = input.baseUrl?.trim() ? this.normalizeBaseUrl(input.baseUrl) : setting?.openaiBaseUrl ?? '';
-    const model = input.model?.trim() || setting?.openaiModel || '';
-    const apiKey = input.apiKey?.trim() || await this.credentialsStore.read() || '';
+    const legacyActive = !input.baseUrl?.trim() && !input.model?.trim() && !input.apiKey?.trim() && !input.profileId;
+    const profile = input.profileId ? readModelProfiles(setting?.modelProfilesJson).find(item => item.id === input.profileId) : undefined;
+    if (input.profileId && !profile) throw badRequest('配置不存在或已被删除');
+    if (profile?.source === 'kimi-code') throw badRequest('套餐模型 ID 请按会员权益手动填写');
+    const baseUrl = legacyActive ? setting?.openaiBaseUrl ?? '' : input.baseUrl?.trim() ? this.normalizeBaseUrl(input.baseUrl) : profile ? this.normalizeBaseUrl(profile.baseUrl) : '';
+    const model = legacyActive ? setting?.openaiModel ?? '' : input.model?.trim() || profile?.model || '';
+    const sameSavedTarget = Boolean(profile && baseUrl === this.normalizeBaseUrl(profile.baseUrl));
+    const apiKey = input.apiKey?.trim() || (legacyActive ? await this.credentialsStore.read() : sameSavedTarget ? profile?.apiKey : '') || '';
     if (!baseUrl || !model) throw badRequest('请先填写接口地址和模型名称');
     if (!apiKey) throw badRequest('请先填写 API Key');
     assertGenericModelTarget(baseUrl, apiKey);
@@ -217,15 +218,17 @@ export class SettingsService {
     await this.persistProfiles([...profiles.slice(0, index + 1), copy, ...profiles.slice(index + 1)], activeProfileId);
     return this.getPublic();
   }
-  /** 服务端代理供应商的 GET /models：显式 Key > 指定档案 Key > 使用中档案 Key。 */
+  /** Generic /models proxy. Drafts never borrow the active Key; only an unchanged saved profile can reuse its own. */
   async fetchModelCatalog(input: { baseUrl?: string; apiKey?: string; profileId?: string } = {}): Promise<ModelCatalog> {
     const { profiles, activeProfileId } = await this.ensureProfiles();
-    const active = profiles.find((profile) => profile.id === (input.profileId || activeProfileId));
-    if (input.profileId && !active) throw badRequest('配置不存在或已被删除');
-    if (active?.source === 'kimi-code') throw badRequest('套餐模型 ID 请按会员权益手动填写');
-    const baseUrl = input.baseUrl?.trim() ? this.normalizeBaseUrl(input.baseUrl) : active?.baseUrl ?? '';
+    const legacyActive = !input.baseUrl?.trim() && !input.apiKey?.trim() && !input.profileId;
+    const profile = input.profileId ? profiles.find(profile => profile.id === input.profileId) : legacyActive ? profiles.find(profile => profile.id === activeProfileId) : undefined;
+    if (input.profileId && !profile) throw badRequest('配置不存在或已被删除');
+    if (profile?.source === 'kimi-code') throw badRequest('套餐模型 ID 请按会员权益手动填写');
+    const baseUrl = input.baseUrl?.trim() ? this.normalizeBaseUrl(input.baseUrl) : profile ? this.normalizeBaseUrl(profile.baseUrl) : '';
     if (!baseUrl) throw badRequest('请先填写接口地址');
-    const apiKey = input.apiKey?.trim() || profiles.find((profile) => profile.id === input.profileId)?.apiKey || active?.apiKey || '';
+    const sameSavedTarget = Boolean(input.profileId && profile && baseUrl === this.normalizeBaseUrl(profile.baseUrl));
+    const apiKey = input.apiKey?.trim() || (sameSavedTarget || legacyActive ? profile?.apiKey : '') || '';
     if (!apiKey) throw badRequest('请先填写 API Key');
     assertGenericModelTarget(baseUrl, apiKey);
     return fetchModelCatalog({ baseUrl, apiKey });

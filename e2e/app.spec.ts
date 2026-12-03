@@ -238,6 +238,68 @@ test.describe('Agent 工作室 MVP', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
   });
 
+  test('模型草稿不共享账号缓存，迟到的旧目标响应不会覆盖新列表', async ({ page, isMobile, request }) => {
+    test.skip(Boolean(isMobile), '草稿竞态在桌面视口验收');
+    let releaseOld!: () => void;
+    let markOldFinished!: () => void;
+    const oldBlocked = new Promise<void>(resolve => { releaseOld = resolve; });
+    const oldFinished = new Promise<void>(resolve => { markOldFinished = resolve; });
+    let markOldStarted!: () => void;
+    const oldStarted = new Promise<void>(resolve => { markOldStarted = resolve; });
+    await page.route('**/api/settings/models', async route => {
+      const body = route.request().postDataJSON();
+      const model = body.apiKey === 'draft-key-a' ? 'account-a-model' : body.apiKey === 'draft-key-b' ? 'account-b-model' : 'saved-old-model';
+      if (!body.apiKey && body.profileId) {
+        markOldStarted();
+        await oldBlocked;
+        await route.fulfill({ json: { data: { models: [{ id: model }] }, error: null } });
+        markOldFinished();
+        return;
+      }
+      await route.fulfill({ json: { data: { models: [{ id: model }] }, error: null } });
+    });
+    await page.goto('/#/settings/model');
+    const editor = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '测试连接并保存' }) });
+    const newDraft = async (key: string) => {
+      await page.getByRole('button', { name: '新建配置' }).click();
+      await editor.getByLabel('配置名称').fill('Synthetic draft');
+      await editor.getByLabel('接口地址').fill('https://same-draft.example.invalid/v1');
+      await editor.getByLabel('模型名称').fill('draft-model');
+      await editor.getByLabel('API Key', { exact: true }).fill(key);
+      await editor.getByRole('button', { name: '获取模型列表' }).click();
+    };
+    await newDraft('draft-key-a');
+    await page.getByRole('button', { name: '获取模型列表', exact: true }).last().click();
+    await expect(page.getByRole('option', { name: 'account-a-model', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await editor.getByRole('button', { name: '取消' }).click();
+    await newDraft('draft-key-b');
+    await expect(page.getByRole('option', { name: 'account-a-model', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '获取模型列表', exact: true }).last().click();
+    await expect(page.getByRole('option', { name: 'account-b-model', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await editor.getByRole('button', { name: '取消' }).click();
+
+    const saved = await request.post(`${apiUrl}/api/settings/profiles`, { data: { name: 'Saved synthetic', baseUrl: 'http://127.0.0.1:4010/v1', model: 'saved-model', apiKey: 'saved-synthetic-key' } });
+    expect(saved.ok()).toBe(true);
+    await page.reload();
+    await page.getByRole('article').filter({ hasText: 'Saved synthetic' }).getByRole('button', { name: '编辑', exact: true }).click();
+    await editor.getByRole('button', { name: '获取模型列表' }).click();
+    await page.getByRole('button', { name: '获取模型列表', exact: true }).last().click();
+    await oldStarted;
+    await page.keyboard.press('Escape');
+    await editor.getByLabel('接口地址').fill('https://new-draft.example.invalid/v1');
+    await editor.getByLabel('API Key', { exact: true }).fill('draft-key-b');
+    await editor.getByRole('button', { name: '获取模型列表' }).click();
+    await page.getByRole('button', { name: '获取模型列表', exact: true }).last().click();
+    await expect(page.getByRole('option', { name: 'account-b-model', exact: true })).toBeVisible();
+    releaseOld();
+    await oldFinished;
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(page.getByRole('option', { name: 'account-b-model', exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'saved-old-model', exact: true })).toHaveCount(0);
+  });
+
   test('移动端导航按钮、可选看板和审核按钮均保持在视口内', async ({ page, isMobile, request }) => {
     test.skip(!isMobile, '仅在移动视口验收');
     const topic = await createTopic(request, 'E2E 移动主题');

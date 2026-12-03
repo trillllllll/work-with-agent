@@ -136,6 +136,40 @@ describe('model profiles', () => {
     expect(down.body.data).toEqual({ reason: 'unreachable' });
   });
 
+  it('keeps draft credentials scoped to their explicit target and profile', async () => {
+    const created = await createProfile({ name: '已保存', baseUrl: 'https://saved.example.com/v1', model: 'saved-model', apiKey: 'saved-key-1234' });
+    const profileId = created.body.data.profiles[0].id;
+    const stub = stubProvider(catalogOk);
+    vi.stubGlobal('fetch', stub);
+
+    for (const draft of [
+      { baseUrl: 'https://saved.example.com/v1' },
+      { baseUrl: 'https://other.example.com/v1', apiKey: undefined },
+      { profileId, baseUrl: 'https://changed.example.com/v1' },
+    ]) {
+      expect((await request(app).post('/api/settings/models').send(draft)).status).toBe(400);
+      expect((await request(app).post('/api/settings/context-window/probe').send({ ...draft, model: 'draft-model' })).status).toBe(400);
+    }
+    expect(stub).not.toHaveBeenCalled();
+
+    const sameTarget = await request(app).post('/api/settings/models').send({ profileId, baseUrl: 'https://saved.example.com/v1/' });
+    expect(sameTarget.status).toBe(200);
+    expect(stub.mock.calls.at(-1)?.[1]?.headers).toMatchObject({ Authorization: 'Bearer saved-key-1234' });
+    const sameTargetProbe = await request(app).post('/api/settings/context-window/probe').send({ profileId, baseUrl: 'https://saved.example.com/v1/', model: 'saved-model' });
+    expect(sameTargetProbe.status).toBe(200);
+    expect(stub.mock.calls.at(-1)?.[1]?.headers).toMatchObject({ Authorization: 'Bearer saved-key-1234' });
+
+    const explicit = await request(app).post('/api/settings/models').send({ profileId, baseUrl: 'https://changed.example.com/v1', apiKey: 'explicit-new-key-5678' });
+    expect(explicit.status).toBe(200);
+    expect(stub.mock.calls.at(-1)?.[0]).toBe('https://changed.example.com/v1/models');
+    expect(stub.mock.calls.at(-1)?.[1]?.headers).toMatchObject({ Authorization: 'Bearer explicit-new-key-5678' });
+    expect(JSON.stringify(explicit.body)).not.toContain('explicit-new-key-5678');
+
+    const legacy = await request(app).post('/api/settings/models').send({});
+    expect(legacy.status).toBe(200);
+    expect(stub.mock.calls.at(-1)?.[1]?.headers).toMatchObject({ Authorization: 'Bearer saved-key-1234' });
+  });
+
   it('clears a Kimi subscription window only when the model really changes', async () => {
     const created = await createProfile({ source: 'kimi-code', name: 'Synthetic Kimi', baseUrl: 'https://api.kimi.com/coding/v1', model: 'k3', apiKey: 'sk-kimi-synthetic_window', contextWindow: 262144 });
     const id = created.body.data.profiles[0].id;

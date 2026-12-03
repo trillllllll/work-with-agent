@@ -56,11 +56,18 @@ class DraftSettings extends SettingsService {
 }
 
 describe('settings draft probe', () => {
-  it('lets unsaved form values win over stored ones and reuses the stored key', async () => {
+  it('requires an explicit key for an unsaved draft instead of borrowing the active key', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(modelsResponse([{ id: 'draft-model', context_window: 200000 }]));
     const settings = new DraftSettings(storedKey);
-    await expect(settings.probeContextWindow({ baseUrl: 'https://draft.example/v1/', model: 'draft-model' })).resolves.toEqual({ contextWindow: 200000, model: 'draft-model', reason: 'ok' });
-    expect(fetchMock.mock.calls[0][0]).toBe('https://draft.example/v1/models');
+    await expect(settings.probeContextWindow({ baseUrl: 'https://draft.example/v1/', model: 'draft-model' })).rejects.toThrow('请先填写 API Key');
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('preserves the completely parameterless legacy active-profile probe', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(modelsResponse([{ id: 'deepseek-flash', context_window: 200000 }]));
+    const settings = new DraftSettings(storedKey);
+    await expect(settings.probeContextWindow({})).resolves.toEqual({ contextWindow: 200000, model: 'deepseek-flash', reason: 'ok' });
     expect((fetchMock.mock.calls[0][1]?.headers as Record<string, string>).Authorization).toBe('Bearer stored-key');
     vi.restoreAllMocks();
   });
