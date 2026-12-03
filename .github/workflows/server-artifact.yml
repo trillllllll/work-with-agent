@@ -1,20 +1,9 @@
 name: Server application artifact
 
 on:
-  workflow_dispatch:
-    inputs:
-      target_sha:
-        description: Full reviewed target commit SHA on the selected workflow ref
-        required: true
-        type: string
-      baseline_sha:
-        description: Full revision of the verified running server image
-        required: true
-        type: string
-      baseline_image_id:
-        description: Verified running local Docker image ID (sha256:…)
-        required: true
-        type: string
+  push:
+    branches:
+      - release-artifact-run-20261203-1905
 
 permissions:
   contents: read
@@ -24,9 +13,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      TARGET_SHA: ${{ inputs.target_sha }}
-      BASE_SHA: ${{ inputs.baseline_sha }}
-      BASE_IMAGE_ID: ${{ inputs.baseline_image_id }}
+      TARGET_SHA: a377c03f198efd6476aff53cb535c405380c430f
+      BASE_SHA: 405eee64b7cd0088ac73a7cc6d306464ded705ca
+      BASE_IMAGE_ID: sha256:7c063ccbfd881f692494e2345876515b0bb801db479c918efa8d63f3d5b5bdd8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,8 +29,14 @@ jobs:
           [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$TARGET_SHA" "$GITHUB_SHA"
           tool="$RUNNER_TEMP/server-release-artifact.py"
+          proof="$RUNNER_TEMP/dep-proof"
+          mkdir -p "$proof"
           cp scripts/server-release-artifact.py "$tool"
-          python3 "$tool" check --target "$TARGET_SHA" --base "$BASE_SHA" --base-image "$BASE_IMAGE_ID"
+          cp scripts/dependency-proof-receipts/20261203-405eee6-a377c03.json "$proof/receipt.json"
+          cp scripts/dependency-proof-receipts/20261203-405eee6-a377c03.inventory.json "$proof/receipt.inventory.json"
+          cp scripts/dependency-proof-receipts/20261203-405eee6-a377c03.controlled-base.inventory.json "$proof/receipt.controlled-base.inventory.json"
+          cp scripts/dependency-proof-receipts/20261203-405eee6-a377c03.controlled-target.inventory.json "$proof/receipt.controlled-target.inventory.json"
+          python3 "$tool" check --target "$TARGET_SHA" --base "$BASE_SHA" --base-image "$BASE_IMAGE_ID" --dep-proof "$proof/receipt.json"
           git checkout --detach "$TARGET_SHA"
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
       - uses: actions/setup-node@v4
@@ -58,7 +53,7 @@ jobs:
           test "$(uname -s)/$(uname -m)" = "Linux/x86_64"
           tool="$RUNNER_TEMP/server-release-artifact.py"
           archive="$RUNNER_TEMP/dovun-web-$TARGET_SHA.tar.gz"
-          flags=(--target "$TARGET_SHA" --base "$BASE_SHA" --base-image "$BASE_IMAGE_ID")
+          flags=(--target "$TARGET_SHA" --base "$BASE_SHA" --base-image "$BASE_IMAGE_ID" --dep-proof "$RUNNER_TEMP/dep-proof/receipt.json")
           digest="$(python3 "$tool" pack "${flags[@]}" "$archive")"
           python3 "$tool" verify "${flags[@]}" --sha256 "$digest" "$archive"
           printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
@@ -69,7 +64,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: dovun-web-${{ inputs.target_sha }}
+          name: dovun-web-a377c03f198efd6476aff53cb535c405380c430f
           path: ${{ steps.pack.outputs.archive }}
           if-no-files-found: error
           compression-level: 0
