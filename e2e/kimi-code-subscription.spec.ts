@@ -134,3 +134,71 @@ test('Settings API subscription profile and explicit assistant send', async ({ p
   await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText('当前任务已读取完成。');
   await expect(page.getByLabel('向 AI 提问')).toHaveValue('');
 });
+
+
+test('same model ID keeps generic default and one-shot Kimi channels distinct', async ({ page, request }) => {
+  const base = process.env.E2E_API_URL!;
+  const model = 'kimi-for-coding';
+  const generic = await request.post(base + '/api/settings/profiles', { data: {
+    name: 'Same ID generic', baseUrl: 'http://127.0.0.1:4010/v1', model, apiKey: 'synthetic-generic-same-id', contextWindow: 128000,
+  } });
+  expect(generic.ok()).toBe(true);
+  const subscription = await request.post(base + '/api/settings/profiles', { data: {
+    source: 'kimi-code', name: 'Same ID Kimi', baseUrl: 'https://api.kimi.ai/coding/v1', model, apiKey: 'sk-kimi-synthetic-browser-fixture',
+  } });
+  expect(subscription.ok()).toBe(true);
+  const subscriptionId = (await subscription.json()).data.profiles.find((profile: { source?: string }) => profile.source === 'kimi-code').id;
+
+  await page.goto('/#/settings/model');
+  const genericCard = page.getByRole('article').filter({ hasText: 'Same ID generic' });
+  const subscriptionCard = page.getByRole('article').filter({ hasText: 'Same ID Kimi' });
+  await expect(genericCard).toContainText('当前默认');
+  await expect(genericCard).toContainText(model);
+  await expect(subscriptionCard).toContainText('Kimi Code 会员套餐');
+  await expect(subscriptionCard).toContainText(model);
+  await expect(subscriptionCard).not.toContainText('当前默认');
+
+  await page.goto('/#/chat');
+  await page.getByTestId('assistant-input-tools').click();
+  const picker = page.getByTestId('assistant-model-trigger');
+  await expect(picker).toContainText(`下一条会用：通用 API（按量） · ${model}`);
+  await picker.click();
+  const genericOption = page.getByRole('button', { name: `通用 API（按量） · ${model}`, exact: true });
+  const subscriptionOption = page.getByRole('button', { name: `Kimi Code 会员套餐 · Same ID Kimi · ${model}`, exact: true });
+  await expect(genericOption).toHaveAttribute('aria-pressed', 'true');
+  await expect(subscriptionOption).toHaveAttribute('aria-pressed', 'false');
+  await subscriptionOption.click();
+  await expect(picker).toContainText(`下一条会用：Kimi Code 会员套餐 · Same ID Kimi · ${model}`);
+  await picker.click();
+  await expect(genericOption).toHaveAttribute('aria-pressed', 'false');
+  await expect(subscriptionOption).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '关闭详情' }).click();
+
+  const ring = page.getByTestId('context-usage-ring');
+  await page.getByLabel('向 AI 提问').fill('Synthetic fixture: read the clock.');
+  await expect(ring).toContainText(/[1-9][0-9]*/);
+  await expect(ring).not.toContainText('%');
+  await expect(ring).not.toHaveAttribute('data-percent', /./);
+  await expect(ring).not.toHaveAttribute('data-window', /./);
+  const kimiOutgoing = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  expect((await kimiOutgoing).postDataJSON().subscriptionProfileId).toBe(subscriptionId);
+  await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText('Synthetic subscription tool turn complete.');
+
+  await page.getByTestId('assistant-input-tools').click();
+  await expect(picker).toContainText('下一条会用：选择本次模型');
+  await picker.click();
+  await expect(genericOption).toHaveAttribute('aria-pressed', 'false');
+  await expect(subscriptionOption).toHaveAttribute('aria-pressed', 'false');
+  await genericOption.click();
+  await expect(picker).toContainText(`下一条会用：通用 API（按量） · ${model}`);
+  await page.getByRole('button', { name: '关闭详情' }).click();
+  await page.getByLabel('向 AI 提问').fill('Synthetic same-id generic follow-up.');
+  await expect(ring).toHaveAttribute('data-window', '128000');
+  await expect(ring).toContainText('%');
+  const genericOutgoing = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  expect((await genericOutgoing).postDataJSON().subscriptionProfileId).toBeUndefined();
+  await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText('Synthetic generic same-id channel reply.');
+});

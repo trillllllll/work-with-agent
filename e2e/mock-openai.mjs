@@ -88,6 +88,9 @@ export const mockOpenAIHandler = async (req, res) => {
     return calls.length ? [{ ...m, tool_calls: calls }] : m.content ? [{ ...m, tool_calls: undefined }] : [];
   });
   const latestUser = String([...messages].reverse().find((item) => item.role === 'user')?.content ?? '');
+  if (latestUser === 'Synthetic same-id generic follow-up.') {
+    return stream(res, [{ choices: [{ delta: { content: 'Synthetic generic same-id channel reply.' }, finish_reason: 'stop' }] }]);
+  }
   if (latestUser === '做读书笔记时每次留几张摘录卡？' || latestUser === '上次聊到哪了？') {
     const documents = messages.flatMap(({ content }) => {
       try {
