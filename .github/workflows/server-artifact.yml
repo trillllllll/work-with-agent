@@ -1,20 +1,9 @@
 name: Server application artifact
 
 on:
-  workflow_dispatch:
-    inputs:
-      target_sha:
-        description: Full reviewed target commit SHA on the selected workflow ref
-        required: true
-        type: string
-      baseline_sha:
-        description: Full revision of the verified running server image
-        required: true
-        type: string
-      baseline_image_id:
-        description: Verified running local Docker image ID (sha256:…)
-        required: true
-        type: string
+  push:
+    branches:
+      - release-artifact-run-20261204-1655
 
 permissions:
   contents: read
@@ -24,9 +13,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      TARGET_SHA: ${{ inputs.target_sha }}
-      BASE_SHA: ${{ inputs.baseline_sha }}
-      BASE_IMAGE_ID: ${{ inputs.baseline_image_id }}
+      TARGET_SHA: f44bdaf9ee8d3a79a445e26b9f686e69c87cc6ad
+      BASE_SHA: 9fabb25fcaad4ac45c1878c8f8216ffd6aed90a7
+      BASE_IMAGE_ID: sha256:9ec24bc7370814998ddcf02abead7465509a397548f265df6bf386c28679f30f
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,7 +58,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: dovun-web-${{ inputs.target_sha }}
+          name: dovun-web-f44bdaf9ee8d3a79a445e26b9f686e69c87cc6ad
           path: ${{ steps.pack.outputs.archive }}
           if-no-files-found: error
           compression-level: 0
