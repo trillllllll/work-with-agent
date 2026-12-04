@@ -228,8 +228,12 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
         </ConversationSheet>}
       </>}>
       <AssistantInputProvider setInput={setInput}><DecisionLayoutProvider value={workV2}><MessageList emptyState={<>
-      <div className="dovun-assistant-welcome"><img src={mark} alt="" /><h3>{t(identityId === 'study' ? 'chatPanel.studyWelcomeTitle' : 'chatPanel.title')}</h3><p>{t(identityId === 'study' ? 'chatPanel.studyGreeting' : 'chatPanel.greeting')}</p></div>
-      {identityId === 'study' && topicId && <Button onClick={() => setGuidedOpen(true)}>{t('guided:title')}</Button>}
+      <div className="dovun-assistant-welcome">
+        <img src={mark} alt="" />
+        <h3>{t(identityId === 'study' ? 'chatPanel.studyWelcomeTitle' : 'chatPanel.title')}</h3>
+        <p>{t(identityId === 'study' ? 'chatPanel.studyGreeting' : 'chatPanel.greeting')}</p>
+        {identityId === 'study' && topicId && <div className="mt-4"><Button onClick={() => setGuidedOpen(true)}>{t('guided:title')}</Button></div>}
+      </div>
       <Surface tone="sheet" className="dovun-assistant-suggestions workspace-chat-prompts workspace-rows">{(identityId === 'study' ? studySuggestions() : suggestions(chat.context?.page ?? '')).map((item) => <Button key={item} size="sm" variant="row" className="workspace-row h-auto whitespace-normal text-left" onClick={() => setInput(input.trim() ? `${input}\n\n${item}` : item)}>{item}</Button>)}</Surface>
       </>} messages={messages} activeRunId={chat.activeRunId} approvals={approvals} approvalPending={approve.isPending || reject.isPending} executingApprovalId={executingApprovalId} unknownApprovalIds={unknownApprovalIds} unresolvedApprovalIds={unresolvedApprovalIds} phase={decisionPhase} onApprove={(id) => approve.mutate(id)} onReject={(id) => reject.mutate(id)} onChanged={refreshApprovals} onRepreviewed={showRepreview} sendSeq={sendSeq} notice={conversationNotice} onScrolledChange={setScrolled} history={chat.history} onLoadOlder={chat.loadOlder} historyKey={chat.conversationId} /></DecisionLayoutProvider></AssistantInputProvider>
     </ConversationShell>
