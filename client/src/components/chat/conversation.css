@@ -155,6 +155,35 @@
 .dovun-assistant .assistant-input-box[data-compact-composer] .composer-field { gap: 2px; align-items: flex-end; }
 .dovun-assistant .assistant-input-box[data-compact-composer] textarea { align-self: center; }
 .dovun-assistant .assistant-input-box[data-compact-composer] .composer-field > button { width: 44px; height: 44px; flex-shrink: 0; }
+/* Phone composer: resting row is ⋯ / input / usage / send-or-stop. Expanding moves every control
+   to one bottom row so the area above is only the input. The ring and submit keep 44px targets
+   while their visible circles are both 32px. */
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'] { padding: 3px 5px 3px 7px; border-radius: 22px; transition: border-radius var(--composer-motion), padding var(--composer-motion); }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] { padding: 10px 5px 4px 10px; border-radius: 22px; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'tools input actions';
+  align-items: center;
+  column-gap: 0;
+  row-gap: 0;
+}
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] .composer-field {
+  grid-template-areas: 'input input input' 'tools . actions';
+  align-items: end;
+  row-gap: 4px;
+}
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-field > textarea { grid-area: input; width: 100%; align-self: center; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='false'] .composer-field > textarea { white-space: nowrap; overflow-x: auto; overflow-y: hidden; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] .composer-field > textarea { white-space: pre-wrap; overflow-x: hidden; align-self: stretch; resize: none; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-tool-slot { grid-area: tools; display: flex; align-items: center; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-action-slot { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'] :is(.composer-tool-slot, .composer-action-slot) > button { position: relative; width: 44px; height: 44px; min-width: 44px; min-height: 44px; flex-shrink: 0; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'] .assistant-context-ring-trigger { width: 44px; height: 44px; padding: 6px; }
+/* The submit keeps its full touch target and paints a 32px disc inside it, matching the ring. */
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-submit { padding: 0; background: transparent; border-color: transparent; box-shadow: none; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-submit::before { content: ''; position: absolute; top: 6px; left: 6px; width: 32px; height: 32px; box-sizing: border-box; z-index: 0; border-radius: 999px; border: 1px solid var(--primary); background: var(--surface-primary-paint); }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-submit > svg { position: relative; z-index: 1; }
 .assistant-tools-indicator { position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
 [data-testid='assistant-input-tools'] { position: relative; }
 @media (max-width: 640px) {
