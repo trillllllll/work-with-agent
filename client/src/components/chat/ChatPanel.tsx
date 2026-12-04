@@ -3,7 +3,7 @@ import mark from '@/assets/dovun-mark.svg';
 import { settingsHash } from '@/components/settings/settings-categories.js';
 import { ContextSummary } from './ContextSummary.js';
 import { suggestions, studySuggestions } from '@/lib/assistant-context.js';
-import { Ellipsis, History, Maximize2, Minimize2, PanelLeft, RotateCcw, SquarePen } from 'lucide-react';
+import { Ellipsis, History, PanelLeft, RotateCcw, SquarePen } from 'lucide-react';
 import { conversationTopic, pendingDecisions } from '@/lib/assistant-focus.js';
 import { NavIconButton } from '@/components/ui/nav-buttons.js';
 import { useTranslation } from 'react-i18next';
@@ -65,8 +65,6 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
   const [drafting, setDrafting] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [inputToolsOpen, setInputToolsOpen] = useState(false);
-  // Phones start on the resting single row; the input tools sheet can expand or collapse it.
-  const [composerExpanded, setComposerExpanded] = useState(false);
   const [guidedOpen,setGuidedOpen]=useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -151,7 +149,7 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
     ...chat.attachments.map(item => ({ key: item.id, label: t(item.unsaved ? 'chatPanel.unsavedAttachment' : 'chatPanel.selectedAttachment', { title: item.title }), removeLabel: t('chatPanel.removeAttachment', { title: item.title }), onRemove: () => chat.removeAttachment(item.id) })),
   ];
   return (
-    <ConversationShell data-assistant-v2={workV2 ? '' : undefined} data-testid="ai-assistant" presentation={presentation} scrolled={scrolled}
+    <ConversationShell data-assistant-v2={workV2 ? '' : undefined} data-mobile-composer={mobile ? '' : undefined} data-testid="ai-assistant" presentation={presentation} scrolled={scrolled}
       header={{
         sheetDrag,
         nav: {
@@ -206,21 +204,14 @@ export function ChatPanel({ chat, identityId = 'work', onSwitchIdentity, onClose
       composer={<ChatComposer input={input} busy={busy} reference={referencedApproval} onChange={setInput} onSend={send} sendDisabled={chat.subscriptionProfileId === null} placeholder={messages.length ? t('composer.continuePlaceholder') : t('composer.placeholder')} onStop={() => void chat.stop()} stopping={chat.stopping}
         tools={<ComposerToolsButton ref={toolsTrigger} testId="assistant-input-tools" open={inputToolsOpen} indicator={materialCount > 0} title={chat.contextCleared ? t('chatPanel.noReference') : chat.context?.label} onClick={() => setInputToolsOpen(true)} />}
         contextUsage={<ContextUsageButton ref={usageTrigger} testId="context-usage-trigger" stats={usageShown} pending={busy} label={`${t('usage.open')} · ${usageValue}`} onClick={() => setUsageOpen(true)} />}
-        arrangement={mobile ? 'mobile' : 'inline'} expanded={mobile ? composerExpanded : undefined} onExpandedChange={mobile ? setComposerExpanded : undefined} />}
+        arrangement={mobile ? 'mobile' : 'inline'} />}
       overlays={<>
         {identityId==='study'&&topicId&&guidedOpen&&<GuidedLauncher key={topicId} mapId={topicId} onClose={()=>setGuidedOpen(false)}/>}
         {identityId === 'study' && topicId && briefingOpen && <ConversationSheet title={t('briefing.title')} onClose={() => setBriefingOpen(false)} returnFocus={studyMoreTrigger}>
           <StudyBriefing key={topicId} topicId={topicId} />
         </ConversationSheet>}
         {inputToolsOpen && <ConversationSheet title={t('chatPanel.inputTools')} onClose={() => setInputToolsOpen(false)} returnFocus={toolsTrigger}>
-          {mobile && <ConversationSheetSection first label={t('chatPanel.composerLayoutGroup')}>
-            <Button variant="ghost" size="sm" type="button" className="w-full justify-start gap-2" data-testid="composer-layout-toggle"
-              onClick={() => { setComposerExpanded(value => !value); setInputToolsOpen(false); }}>
-              {composerExpanded ? <Minimize2 /> : <Maximize2 />}
-              {composerExpanded ? t('chatPanel.collapseComposer') : t('chatPanel.expandComposer')}
-            </Button>
-          </ConversationSheetSection>}
-          <ConversationSheetSection first={!mobile} label={t('chatPanel.referenceGroup')}>
+          <ConversationSheetSection first label={t('chatPanel.referenceGroup')}>
             <div className="flex flex-wrap items-center gap-1">
               <ChatReferencePicker selectedIds={chat.context?.selectedMaterialIds ?? []} onSelect={chat.addMaterial} />
               {chat.context && <Popover><PopoverTrigger asChild><Button variant="ghost" size="sm" type="button" data-testid="assistant-context-trigger" title={chat.contextCleared ? t('chatPanel.noReference') : chat.context.label}><span>{t(chat.pinned ? 'chatPanel.referencePinned' : 'chatPanel.reference')}{materialCount > 0 && ` · ${materialCount}`}</span></Button></PopoverTrigger><PopoverContent data-assistant-floating side="top" onEscapeKeyDown={event => event.stopPropagation()} className="w-80 max-w-[calc(100vw-2rem)] p-3"><h3 className="mb-2 text-sm font-semibold">{t('chatPanel.referenceScope')}</h3>{chat.contextCleared ? <p className="py-1 text-xs text-muted-foreground">{t('chatPanel.noReference')}</p> : <ContextSummary context={chat.context} />}<div className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant="ghost" onClick={chat.pinContext}>{t('chatPanel.pinContext')}</Button><Button size="sm" variant="ghost" disabled={chat.contextCleared && chat.attachments.length === 0} onClick={chat.clearContext}>{t('chatPanel.clearContext')}</Button></div></PopoverContent></Popover>}

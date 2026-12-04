@@ -40,7 +40,7 @@ export default defineConfig({
     { name: 'webkit-html', use: { ...devices['Desktop Safari'], locale: 'zh-CN' }, testMatch: /assistant-html-blocks/ },
     // The macOS desktop app uses WebKit; keep SVG parser/filter parity covered.
     { name: 'webkit-svg', use: { ...devices['Desktop Safari'], locale: 'zh-CN' }, testMatch: /svg-chat/ },
-    { name: 'webkit-chat', use: { ...devices['Desktop Safari'], locale: 'zh-CN' }, testMatch: /chat-conversation|harness-sessions|personal-assistant/ },
+    { name: 'webkit-chat', use: { ...devices['Desktop Safari'], locale: 'zh-CN' }, testMatch: /chat-conversation|composer-(expand|mobile-layout)|harness-sessions|personal-assistant/ },
     { name: 'webkit-controls', use: { ...devices['Desktop Safari'], locale: 'zh-CN' }, testMatch: /control-surfaces|control-reuse|task-inline|task-save-version|context-usage|reply-style|plan-porcelain/ },
   ],
   webServer: [

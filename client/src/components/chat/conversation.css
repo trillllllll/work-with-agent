@@ -159,7 +159,7 @@
    to one bottom row so the area above is only the input. The ring and submit keep 44px targets
    while their visible circles are both 32px. */
 .dovun-assistant .assistant-input-box[data-arrangement='mobile'] { padding: 3px 5px 3px 7px; border-radius: 22px; transition: border-radius var(--composer-motion), padding var(--composer-motion); }
-.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] { padding: 10px 5px 4px 10px; border-radius: 22px; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] { flex: 1; min-height: 0; padding: 10px 5px 4px 10px; }
 .dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-field {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -170,12 +170,51 @@
 }
 .dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] .composer-field {
   grid-template-areas: 'input input input' 'tools . actions';
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
   align-items: end;
   row-gap: 4px;
 }
-.dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-field > textarea { grid-area: input; width: 100%; align-self: center; }
-.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='false'] .composer-field > textarea { white-space: nowrap; overflow-x: auto; overflow-y: hidden; }
-.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] .composer-field > textarea { white-space: pre-wrap; overflow-x: hidden; align-self: stretch; resize: none; }
+.composer-text-region {
+  --composer-toggle-size: 44px;
+  position: relative;
+  grid-area: input;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--composer-toggle-size);
+}
+.dovun-assistant .assistant-input-box .composer-text-region textarea {
+  width: 100%;
+  height: 28px;
+  font-size: 16px;
+  overflow: auto hidden;
+  white-space: nowrap;
+  transition: none;
+}
+.composer-editor-toggle {
+  position: absolute;
+  inset: 0 0 auto auto;
+  display: grid;
+  place-items: center;
+  width: var(--composer-toggle-size);
+  height: var(--composer-toggle-size);
+  color: var(--muted-foreground);
+  touch-action: manipulation;
+}
+.composer-text-region:not([data-editor-controls]) .composer-editor-toggle {
+  visibility: hidden;
+}
+.composer-text-region[data-editor-controls] {
+  padding-inline-end: var(--composer-toggle-size);
+}
+[data-arrangement='mobile'][data-expanded='true'] .composer-text-region { align-self: stretch; min-height: 0; }
+.dovun-assistant .assistant-input-box[data-expanded='true'] .composer-text-region textarea {
+  height: 100%;
+  white-space: pre-wrap;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
 .dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-tool-slot { grid-area: tools; display: flex; align-items: center; }
 .dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-action-slot { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; }
 .dovun-assistant .assistant-input-box[data-arrangement='mobile'] :is(.composer-tool-slot, .composer-action-slot) > button { position: relative; width: 44px; height: 44px; min-width: 44px; min-height: 44px; flex-shrink: 0; }
@@ -230,6 +269,28 @@
 .dovun-assistant .assistant-dock { display: flex; flex-shrink: 0; flex-direction: column; min-width: 0; }
 .dovun-assistant.assistant-glass .assistant-dock { position: absolute; inset: auto 0 0; z-index: var(--layer-sticky); pointer-events: none; }
 .dovun-assistant.assistant-glass .assistant-dock > * { pointer-events: auto; }
+.dovun-assistant[data-mobile-composer] {
+  max-height: var(--assistant-viewport-height, 100dvh);
+}
+/* Give the editor room inside the phone drawer while preserving its existing snap on exit. */
+:root .dovun-mobile-sheet[data-sheet-snap='half']:not([data-dragging]):has(.dovun-chat-slot:not(.hidden) [data-mobile-composer] .assistant-input-box[data-expanded='true']) {
+  --composer-sheet-inset: max(16px, env(safe-area-inset-top));
+  top: var(--composer-sheet-inset);
+  height: calc(var(--assistant-viewport-height, 100dvh) - var(--composer-sheet-inset));
+}
+.dovun-assistant[data-mobile-composer] .assistant-dock:has(.assistant-input-box[data-expanded='true']) {
+  height: min(calc(var(--assistant-viewport-height, 100dvh) * .75), calc(100% - var(--assistant-header-height) - 24px));
+}
+.dovun-assistant[data-mobile-composer] .assistant-dock:has(.assistant-input-box[data-expanded='true']) :is(.assistant-composer-area, .assistant-composer) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.dovun-assistant[data-mobile-composer] .assistant-dock:has(.assistant-input-box[data-expanded='true']) [data-composer-attachments] {
+  max-height: 25%;
+  overflow-y: auto;
+}
 /* A short fade under the composer so text never shows below its bottom edge. */
 .dovun-assistant.assistant-glass .assistant-dock::before {
   content: '';

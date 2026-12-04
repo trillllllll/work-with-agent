@@ -298,6 +298,8 @@
     "placeholder": "Example: Create a task: Organize the API docs",
     "stop": "Stop generating",
     "send": "Send",
+    "expand": "Expand composer",
+    "collapse": "Collapse composer",
     "stopping": "Stopping…",
     "continuePlaceholder": "Continue the conversation…"
   },
@@ -308,9 +310,6 @@
     "viewPending": "View",
     "saveGroup": "Save conversation",
     "inputTools": "Input tools",
-    "composerLayoutGroup": "Composer",
-    "expandComposer": "Expand composer",
-    "collapseComposer": "Collapse composer",
     "referenceGroup": "References and materials",
     "generationGroup": "Generation settings",
     "title": "Dovun assistant",
