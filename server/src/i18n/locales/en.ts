@@ -1318,5 +1318,14 @@ export const en: Record<string, string> = {
   "学习主图的关系两端必须是图中画出的本主题知识点：{0}": "Both ends of a relationship in the learning figure must be knowledge points of this topic drawn in the figure: {0}",
   "只有学习助手的会话可以绑定学习主题": "Only study assistant conversations can be bound to a learning topic.",
   "learningMapId 无效": "Invalid learningMapId.",
-  "学习主题不存在": "The learning topic does not exist."
+  "学习主题不存在": "The learning topic does not exist.",
+  "selected 只接受 cursor 和 limit，任务范围只能来自本次选中的任务": "selected accepts only cursor and limit; the task scope can only come from the tasks selected in this conversation.",
+  "分页位置已失效，请从第一页重新读取": "This pagination position is no longer valid. Read again from the first page.",
+  "选中任务快照超出发送预算；请减小 limit 后重读。原始结果未被改写。": "The selected-task snapshot exceeds the send budget. Reduce limit and read again. The original result was not modified.",
+  "scope 只能是 memory 或 all": "scope must be memory or all",
+  "source 无效": "Invalid source.",
+  "数据库持续被占用，快照未发布，请稍后重试": "The database stayed busy and the snapshot was not published. Try again later.",
+  "快照暂存字节校验失败，未发布": "The staged snapshot failed byte verification and was not published.",
+  "配对后的模型设置只支持已开放的云端操作": "Model settings on a paired workspace support only cloud operations that have been opened.",
+  "设备读取状态已变化": "The device read state has changed."
 };
