@@ -3,7 +3,7 @@ name: Server application artifact
 on:
   push:
     branches:
-      - release-artifact-run-20261204-1655
+      - release-artifact-cache-20261204-233929
 
 permissions:
   contents: read
@@ -13,9 +13,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      TARGET_SHA: f44bdaf9ee8d3a79a445e26b9f686e69c87cc6ad
-      BASE_SHA: 9fabb25fcaad4ac45c1878c8f8216ffd6aed90a7
-      BASE_IMAGE_ID: sha256:9ec24bc7370814998ddcf02abead7465509a397548f265df6bf386c28679f30f
+      TARGET_SHA: 6e1180f1659d83d2f54064fb9603a1e7f2b1bdfa
+      BASE_SHA: f44bdaf9ee8d3a79a445e26b9f686e69c87cc6ad
+      BASE_IMAGE_ID: sha256:a84ea64f041fbd5113f5250cf9365f52f1e7d668d9cd10bbb260ba3a93a3fa45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,7 +58,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: dovun-web-f44bdaf9ee8d3a79a445e26b9f686e69c87cc6ad
+          name: dovun-web-6e1180f1659d83d2f54064fb9603a1e7f2b1bdfa
           path: ${{ steps.pack.outputs.archive }}
           if-no-files-found: error
           compression-level: 0
