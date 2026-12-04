@@ -45,9 +45,27 @@ test('same-content conversation stays readable across container widths and theme
     expect(await panel.locator('.assistant-user-bubble').evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThan(150);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(panel.locator('[data-chat-tools-region]')).toHaveCount(2);
-    // Phones add the main-nav button at the top-left of the header; desktop keeps history, new and more.
-    await expect(panel.locator('[data-chat-tools-region=header] button:visible')).toHaveCount(width < 1024 ? 4 : 3);
-    if (width < 1024) await expect(panel.locator('[data-chat-tools-region=header] button:visible').first()).toHaveAccessibleName('主导航');
+    // Work Assistant: phone direct pages use main navigation in the header and history in More.
+    // Desktop uses the history shortcut in the header instead of the mobile navigation trigger.
+    const headerTools = panel.locator('[data-chat-tools-region=header]');
+    const mainNav = headerTools.getByRole('button', { name: '主导航', exact: true });
+    const history = headerTools.getByRole('button', { name: '历史对话', exact: true });
+    const newChat = headerTools.getByRole('button', { name: '新对话', exact: true });
+    const more = headerTools.getByRole('button', { name: '更多会话操作', exact: true });
+    await expect(headerTools.getByRole('button')).toHaveCount(3);
+    await expect(newChat).toBeVisible();
+    await expect(more).toBeVisible();
+    if (width < 1024) {
+      await expect(mainNav).toBeVisible();
+      await expect(headerTools.getByRole('button').first()).toHaveAccessibleName('主导航');
+      await expect(history).toHaveCount(0);
+      await more.click();
+      await expect(page.getByRole('menuitem', { name: '历史对话', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+    } else {
+      await expect(mainNav).toHaveCount(0);
+      await expect(history).toBeVisible();
+    }
     await expect(panel.locator('[data-chat-tools-region=composer] button:visible')).toHaveCount(3);
     await panel.locator('[data-chat-scroll]').evaluate(element => { element.scrollTop = 0; });
     // The glass header and dock float over the list; the reserved padding keeps both ends readable.

@@ -77,6 +77,23 @@ test('both built-in assistants share one header and a maximum of three controls 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('guided learning starts from the welcome block and remains available in learning tools', async ({ page, request }) => {
+  const topic = await seed(request);
+  const panel = await openStudy(page);
+  await selectTopic(page, topic.title);
+  const welcome = panel.locator('.dovun-assistant-welcome');
+  await expect(welcome.getByRole('heading', { name: '想学什么？' })).toBeVisible();
+  const guided = welcome.getByRole('button', { name: '跟我学', exact: true });
+  await expect(guided).toBeVisible();
+  expect((await guided.boundingBox())!.y).toBeGreaterThan((await welcome.locator('p').boundingBox())!.y);
+  expect((await guided.boundingBox())!.y).toBeLessThan((await panel.locator('.dovun-assistant-suggestions').boundingBox())!.y);
+  await panel.getByTestId('study-more-actions').click();
+  await expect(page.getByRole('menuitem', { name: '跟我学', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await guided.click();
+  await expect(page.getByTestId('guided-start')).toBeVisible();
+});
+
 test('topic conversation, live node card, figure keyboard navigation and archive survive refresh', async ({ page, request, isMobile }, testInfo) => {
   const topic = await seed(request); const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));

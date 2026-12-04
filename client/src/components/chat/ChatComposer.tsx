@@ -33,18 +33,25 @@ type ChatComposerProps = {
   labels?: { input?: string; send?: string; stop?: string };
   /** separate：运行中停止与发送各一个按钮；merged：同一个位置，有内容时发送，没有内容时停止。 */
   submitMode?: 'separate' | 'merged';
+  /** inline：现有桌面单行排列；mobile：⋯/输入/用量/发送一行，展开后输入在上、控件在底行。 */
+  arrangement?: 'inline' | 'mobile';
+  /** Controlled expansion for the mobile arrangement; omit to keep the focus/content-driven behavior. */
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
 };
 
 export function ChatComposer({
   input, busy, reference, onChange, onSend, tools, contextUsage, onStop, stopping,
   placeholder, maxLength, actionsDisabled, sendDisabled, allowSendWhileBusy, labels, submitMode = 'separate', listenForAssistantFocus = true,
+  arrangement = 'inline', expanded: expandedProp, onExpandedChange,
 }: ChatComposerProps) {
   const { t } = useTranslation('chat');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const [focused, setFocused] = useState(false);
   const [justSent, setJustSent] = useState(false);
-  const expanded = (focused || input.trim().length > 0) && !justSent;
+  const autoExpanded = (focused || input.trim().length > 0) && !justSent;
+  const expanded = expandedProp ?? autoExpanded;
   // Collapsing on blur resizes the thread. When a pointer press caused the blur, wait until it is
   // released so the press and release land on the same control and its click is not lost.
   const pointerDown = useRef(false);
@@ -66,9 +73,14 @@ export function ChatComposer({
       cancelCollapse.current();
     };
   }, []);
+  const collapse = () => {
+    setFocused(false);
+    // Keep a draft open; an empty composer returns to the resting single line.
+    if (!input.trim()) onExpandedChange?.(false);
+  };
   const handleBlur = () => {
     cancelCollapse.current();
-    if (!pointerDown.current) { setFocused(false); return; }
+    if (!pointerDown.current) { collapse(); return; }
     let timer = 0;
     const stopListening = () => {
       window.removeEventListener('pointerup', release, true);
@@ -76,7 +88,7 @@ export function ChatComposer({
     };
     function release() {
       stopListening();
-      timer = window.setTimeout(() => { if (document.activeElement !== textareaRef.current) setFocused(false); }, 0);
+      timer = window.setTimeout(() => { if (document.activeElement !== textareaRef.current) collapse(); }, 0);
     }
     window.addEventListener('pointerup', release, true);
     window.addEventListener('pointercancel', release, true);
@@ -95,10 +107,12 @@ export function ChatComposer({
     el.style.height = 'auto';
     const min = (expanded ? EXPANDED_LINES : 1) * LINE_HEIGHT + INPUT_PAD;
     const max = MAX_LINES * LINE_HEIGHT + INPUT_PAD;
-    el.style.height = `${Math.max(min, Math.min(el.scrollHeight, max))}px`;
-    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
+    // The phone's resting row stays one line even when it keeps a draft; expanding reveals the rest.
+    const height = arrangement === 'mobile' && !expanded ? min : Math.max(min, Math.min(el.scrollHeight, max));
+    el.style.height = `${height}px`;
+    el.style.overflowY = expanded && el.scrollHeight > max ? 'auto' : 'hidden';
   };
-  useEffect(resize, [input, expanded]);
+  useEffect(resize, [input, expanded, arrangement]);
   const showSend = !busy || allowSendWhileBusy;
   const canSend = showSend && !actionsDisabled && !sendDisabled && !!input.trim();
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -109,39 +123,52 @@ export function ChatComposer({
   };
   const handleSubmit = (event: FormEvent) => {
     if (actionsDisabled || sendDisabled) { event.preventDefault(); return; }
-    if (canSend) setJustSent(true);
+    if (canSend) { setJustSent(true); onExpandedChange?.(false); }
     onSend(event);
   };
   const merged = submitMode === 'merged' && busy && !!onStop;
+  const submitClass = arrangement === 'mobile' ? 'composer-submit size-11 rounded-full' : 'size-8 rounded-full';
   const submitControls = merged ? (input.trim()
-    ? <Button type="submit" size="icon" className="size-8 rounded-full" disabled={!canSend} aria-label={labels?.send ?? t('composer.send')} title={labels?.send}><ArrowUp /></Button>
-    : <Button type="button" size="icon" className="size-8 rounded-full" onClick={onStop} disabled={stopping || actionsDisabled} aria-label={labels?.stop ?? t('composer.stop')} title={labels?.stop}><Square className="size-3 fill-current" /></Button>) : <>
-            {busy && <Button type="button" size="icon" className="size-8 rounded-full" onClick={onStop} disabled={stopping || actionsDisabled} aria-label={labels?.stop ?? t('composer.stop')} title={labels?.stop}><Square className="size-3 fill-current" /></Button>}
-            {showSend && <Button type="submit" size="icon" className="size-8 rounded-full" disabled={!canSend} aria-label={labels?.send ?? t('composer.send')} title={labels?.send}><ArrowUp /></Button>}
+    ? <Button type="submit" size="icon" className={submitClass} disabled={!canSend} aria-label={labels?.send ?? t('composer.send')} title={labels?.send}><ArrowUp /></Button>
+    : <Button type="button" size="icon" className={submitClass} onClick={onStop} disabled={stopping || actionsDisabled} aria-label={labels?.stop ?? t('composer.stop')} title={labels?.stop}><Square className="size-3 fill-current" /></Button>) : <>
+            {busy && <Button type="button" size="icon" className={submitClass} onClick={onStop} disabled={stopping || actionsDisabled} aria-label={labels?.stop ?? t('composer.stop')} title={labels?.stop}><Square className="size-3 fill-current" /></Button>}
+            {showSend && <Button type="submit" size="icon" className={submitClass} disabled={!canSend} aria-label={labels?.send ?? t('composer.send')} title={labels?.send}><ArrowUp /></Button>}
   </>;
+  const textarea = <Textarea variant="inline"
+    ref={textareaRef}
+    aria-label={labels?.input ?? t('composer.askAi')}
+    value={input}
+    rows={1}
+    maxLength={maxLength}
+    placeholder={placeholder ?? t('composer.placeholder')}
+    className="min-w-0 flex-1 resize-none px-1 py-1 text-[13px] leading-5 transition-[height] duration-[240ms] ease-[cubic-bezier(0.23,1,0.32,1)]"
+    onFocus={() => {
+      cancelCollapse.current(); setFocused(true); setJustSent(false);
+      if (arrangement === 'mobile') onExpandedChange?.(true);
+    }}
+    onBlur={handleBlur}
+    onChange={(event) => {
+      setJustSent(false);
+      if (arrangement === 'mobile') onExpandedChange?.(true);
+      onChange(event.target.value);
+    }}
+    onCompositionStart={() => { composing.current = true; }}
+    onCompositionEnd={() => { composing.current = false; }}
+    onKeyDown={onKeyDown}
+  />;
   return (
     <form className="assistant-composer flex shrink-0 flex-col gap-2 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2" onSubmit={handleSubmit}>
-      <Surface as="div" tone="input" className="assistant-input-box" data-compact-composer data-tools={expanded || busy ? 'open' : 'folded'}>
-        <div className="composer-field">
-          <Textarea variant="inline"
-            ref={textareaRef}
-            aria-label={labels?.input ?? t('composer.askAi')}
-            value={input}
-            rows={1}
-            maxLength={maxLength}
-            placeholder={placeholder ?? t('composer.placeholder')}
-            className="min-w-0 flex-1 resize-none px-1 py-1 text-[13px] leading-5 transition-[height] duration-[240ms] ease-[cubic-bezier(0.23,1,0.32,1)]"
-            onFocus={() => { cancelCollapse.current(); setFocused(true); setJustSent(false); }}
-            onBlur={handleBlur}
-            onChange={(event) => { setJustSent(false); onChange(event.target.value); }}
-            onCompositionStart={() => { composing.current = true; }}
-            onCompositionEnd={() => { composing.current = false; }}
-            onKeyDown={onKeyDown}
-          />
+      <Surface as="div" tone="input" className="assistant-input-box" data-compact-composer data-arrangement={arrangement} data-expanded={expanded ? 'true' : 'false'} data-tools={expanded || busy ? 'open' : 'folded'}>
+        {arrangement === 'mobile' ? <div className="composer-field" data-layout="mobile">
+          {textarea}
+          <div className="composer-tool-slot">{tools}</div>
+          <div className="composer-action-slot">{contextUsage}{submitControls}</div>
+        </div> : <div className="composer-field">
+          {textarea}
           {tools}
           {contextUsage}
           {submitControls}
-        </div>
+        </div>}
       </Surface>
       {stopping && <p className="text-center text-[10px] text-muted-foreground">{t('composer.stopping')}</p>}
     </form>
