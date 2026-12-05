@@ -129,6 +129,7 @@ export const en: Record<string, string> = {
   "找不到 Claude Code 原会话，无法恢复": "The original Claude Code conversation could not be found.",
   "请更新 Mac 执行器以使用原生确认的会话设置": "Update the Mac executor to use native-confirmed session settings.",
   "请先选择模型": "Choose a model first.",
+  "模型选择保存冲突，请重试": "Could not save the model selection because it was changed elsewhere. Try again.",
   "请等当前轮结束后再保存": "Wait for the current turn to finish before saving.",
   "DSH 未确认原会话设置": "DSH did not confirm the original session settings.",
   "DSH 未接受所选模型，请刷新会话设置后重试": "DSH rejected the selected model. Refresh session settings and try again.",
