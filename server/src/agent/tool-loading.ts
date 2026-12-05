@@ -27,7 +27,7 @@ const groups: Record<ToolGroup, { description: string; tools: string[] }> = {
 const base = new Set(['get_time', 'read_page_state', 'read_app_knowledge', 'search_workspace', 'conversation_search', 'get_change_schema']);
 const loadTool: ModelToolDefinition = { type: 'function', function: {
   name: 'load_tools', description: '按能力组加载工具；不执行业务操作。加载后下一轮可用，可一次加载多组。',
-  parameters: { type: 'object', additionalProperties: false, required: ['groups'], properties: { groups: { type: 'array', minItems: 1, uniqueItems: true, items: { enum: [...toolGroupNames] } } } },
+  parameters: { type: 'object', additionalProperties: false, required: ['groups'], properties: { groups: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: [...toolGroupNames] } } } },
 } };
 const readSourceTool: ModelToolDefinition = { type: 'function', function: {
   name: 'read_context_source', description: '分页回读当前会话被压缩的消息或工具结果原文。offset/limit 按 UTF-16 字符计，不修改内容。',

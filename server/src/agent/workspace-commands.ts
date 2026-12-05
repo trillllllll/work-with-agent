@@ -48,8 +48,8 @@ const taskProperties = {
   parentId: { ...parentSchema, description: parentLine },
   title: stringSchema,
   description: { type: 'string' },
-  status: { enum: ['todo', 'doing', 'blocked', 'done'], description: `${statusTransitionLine()}。${createStatusLine}` },
-  priority: { enum: ['none', 'low', 'medium', 'high'] },
+  status: { type: 'string', enum: ['todo', 'doing', 'blocked', 'done'], description: `${statusTransitionLine()}。${createStatusLine}` },
+  priority: { type: 'string', enum: ['none', 'low', 'medium', 'high'] },
   dueDate: { anyOf: [{ type: 'null' }, { type: 'string', format: 'wwa-calendar-date' }], description: dueDateDescription },
   estimatedMinutes: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: 1, maximum: 10080 }], description: estimateLine },
   scheduledStart: { anyOf: [{ type: 'null' }, { type: 'string', format: 'wwa-local-date-time' }], description: scheduledStartDescription },
@@ -111,10 +111,10 @@ function commandSchema(kind: string, input: JsonSchema, fields: { clientRef?: bo
 
 const taskCreateJson = objectSchema(taskProperties, ['title']);
 const taskUpdateJson = objectSchema({ ...taskProperties, completeChildren: { type: 'boolean', description: completeChildrenLine } }, [], 1);
-const topicProperties = { name: stringSchema, description: { type: 'string' }, color: { enum: [...tagColors] }, isExploration: { type: 'boolean' }, goal: { type: 'string', description: '清单的长期目标，一两句话写清要达成什么。' }, goalDueDate: { anyOf: [{ type: 'null' }, { type: 'string', format: 'wwa-calendar-date' }], description: '目标截止日 YYYY-MM-DD；null 清除。' } };
+const topicProperties = { name: stringSchema, description: { type: 'string' }, color: { type: 'string', enum: [...tagColors] }, isExploration: { type: 'boolean' }, goal: { type: 'string', description: '清单的长期目标，一两句话写清要达成什么。' }, goalDueDate: { anyOf: [{ type: 'null' }, { type: 'string', format: 'wwa-calendar-date' }], description: '目标截止日 YYYY-MM-DD；null 清除。' } };
 const topicCreateJson = objectSchema(topicProperties, ['name']);
 const topicUpdateJson = objectSchema({ ...topicProperties, draftSummary: { type: 'string' } }, [], 1);
-const tagProperties = { name: stringSchema, color: { enum: [...tagColors] } };
+const tagProperties = { name: stringSchema, color: { type: 'string', enum: [...tagColors] } };
 const tagCreateJson = objectSchema(tagProperties, ['name']);
 const tagUpdateJson = objectSchema(tagProperties, [], 1);
 const reorderJson = objectSchema({
