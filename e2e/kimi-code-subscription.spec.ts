@@ -295,52 +295,60 @@ test('blocks sending when the saved subscription is deleted or the new choice ca
   const profileId = (await saved.json()).data.profiles.find((profile: { source?: string }) => profile.source === 'kimi-code').id;
 
   await page.goto('/#/chat');
-  const closeDetails = async () => {
-    const sheet = page.locator('.assistant-tools-sheet');
-    const close = page.getByRole('button', { name: '关闭详情' });
-    for (let attempt = 0; attempt < 3 && await sheet.isVisible().catch(() => false); attempt += 1) {
-      if (await close.isVisible().catch(() => false)) await close.click({ force: true });
-      if (await sheet.isVisible().catch(() => false)) await page.keyboard.press('Escape');
-    }
-    await expect(sheet).toHaveCount(0);
+  const sheet = page.locator('.assistant-tools-sheet');
+  const openInputTools = async () => {
+    await expect(sheet).toBeHidden();
+    await page.getByTestId('assistant-input-tools').click();
+    await expect(sheet).toBeVisible();
   };
-  await page.getByTestId('assistant-input-tools').click();
+  const closeInputTools = async () => {
+    // The model picker popover can still be in its close transition; wait for the real menu to close
+    // before clicking the sheet's close button, exactly as a user would see it disappear first.
+    await expect(page.locator('[data-slot="popover-content"]').last()).toBeHidden();
+    await page.getByRole('button', { name: '关闭详情' }).click();
+    await expect(sheet).toBeHidden();
+    // The sheet returns focus to its trigger after the close transition. Waiting for that real
+    // focus state prevents a later Enter from activating the trigger instead of the composer.
+    await expect(page.getByTestId('assistant-input-tools')).toBeFocused();
+  };
+  await openInputTools();
   const picker = page.getByTestId('assistant-model-trigger');
   await picker.click();
   await page.getByRole('button', { name: /Kimi Code 会员套餐 · Blocked fixture/ }).click();
   await expect(picker).toContainText('Kimi Code 会员套餐 · Blocked fixture');
-  await closeDetails();
+  await closeInputTools();
 
   // A failed save keeps the next send blocked and never falls back to the previous model.
   await page.route('**/api/settings/model-selection/work', route => route.fulfill({ status: 500, json: { data: null, error: 'Synthetic model selection save failure' } }));
-  await page.getByTestId('assistant-input-tools').click();
+  await openInputTools();
   await picker.click();
   await page.getByRole('button', { name: /通用 API（按量） · mock-model/ }).click();
   await expect(picker).toContainText('下一条会用：选择本次模型');
-  await closeDetails();
+  await closeInputTools();
   await expect(page.getByRole('alert')).toContainText('Synthetic model selection save failure');
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
   let chatPosts = 0;
   page.on('request', req => { if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat') chatPosts++; });
   await page.getByLabel('向 AI 提问').fill('This must not be sent.');
   await page.keyboard.press('Enter');
+  // The send control is disabled; this bounded observation catches any mistaken submit immediately.
   await page.waitForTimeout(300);
   expect(chatPosts).toBe(0);
 
   // After the server recovers, the explicit switch back works.
   await page.unroute('**/api/settings/model-selection/work');
-  await page.getByTestId('assistant-input-tools').click();
+  await openInputTools();
   await picker.click();
   await page.getByRole('button', { name: /通用 API（按量） · mock-model/ }).click();
   await expect(picker).toContainText('下一条会用：通用 API（按量） · mock-model');
-  await closeDetails();
+  await closeInputTools();
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
 
   // Select the subscription again, then delete it from the server.
-  await page.getByTestId('assistant-input-tools').click();
+  await openInputTools();
   await picker.click();
   await page.getByRole('button', { name: /Kimi Code 会员套餐 · Blocked fixture/ }).click();
-  await closeDetails();
+  await closeInputTools();
   const removed = await request.delete(`${base}/api/settings/profiles/${profileId}`);
   expect(removed.ok()).toBe(true);
   await page.reload();
@@ -351,6 +359,7 @@ test('blocks sending when the saved subscription is deleted or the new choice ca
   chatPosts = 0;
   await page.getByLabel('向 AI 提问').fill('This must not be sent either.');
   await page.keyboard.press('Enter');
+  // Deleted subscription: same bounded check that Enter cannot bypass the disabled send control.
   await page.waitForTimeout(300);
   expect(chatPosts).toBe(0);
 });
