@@ -90,6 +90,27 @@ describe('assistant model selection', () => {
     expect(refused.body.error).toContain('不可用');
   });
 
+  it('merges concurrent work and study saves without dropping the other identity or old overrides', async () => {
+    const { subscriptionId } = await createProfiles();
+    await prisma.appSetting.update({ where: { id: 'default' }, data: { assistantIdentityJson: JSON.stringify({ study: { model: 'study-override', apiKey: 'study-key-5678' } }) } });
+    const [work, study] = await Promise.all([
+      saveSelection('work', { source: 'api' }),
+      saveSelection('study', { source: 'kimi-code', profileId: subscriptionId }),
+    ]);
+    expect(work.status).toBe(200);
+    expect(study.status).toBe(200);
+    const final = await request(app).get('/api/settings');
+    expect(final.body.data.modelSelections).toEqual({
+      work: { source: 'api' },
+      study: { source: 'kimi-code', profileId: subscriptionId },
+    });
+    const stored = await prisma.appSetting.findUniqueOrThrow({ where: { id: 'default' } });
+    expect(JSON.parse(stored.assistantIdentityJson)).toMatchObject({
+      work: { modelSelection: { source: 'api' } },
+      study: { model: 'study-override', apiKey: 'study-key-5678', modelSelection: { source: 'kimi-code', profileId: subscriptionId } },
+    });
+  });
+
   it('falls back to the identity default only for malformed legacy records', async () => {
     await createProfiles();
     await prisma.appSetting.update({ where: { id: 'default' }, data: { assistantIdentityJson: JSON.stringify({ work: { modelSelection: { source: 'kimi-code' } }, study: { modelSelection: 'unknown' } }) } });

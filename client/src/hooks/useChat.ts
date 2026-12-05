@@ -23,7 +23,7 @@ import { EditorRuntime, useEditorRuntime } from '../lib/task-editor-runtime.js';
 import { createChatStorage, type ChatComposerSnapshot } from '../lib/chat-storage.js';
 import { readCurrentTopic, writeCurrentTopic } from '../lib/learning-topic.js';
 import { HISTORY_PAGE_SIZE, applyOlderPage, applyWindow, conversationChangeRelevant, emptyHistory, loadedRows, mergeApprovals, newRows, pageToolPartners, type ConversationHistory, type HistoryView } from '../lib/conversation-history.js';
-import { modelSelectionProblem, savedModelSelection, type AssistantIdentity, type ModelSelectionProblem } from '../lib/model-selection.js';
+import { mergeModelSelectionResponse, modelSelectionProblem, resolveModelSelection, savedModelSelection, type AssistantIdentity, type ModelSelectionProblem, type SelectionEdits } from '../lib/model-selection.js';
 
 export type { HistoryView };
 const idleHistory: HistoryView = { hasOlder: false, loading: false, error: '' };
@@ -84,8 +84,9 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
   const settingsQuery = useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/api/settings') });
   const initialSelectionIdentity: AssistantIdentity = identityId === 'study' ? 'study' : 'work';
   const restoredNeedsModelChoice = Boolean(restoredComposer.snapshot?.refusedRequest?.needsModelChoice);
-  const [selectionEdits, setSelectionEdits] = useState<Partial<Record<AssistantIdentity, string | null>>>(() =>
-    restoredNeedsModelChoice ? { [initialSelectionIdentity]: null } : {});
+  const [selectionEdits, setSelectionEdits] = useState<SelectionEdits>({});
+  const [pendingChoices, setPendingChoices] = useState<Partial<Record<AssistantIdentity, true>>>(() =>
+    restoredNeedsModelChoice ? { [initialSelectionIdentity]: true } : {});
   const [selectionSaving, setSelectionSaving] = useState<Partial<Record<AssistantIdentity, boolean>>>({});
   const [selectionErrors, setSelectionErrors] = useState<Partial<Record<AssistantIdentity, string>>>({});
   const selectionRequestSeq = useRef<Partial<Record<AssistantIdentity, number>>>({});
@@ -104,9 +105,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     onIdentityResolvedRef.current?.(resolved);
   };
   const currentIdentity = (): AssistantIdentity => identityIdRef.current === 'study' ? 'study' : 'work';
-  const selectionFor = (identity: AssistantIdentity): string | null =>
-    Object.prototype.hasOwnProperty.call(selectionEdits, identity) ? selectionEdits[identity]! : savedModelSelection(settingsQuery.data, identity);
-  const subscriptionProfileId = selectionFor(currentIdentity());
+  const subscriptionProfileId = resolveModelSelection(settingsQuery.data, currentIdentity(), selectionEdits, pendingChoices);
   const currentSelectionError = selectionErrors[currentIdentity()] ?? '';
   const currentSelectionSaving = Boolean(selectionSaving[currentIdentity()]);
   const currentSelectionProblem = modelSelectionProblem(settingsQuery.data, currentIdentity(), subscriptionProfileId, {
@@ -129,6 +128,7 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     const seq = (selectionRequestSeq.current[identity] ?? 0) + 1;
     selectionRequestSeq.current[identity] = seq;
     setSelectionEdits(current => ({ ...current, [identity]: next }));
+    setPendingChoices(current => { const copy = { ...current }; delete copy[identity]; return copy; });
     setSelectionErrors(current => { const copy = { ...current }; delete copy[identity]; return copy; });
     setSelectionSaving(current => ({ ...current, [identity]: true }));
     try {
@@ -137,7 +137,9 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
         body: JSON.stringify(next ? { source: 'kimi-code', profileId: next } : { source: 'api' }),
       });
       if (selectionRequestSeq.current[identity] === seq) {
-        queryClient.setQueryData<Settings>(['settings'], current => current ? { ...current, ...data } : data);
+        // Apply only this identity's part of the response. A parallel save for the other assistant can
+        // finish out of order and must not replace the newer cached selection with its old snapshot.
+        queryClient.setQueryData<Settings>(['settings'], current => mergeModelSelectionResponse(current, data, identity));
         // The server record is authoritative; dropping the local edit also picks up changes from another device.
         setSelectionEdits(current => {
           const copy = { ...current };
@@ -159,15 +161,6 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
       if (selectionRequestSeq.current[identity] === seq) setSelectionSaving(current => ({ ...current, [identity]: false }));
     }
   };
-  // A saved server choice supersedes an old local "needs model choice" flag, but only once.
-  const restoredChoiceResolved = useRef(false);
-  useEffect(() => {
-    if (!restoredNeedsModelChoice || restoredChoiceResolved.current || !settingsQuery.data) return;
-    const saved = savedModelSelection(settingsQuery.data, initialSelectionIdentity);
-    if (!saved) return;
-    restoredChoiceResolved.current = true;
-    setSelectionEdits(current => current[initialSelectionIdentity] === null ? { ...current, [initialSelectionIdentity]: saved } : current);
-  }, [settingsQuery.data, initialSelectionIdentity, restoredNeedsModelChoice]);
   const [contextStats, setContextStats] = useState<ContextUsage | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -282,8 +275,9 @@ export function useChat({ pageContext, selectedTopicId, taskId = '', view, ident
     // Restore synchronously. A following askAssistant event appends to this identity's
     // composer and cannot be erased later by an asynchronous history response.
     loadGeneration.current++;newConversationRef.current='';seenEvents.current.clear();snapshotWatermarks.current={};
-    if (saved?.refusedRequest?.needsModelChoice && !savedModelSelection(settingsQuery.data, next)) {
-      setSelectionEdits(current => Object.prototype.hasOwnProperty.call(current, next) ? current : { ...current, [next]: null });
+    if (saved?.refusedRequest?.needsModelChoice) {
+      // Keep the old draft's "choose again" marker only as a fallback; a saved server choice wins.
+      setPendingChoices(current => ({ ...current, [next]: true }));
     }
     conversationRef.current=nextConversationId;setConversationId(conversationRef.current);
     setInput(saved?.input??'');attachmentsRef.current=saved?.attachments??[];setAttachments(attachmentsRef.current);setPinnedContext(saved?.pinnedContext??null);setReferencedApproval(saved?.referencedApproval??null);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Settings } from './api.js';
-import { initialSelectionForDraft, modelSelectionProblem, savedModelSelection, subscriptionProfile } from './model-selection.js';
+import { mergeModelSelectionResponse, modelSelectionProblem, resolveModelSelection, savedModelSelection, subscriptionProfile } from './model-selection.js';
 
 const settings = {
   baseUrl: 'https://global.example.invalid/v1', model: 'global-model', apiKeyConfigured: true, apiKeyMasked: 'syn...ture', activeProfileId: 'global',
@@ -36,9 +36,19 @@ describe('assistant model selection', () => {
     expect(modelSelectionProblem(undefined, 'study', 'kimi', { failed: true })).toBe('load-failed');
   });
 
-  it('lets a saved server choice replace an old draft that merely required a fresh choice', () => {
-    expect(initialSelectionForDraft(settings, 'study', true)).toBe('kimi');
-    expect(initialSelectionForDraft({ ...settings, modelSelections: { work: null, study: null } }, 'study', true)).toBeNull();
-    expect(initialSelectionForDraft(settings, 'study', false)).toBeUndefined();
+  it('uses the saved server choice for a restored draft instead of keeping a local override', () => {
+    expect(resolveModelSelection(settings, 'study', {}, { study: true })).toBe('kimi');
+    expect(resolveModelSelection({ ...settings, modelSelections: { work: null, study: null } }, 'study', {}, { study: true })).toBeNull();
+    expect(resolveModelSelection({ ...settings, modelSelections: { work: null, study: { source: 'api' } } }, 'study', {}, { study: true })).toBe('');
+    expect(resolveModelSelection(settings, 'study', { study: null }, {})).toBeNull();
+    expect(resolveModelSelection(settings, 'study', { study: 'kimi' }, {})).toBe('kimi');
+  });
+
+  it('does not let a stale parallel save response replace the other identity in cache', () => {
+    const current = { ...settings, modelSelections: { work: null, study: { source: 'kimi-code' as const, profileId: 'kimi' } } };
+    const staleWorkResponse = { ...settings, modelSelections: { work: { source: 'api' as const }, study: null } };
+    const merged = mergeModelSelectionResponse(current, staleWorkResponse, 'work');
+    expect(merged.modelSelections).toEqual({ work: { source: 'api' }, study: { source: 'kimi-code', profileId: 'kimi' } });
+    expect(merged.profiles).toEqual(settings.profiles);
   });
 });

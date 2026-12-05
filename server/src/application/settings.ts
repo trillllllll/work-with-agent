@@ -118,19 +118,30 @@ export class SettingsService {
     } else {
       selection = { source: 'api' };
     }
-    const setting = await this.getStored();
-    const identities = readAssistantIdentityJson(setting?.assistantIdentityJson);
-    const next = {
-      ...identities,
-      [identityId]: { ...(identities[identityId] ?? {}), modelSelection: selection },
-    };
-    const data = { assistantIdentityJson: JSON.stringify(next), updatedAt: now() };
-    await prisma.appSetting.upsert({
-      where: { id: this.id },
-      create: { mobileNavigationJson: defaultMobileNavigationJson, id: this.id, createdAt: now(), ...data },
-      update: data,
-    });
-    return this.getPublic();
+    // assistantIdentityJson is shared by both identities and by legacy model overrides. Read-modify-write
+    // must not let two simultaneous saves replace each other, so compare-and-swap the exact stored JSON.
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      let setting = await this.getStored();
+      if (!setting) {
+        try {
+          setting = await prisma.appSetting.create({
+            data: { mobileNavigationJson: defaultMobileNavigationJson, id: this.id, createdAt: now(), updatedAt: now() },
+          });
+        } catch { continue; }
+      }
+      const currentJson = setting.assistantIdentityJson;
+      const identities = readAssistantIdentityJson(currentJson);
+      const next = {
+        ...identities,
+        [identityId]: { ...(identities[identityId] ?? {}), modelSelection: selection },
+      };
+      const updated = await prisma.appSetting.updateMany({
+        where: { id: this.id, assistantIdentityJson: currentJson },
+        data: { assistantIdentityJson: JSON.stringify(next), updatedAt: now() },
+      });
+      if (updated.count === 1) return this.getPublic();
+    }
+    throw Object.assign(new Error('模型选择保存冲突，请重试'), { status: 409, code: 'MODEL_SELECTION_CONFLICT' });
   }
   /** Window for the model a given identity actually calls; null when unknown. */
   async contextWindow(identityId?: string) { return (await this.credentials(identityId))?.contextWindow ?? null; }

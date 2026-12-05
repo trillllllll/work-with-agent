@@ -3,10 +3,33 @@ import type { ModelProfile, Settings } from './api.js';
 export type AssistantIdentity = 'work' | 'study';
 export type ModelSelectionProblem = '' | 'loading' | 'load-failed' | 'needs-choice' | 'missing-profile';
 
+export type SelectionEdits = Partial<Record<AssistantIdentity, string | null>>;
+
 /** The selection the server saved for this identity. No saved record means the metered/identity default. */
 export function savedModelSelection(settings: Settings | undefined, identity: AssistantIdentity): string {
   const selection = settings?.modelSelections?.[identity];
   return selection?.source === 'kimi-code' ? selection.profileId : '';
+}
+
+/** Distinguishes an explicit saved generic choice from no saved record at all. */
+export function hasSavedModelSelection(settings: Settings | undefined, identity: AssistantIdentity): boolean {
+  return Boolean(settings?.modelSelections?.[identity]);
+}
+
+/**
+ * Local edits exist only while a save is in flight or after it failed. A restored draft only keeps
+ * its "choose again" marker while the server still has no saved choice for that identity.
+ */
+export function resolveModelSelection(
+  settings: Settings | undefined,
+  identity: AssistantIdentity,
+  edits: SelectionEdits,
+  pendingChoices: Partial<Record<AssistantIdentity, true>>,
+): string | null {
+  if (Object.prototype.hasOwnProperty.call(edits, identity)) return edits[identity]!;
+  const saved = savedModelSelection(settings, identity);
+  if (pendingChoices[identity] && !hasSavedModelSelection(settings, identity)) return null;
+  return saved;
 }
 
 /** Only a saved Kimi Code profile may be sent as a subscription selection. */
@@ -34,13 +57,16 @@ export function modelSelectionProblem(
   return '';
 }
 
-/** The server record is authoritative, but a known saved selection always wins over a stale draft flag. */
-export function initialSelectionForDraft(
-  settings: Settings | undefined,
-  identity: AssistantIdentity,
-  refusedNeedsChoice: boolean | undefined,
-): string | null | undefined {
-  if (!refusedNeedsChoice) return undefined;
-  const saved = savedModelSelection(settings, identity);
-  return saved || null;
+/**
+ * Merge a save response by identity. A parallel save for the other assistant can finish out of
+ * order; its older full snapshot must not replace the newer cached selection.
+ */
+export function mergeModelSelectionResponse(current: Settings | undefined, response: Settings, identity: AssistantIdentity): Settings {
+  const currentSelections = current?.modelSelections ?? { work: null, study: null };
+  const responseSelections = response.modelSelections ?? { work: null, study: null };
+  return {
+    ...(current ?? response),
+    ...response,
+    modelSelections: { ...currentSelections, [identity]: responseSelections[identity] ?? null },
+  };
 }
