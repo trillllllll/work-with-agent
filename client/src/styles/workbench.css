@@ -135,6 +135,7 @@
 .dovun-work-rail { display: flex; flex-direction: column; min-height: 0; min-width: 0; margin: 0; overflow: hidden; background: var(--glass-bg-strong); border: 0; border-radius: 0; box-shadow: none; }
 .dovun-work-rail.hidden { display: none; }
 .dovun-work-rail.contents { display: contents; }
+.dovun-workspace[data-work-rail-resize] > .dovun-work-rail,
 .dovun-workspace[data-plan-task-resize] > .dovun-work-rail { position: relative; }
 .dovun-workspace[data-plan-task-resize] > .dovun-main { container: dovun-plan / inline-size; }
 .dovun-workspace[data-plan-task-resize] :is(.plan-focus-title, .plan-focus-sub) { overflow-wrap: anywhere; }

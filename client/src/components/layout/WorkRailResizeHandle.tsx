@@ -1,12 +1,18 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-const storageKey = 'dovun.plan.taskRailWidth';
+export type WorkRailKind = 'task' | 'assistant';
+
+const storageKeys: Record<WorkRailKind, string> = {
+  // Keep the existing Planning task-detail preference key so saved widths stay compatible.
+  task: 'dovun.plan.taskRailWidth',
+  assistant: 'dovun.assistant.railWidth',
+};
 const widthProperty = '--dovun-task-rail-width';
 const minimumWidth = 312;
 const minimumPlanningWidth = 340;
 
-function readWidth() {
+function readWidth(storageKey: string) {
   try {
     const width = Number(localStorage.getItem(storageKey));
     if (Number.isFinite(width) && width >= minimumWidth) return width;
@@ -14,8 +20,9 @@ function readWidth() {
   return null;
 }
 
-export function WorkRailResizeHandle({ railId }: { railId: string }) {
+export function WorkRailResizeHandle({ railId, kind = 'task' }: { railId: string; kind?: WorkRailKind }) {
   const { t } = useTranslation('app');
+  const storageKey = storageKeys[kind];
   const handle = useRef<HTMLDivElement>(null);
   const preferred = useRef<number | null>(null);
   const layout = useRef({ frame: null as HTMLElement | null, width: 0, maximum: minimumWidth, defaultWidth: minimumWidth });
@@ -44,7 +51,7 @@ export function WorkRailResizeHandle({ railId }: { railId: string }) {
     if (!frame) return;
     const metrics = layout.current;
     metrics.frame = frame;
-    preferred.current = readWidth();
+    preferred.current = readWidth(storageKey);
     const measure = () => {
       const styles = getComputedStyle(frame);
       const navWidth = Number.parseFloat(styles.getPropertyValue('--dovun-nav-width'));
@@ -63,6 +70,16 @@ export function WorkRailResizeHandle({ railId }: { railId: string }) {
       metrics.frame = null;
     };
   }, []);
+
+  // The same shell rail can switch between Planning task details and the standalone
+  // assistant. Re-read that kind's own preference before paint so the track, ARIA
+  // values and local preference never keep the previous kind's width.
+  useLayoutEffect(() => {
+    const metrics = layout.current;
+    if (!metrics.frame) return;
+    preferred.current = readWidth(storageKey);
+    applyWidth(drag.current ? metrics.width : preferred.current ?? metrics.defaultWidth);
+  }, [storageKey]);
 
   function resetWidth() {
     remember(null);
@@ -84,7 +101,7 @@ export function WorkRailResizeHandle({ railId }: { railId: string }) {
   }
 
   return <div ref={handle} className="dovun-work-rail-resize" role="separator" tabIndex={0}
-    aria-label={t('workRail.resize')} aria-description={t('workRail.resizeHint')} title={t('workRail.resizeHint')}
+    aria-label={t(kind === 'assistant' ? 'workRail.resizeAssistant' : 'workRail.resize')} aria-description={t('workRail.resizeHint')} title={t('workRail.resizeHint')}
     aria-controls={railId} aria-orientation="vertical" aria-valuemin={minimumWidth} aria-valuemax={range.maximum}
     aria-valuenow={range.width} aria-valuetext={t('workRail.widthPixels', { width: range.width })}
     onPointerDown={event => {
