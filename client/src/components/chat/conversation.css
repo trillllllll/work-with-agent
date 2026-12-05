@@ -159,7 +159,8 @@
    to one bottom row so the area above is only the input. The ring and submit keep 44px targets
    while their visible circles are both 32px. */
 .dovun-assistant .assistant-input-box[data-arrangement='mobile'] { padding: 3px 5px 3px 7px; border-radius: 22px; transition: border-radius var(--composer-motion), padding var(--composer-motion); }
-.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] { flex: 1; min-height: 0; padding: 10px 5px 4px 10px; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile']:is([data-inline-expanded], [data-expanded='true']) { padding: 10px 5px 4px 10px; }
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] { flex: 1; min-height: 0; }
 .dovun-assistant .assistant-input-box[data-arrangement='mobile'] .composer-field {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -168,12 +169,14 @@
   column-gap: 0;
   row-gap: 0;
 }
-.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] .composer-field {
+.dovun-assistant .assistant-input-box[data-arrangement='mobile']:is([data-inline-expanded], [data-expanded='true']) .composer-field {
   grid-template-areas: 'input input input' 'tools . actions';
-  grid-template-rows: minmax(0, 1fr) auto;
-  height: 100%;
   align-items: end;
   row-gap: 4px;
+}
+.dovun-assistant .assistant-input-box[data-arrangement='mobile'][data-expanded='true'] .composer-field {
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
 }
 .composer-text-region {
   --composer-toggle-size: 44px;
@@ -207,6 +210,11 @@
 }
 .composer-text-region[data-editor-controls] {
   padding-inline-end: var(--composer-toggle-size);
+}
+.dovun-assistant .assistant-input-box[data-inline-expanded] .composer-text-region textarea {
+  height: var(--composer-inline-height, 88px);
+  white-space: pre-wrap;
+  overflow: hidden auto;
 }
 [data-arrangement='mobile'][data-expanded='true'] .composer-text-region { align-self: stretch; min-height: 0; }
 .dovun-assistant .assistant-input-box[data-expanded='true'] .composer-text-region textarea {

@@ -66,12 +66,14 @@ test.describe('手机内置助手的专注编辑', () => {
 
   for (const { width, height, identity, title } of [
     { width: 320, height: 720, identity: 'work', title: '工作助手' },
+    { width: 320, height: 720, identity: 'study', title: '学习助手' },
+    { width: 390, height: 844, identity: 'work', title: '工作助手' },
     { width: 390, height: 844, identity: 'study', title: '学习助手' },
   ]) {
-    test(`${width}px ${title}：触摸和 Tab 切换编辑模式，换行和候选确认不发送`, async ({ page }) => {
+    test(`${width}px ${title}：聚焦增高、失焦保留草稿，专注编辑独立切换`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       const isStudy = identity === 'study';
-      await page.emulateMedia({ colorScheme: isStudy ? 'dark' : 'light', reducedMotion: 'reduce' });
+      await page.emulateMedia({ colorScheme: isStudy ? 'dark' : 'light', reducedMotion: width === 320 ? 'reduce' : 'no-preference' });
       // Cover the standalone assistant and the assistant opened from a workspace page.
       await page.goto(isStudy ? '/#/inbox' : '/#/chat');
       if (isStudy) {
@@ -98,32 +100,65 @@ test.describe('手机内置助手的专注编辑', () => {
       await expect(composer).toHaveAttribute('data-expanded', 'false');
       await expect(expand).toBeHidden();
       const compactHeight = await heightOf(page);
+      const composerHeight = async () => (await composer.boundingBox())!.height;
+      const compactComposerHeight = await composerHeight();
+      expect(compactHeight).toBeLessThanOrEqual(34);
       await input.tap({ position: { x: 12, y: 12 } });
       await expect(input).toBeFocused();
       await expect(expand).toBeVisible();
       await expect(composer).toHaveAttribute('data-expanded', 'false');
-      expect(await heightOf(page)).toBe(compactHeight);
+      await expect.poll(() => heightOf(page), { message: '普通输入聚焦后应增高' }).toBeGreaterThanOrEqual(compactHeight + 48);
+      const inlineHeight = await heightOf(page);
+      expect(inlineHeight).toBeLessThanOrEqual(174);
+      expect(await composerHeight()).toBeGreaterThan(compactComposerHeight + 48);
+      expect(await composerHeight()).toBeLessThan(height / 3);
 
       // The arrow belongs to the text wrapper, and leaves the same 44px gap in the text.
       const region = input.locator('..');
       await expect(region.getByRole('button', { name: '展开输入框' })).toBeVisible();
-      const regionBox = (await region.boundingBox())!;
-      const arrow = (await expand.boundingBox())!;
+      await region.evaluate(async element => {
+        await Promise.all(element.getAnimations().map(animation => animation.finished));
+      });
+      // The dock can move as its padding animates. Measure all three boxes in the same frame.
+      const { regionBox, arrow, focusedInputBox } = await region.evaluate(element => ({
+        regionBox: element.getBoundingClientRect().toJSON(),
+        arrow: element.querySelector('button')!.getBoundingClientRect().toJSON(),
+        focusedInputBox: element.querySelector('textarea')!.getBoundingClientRect().toJSON(),
+      }));
       expect(arrow.width).toBeGreaterThanOrEqual(44);
       expect(arrow.height).toBeGreaterThanOrEqual(44);
       expect(Math.abs(arrow.x + arrow.width - regionBox.x - regionBox.width)).toBeLessThanOrEqual(1);
       expect(Math.abs(arrow.y - regionBox.y)).toBeLessThanOrEqual(1);
-      const focusedInputBox = (await input.boundingBox())!;
       expect(focusedInputBox.x + focusedInputBox.width).toBeLessThanOrEqual(arrow.x + 1);
 
       await heading.tap();
+      await expect(input).not.toBeFocused();
       await expect(expand).toBeHidden();
+      await expect.poll(() => heightOf(page)).toBe(compactHeight);
+      await expect.poll(composerHeight).toBeCloseTo(compactComposerHeight, 0);
+      await expect(composer).toHaveAttribute('data-expanded', 'false');
+
+      const inlineDraft = Array.from({ length: 6 }, (_, index) => `普通输入草稿：第 ${index + 1} 行`).join('\n');
+      await input.tap({ position: { x: 12, y: 12 } });
+      await input.fill(inlineDraft);
+      await expect.poll(() => heightOf(page)).toBeGreaterThan(inlineHeight);
+      await heading.tap();
+      await expect(input).toHaveValue(inlineDraft);
+      await expect(expand).toBeHidden();
+      await expect.poll(() => heightOf(page)).toBe(compactHeight);
+      await expect.poll(composerHeight).toBeCloseTo(compactComposerHeight, 0);
+      await expect(composer).toHaveAttribute('data-expanded', 'false');
+
       await input.tap({ position: { x: 12, y: 12 } });
       await expand.tap();
       await expect(composer).toHaveAttribute('data-expanded', 'true');
       await expect(collapse).toBeVisible();
       await expect(input).toBeFocused();
+      await expect(input).toHaveValue(inlineDraft);
       await expect.poll(async () => (await composer.boundingBox())!.height / height).toBeGreaterThan(0.62);
+      await composer.evaluate(async element => {
+        await Promise.all(element.getAnimations().map(animation => animation.finished));
+      });
       const editorBox = (await composer.boundingBox())!;
       expect(editorBox.height / height).toBeLessThan(0.82);
       const headingBox = (await heading.boundingBox())!;
@@ -144,6 +179,7 @@ test.describe('手机内置助手的专注编辑', () => {
       await heading.tap();
       await expect(input).not.toBeFocused();
       await expect(collapse).toBeVisible();
+      await expect.poll(composerHeight).toBeCloseTo(editorBox.height, 0);
       await tools.tap();
       const sheet = page.getByRole('dialog', { name: '输入工具' });
       await expect(sheet.getByText('参考与资料')).toBeVisible();
@@ -193,12 +229,29 @@ test.describe('手机内置助手的专注编辑', () => {
       await expect(composer).toHaveAttribute('data-expanded', 'true');
       await input.focus();
       await simulateKeyboard(page, keyboardViewport);
+      const collapseFrames = await collapse.evaluateHandle(button => {
+        const textarea = button.parentElement!.querySelector('textarea')!;
+        return { finished: new Promise(resolve => {
+          button.addEventListener('click', async () => {
+            const frames = [];
+            for (let i = 0; i < 8; i++) {
+              await new Promise(requestAnimationFrame);
+              frames.push({ height: textarea.getBoundingClientRect().height, focused: document.activeElement === textarea });
+            }
+            resolve(frames);
+          }, { once: true });
+        }) };
+      });
       await collapse.tap();
       await expect(input).not.toBeFocused();
       await expect(expand).toBeHidden();
       await expect(composer).toHaveAttribute('data-expanded', 'false');
       await expect(input).toHaveValue(message);
       await simulateKeyboard(page, null);
+      const afterCollapse = await collapseFrames.evaluate(sample => sample.finished);
+      await collapseFrames.dispose();
+      expect(afterCollapse).toEqual(Array(8).fill({ height: compactHeight, focused: false }));
+      await expect.poll(composerHeight).toBeCloseTo(compactComposerHeight, 0);
 
       // The keyboard path reaches the arrow from the textbox and activates it.
       await tools.focus();
@@ -206,9 +259,23 @@ test.describe('手机内置助手的专注编辑', () => {
       await expect(input).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(expand).toBeFocused();
+      await expect.poll(() => heightOf(page)).toBeGreaterThanOrEqual(inlineHeight);
       await page.keyboard.press('Space');
       await expect(composer).toHaveAttribute('data-expanded', 'true');
       await expect(input).toHaveValue(message);
+      await page.keyboard.press('Tab');
+      await expect(collapse).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(composer).toHaveAttribute('data-expanded', 'false');
+      await expect(input).not.toBeFocused();
+      await expect.poll(() => heightOf(page)).toBe(compactHeight);
+      await expect(input).toHaveValue(message);
+      await page.keyboard.press('Tab');
+      await expect(input).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(expand).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(composer).toHaveAttribute('data-expanded', 'true');
       expect(sent).toHaveLength(0);
       await simulateKeyboard(page, keyboardViewport);
       await send.tap();
@@ -248,6 +315,7 @@ test('手机紧凑态继续用 Enter 发送', async ({ page }) => {
   const input = panel.getByRole('textbox', { name: '向 AI 提问' });
   const message = '紧凑态 Enter 发送';
   await input.fill(message);
+  await expect.poll(() => heightOf(page)).toBeGreaterThanOrEqual(76);
   await expect(panel.locator('[data-arrangement="mobile"]')).toHaveAttribute('data-expanded', 'false');
   const [request] = await Promise.all([
     page.waitForRequest(request => new URL(request.url()).pathname === '/api/chat' && request.method() === 'POST'),
@@ -255,4 +323,5 @@ test('手机紧凑态继续用 Enter 发送', async ({ page }) => {
   ]);
   expect(request.postDataJSON()).toMatchObject({ identityId: 'work', message });
   await expect(panel.getByText('Mock 模型回复。', { exact: true })).toBeVisible();
+  await expect.poll(() => heightOf(page)).toBeLessThanOrEqual(34);
 });
