@@ -9,19 +9,30 @@ export type ModelConfig = { source?: ModelSource; baseUrl: string; apiKey: strin
 /** One saved provider config in `model_profiles_json`; the API key stays server-side like the legacy row. */
 export type StoredModelProfile = { source?: ModelSource; id: string; name: string; baseUrl: string; apiKey: string; model: string; contextWindow: number | null };
 export type PublicModelProfile = { source?: ModelSource; id: string; name: string; baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null };
-export type PublicSettings = { baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null; profiles: PublicModelProfile[]; activeProfileId: string; identityModels: Record<'work' | 'study', { model: string } | null> };
+/** The model or subscription an assistant identity explicitly saved for its next message. */
+export type PublicModelSelection = { source: 'api' } | { source: 'kimi-code'; profileId: string };
+export type PublicSettings = { baseUrl: string; model: string; contextWindow: number | null; apiKeyConfigured: boolean; apiKeyMasked: string | null; profiles: PublicModelProfile[]; activeProfileId: string; identityModels: Record<'work' | 'study', { model: string } | null>; modelSelections: Record<'work' | 'study', PublicModelSelection | null> };
 /** 0 / empty means unknown. Kept within a plausible model-window range. */
 export const CONTEXT_WINDOW_MIN = 1024;
 export const CONTEXT_WINDOW_MAX = 10_000_000;
 const windowOrNull = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= CONTEXT_WINDOW_MIN && value <= CONTEXT_WINDOW_MAX ? value : null;
 export type AssistantIdentityModelOverride = { baseUrl?: string; apiKey?: string; model?: string; contextWindow?: number };
-function readAssistantIdentityJson(raw: string | null | undefined): Record<string, AssistantIdentityModelOverride> {
+type AssistantIdentitySettings = AssistantIdentityModelOverride & { modelSelection?: unknown };
+function readAssistantIdentityJson(raw: string | null | undefined): Record<string, AssistantIdentitySettings> {
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    return parsed as Record<string, AssistantIdentityModelOverride>;
+    return parsed as Record<string, AssistantIdentitySettings>;
   } catch { return {}; }
+}
+/** Only an explicit, known selection survives; malformed legacy data falls back to the identity default. */
+function readModelSelection(value: unknown): PublicModelSelection | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const item = value as Record<string, unknown>;
+  if (item.source === 'api') return { source: 'api' };
+  if (item.source === 'kimi-code' && typeof item.profileId === 'string' && item.profileId.trim()) return { source: 'kimi-code', profileId: item.profileId.trim() };
+  return null;
 }
 export interface CredentialStore { read(): Promise<string | null>; write(value: string): Promise<void>; clear(): Promise<void>; }
 const now = () => new Date().toISOString();
@@ -59,14 +70,17 @@ export class SettingsService {
     const { profiles, activeProfileId } = await this.ensureProfiles();
     const setting = await this.getStored();
     const apiKey = await this.credentialsStore.read();
+    const identitySettings = readAssistantIdentityJson(setting?.assistantIdentityJson);
     const identityModels: PublicSettings['identityModels'] = { work: null, study: null };
+    const modelSelections: PublicSettings['modelSelections'] = { work: null, study: null };
     for (const identityId of ['work', 'study'] as const) {
+      modelSelections[identityId] = readModelSelection(identitySettings[identityId]?.modelSelection);
       try {
         const config = await this.credentials(identityId);
         identityModels[identityId] = config ? { model: config.model } : null;
       } catch { identityModels[identityId] = null; }
     }
-    return { baseUrl: setting?.openaiBaseUrl ?? '', model: setting?.openaiModel ?? '', contextWindow: windowOrNull(setting?.openaiContextWindow), apiKeyConfigured: Boolean(apiKey), apiKeyMasked: this.mask(apiKey ?? ''), activeProfileId, profiles: profiles.map((profile) => this.toPublicProfile(profile)), identityModels } satisfies PublicSettings;
+    return { baseUrl: setting?.openaiBaseUrl ?? '', model: setting?.openaiModel ?? '', contextWindow: windowOrNull(setting?.openaiContextWindow), apiKeyConfigured: Boolean(apiKey), apiKeyMasked: this.mask(apiKey ?? ''), activeProfileId, profiles: profiles.map((profile) => this.toPublicProfile(profile)), identityModels, modelSelections } satisfies PublicSettings;
   }
   /** 模型配置：全局一套；非 work 身份可用 app_settings.assistantIdentityJson 覆盖 baseUrl/apiKey/model，空字段回落全局。 */
   async credentials(identityId?: string): Promise<ModelConfig | null> {
@@ -91,6 +105,32 @@ export class SettingsService {
     if (!profile) throw badRequest('所选 Kimi Code 套餐配置不可用，请重新选择');
     assertKimiCodeProfile(profile);
     return profile;
+  }
+  /** Save only the explicit next-turn choice for one assistant identity; other identity settings stay untouched. */
+  async saveModelSelection(identityId: 'work' | 'study', input: { source: 'api' } | { source: 'kimi-code'; profileId: string }) {
+    const { profiles } = await this.ensureProfiles();
+    let selection: PublicModelSelection;
+    if (input.source === 'kimi-code') {
+      const profile = profiles.find(item => item.id === input.profileId && item.source === 'kimi-code');
+      if (!profile) throw badRequest('所选 Kimi Code 套餐配置不可用，请重新选择');
+      assertKimiCodeProfile(profile);
+      selection = { source: 'kimi-code', profileId: profile.id };
+    } else {
+      selection = { source: 'api' };
+    }
+    const setting = await this.getStored();
+    const identities = readAssistantIdentityJson(setting?.assistantIdentityJson);
+    const next = {
+      ...identities,
+      [identityId]: { ...(identities[identityId] ?? {}), modelSelection: selection },
+    };
+    const data = { assistantIdentityJson: JSON.stringify(next), updatedAt: now() };
+    await prisma.appSetting.upsert({
+      where: { id: this.id },
+      create: { mobileNavigationJson: defaultMobileNavigationJson, id: this.id, createdAt: now(), ...data },
+      update: data,
+    });
+    return this.getPublic();
   }
   /** Window for the model a given identity actually calls; null when unknown. */
   async contextWindow(identityId?: string) { return (await this.credentials(identityId))?.contextWindow ?? null; }

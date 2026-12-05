@@ -60,4 +60,11 @@ describe('chat next-turn model status', () => {
     expect(html).toContain('下一条会用');
     expect(html).toContain('没有可用模型');
   });
+
+  it('shows loading, read failure and save failure instead of a fallback model', () => {
+    expect(chatNextModelStatus(settings, 'work', '', i18n.t, { loading: true }).label).toBe('正在读取模型选择…');
+    expect(chatNextModelStatus(settings, 'work', '', i18n.t, { loadFailed: true }).label).toBe('无法读取模型选择，已暂停发送');
+    expect(chatNextModelStatus(settings, 'work', 'kimi', i18n.t, { selectionError: 'save failed' }).label).toBe('模型选择未保存，已暂停发送');
+    expect(chatNextModelStatus(settings, 'work', 'deleted', i18n.t).label).toBe('下一条会用：所选配置不可用');
+  });
 });

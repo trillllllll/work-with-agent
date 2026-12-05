@@ -16,11 +16,23 @@ type ChatModelPickerProps = {
   onSubscriptionPick: (id: string) => void;
 };
 
-export function chatNextModelStatus(settings: Settings | undefined, identityId: 'work' | 'study', subscriptionProfileId: string | null | undefined, t: TFunction) {
+type ModelStatusState = {
+  /** The server settings (and therefore the saved selection) are still loading. */
+  loading?: boolean;
+  /** The last settings read failed and nothing cached can resolve the saved selection. */
+  loadFailed?: boolean;
+  /** The explicit choice could not be saved, so sending stays blocked. */
+  selectionError?: string;
+};
+
+export function chatNextModelStatus(settings: Settings | undefined, identityId: 'work' | 'study', subscriptionProfileId: string | null | undefined, t: TFunction, state: ModelStatusState = {}) {
   const selected = settings?.profiles?.find(profile => profile.source === 'kimi-code' && profile.id === subscriptionProfileId);
   const needsChoice = subscriptionProfileId === null;
   const resolved = settings?.identityModels ? settings.identityModels[identityId] : identityId === 'work' && settings?.model && settings.baseUrl && settings.apiKeyConfigured ? { model: settings.model } : null;
   const genericTarget = resolved ? `${t('settings:modelSettings.generic')} · ${resolved.model}` : t('settings:modelSettings.noUsableModel');
+  if (state.loadFailed) return { label: t('settings:modelSettings.selectionLoadFailed'), resolved, genericTarget };
+  if (state.loading) return { label: t('settings:modelSettings.selectionLoading'), resolved, genericTarget };
+  if (state.selectionError) return { label: t('settings:modelSettings.selectionSaveFailed'), resolved, genericTarget };
   const target = needsChoice ? t('settings:modelSettings.chooseProfile') : subscriptionProfileId
     ? selected ? `${t('settings:modelSettings.subscription')} · ${selected.name} · ${selected.model}` : t('settings:modelSettings.selectionMissing')
     : genericTarget;

@@ -114,24 +114,94 @@ test('Settings API subscription profile and explicit assistant send', async ({ p
   expect(sent.postDataJSON().subscriptionProfileId).toBe(id);
   expect(sent.postData()).not.toContain(fakeKey);
   await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText('Synthetic subscription tool turn complete.');
+
+  const nextModel = page.getByTestId('assistant-next-model');
+  // Sending no longer consumes the explicit choice.
+  await expect(nextModel).toContainText('Kimi Code 会员套餐');
+  await expect(nextModel).toContainText('Synthetic overseas');
+  await expect(nextModel).not.toContainText('选择本次模型');
+
+  // A refreshed page reads the same saved work selection from the server.
+  await page.reload();
+  await expect(nextModel).toContainText('Kimi Code 会员套餐');
+  await expect(nextModel).toContainText('Synthetic overseas');
+
+  // Consecutive send in the same conversation still uses the subscription.
+  await page.getByLabel('向 AI 提问').fill('Synthetic fixture: read the clock again.');
+  const secondOutgoing = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  expect((await secondOutgoing).postDataJSON().subscriptionProfileId).toBe(id);
+  await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText('Synthetic subscription tool turn complete.');
+
+  // A new conversation keeps the same explicit work selection.
+  const firstConversation = await page.evaluate(() => localStorage.getItem('dovun.conversationId'));
+  await page.getByRole('button', { name: '新对话', exact: true }).click();
+  await expect(nextModel).toContainText('Kimi Code 会员套餐');
+
+  // Reopening an older conversation from history also keeps it.
+  await page.getByTestId('assistant-more-actions').click();
+  const historyItem = page.getByRole('menuitem', { name: '历史对话', exact: true });
+  if (await historyItem.isVisible().catch(() => false)) {
+    await historyItem.click();
+  } else {
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: '历史对话', exact: true }).click();
+  }
+  const historySheet = page.locator('.assistant-tools-sheet');
+  await expect(historySheet).toBeVisible();
+  await historySheet.locator('button:has(time)').first().click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('dovun.conversationId'))).toBe(firstConversation);
+  await expect(nextModel).toContainText('Kimi Code 会员套餐 · Synthetic overseas');
+
+  // The study assistant starts from its own default; work's choice does not leak across.
+  await page.getByTestId('assistant-more-actions').click();
+  await page.getByRole('menuitem', { name: '学习助手', exact: true }).click();
+  await expect(nextModel).toHaveText('下一条会用：通用 API（按量） · mock-model');
+  await page.getByLabel('向 AI 提问').fill('Synthetic study generic message.');
+  const studyGenericOutgoing = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const studyGeneric = await studyGenericOutgoing;
+  expect(studyGeneric.postDataJSON().identityId).toBe('study');
+  expect(studyGeneric.postDataJSON().subscriptionProfileId).toBeUndefined();
+  await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText(/Mock 模型回复。|当前任务已读取完成。/);
+
+  // Saving the subscription for study is independent and applies to its next request.
   await page.getByTestId('assistant-input-tools').click();
-  await expect(picker).not.toContainText('Synthetic overseas');
-  await expect(picker).toContainText('下一条会用');
-  await expect(picker).toContainText('选择本次模型');
+  await picker.click();
+  await page.getByRole('button', { name: /Kimi Code 会员套餐 · Synthetic overseas/ }).click();
+  await expect(picker).toContainText('Kimi Code 会员套餐 · Synthetic overseas');
   await page.getByRole('button', { name: '关闭详情' }).click();
-  await page.getByLabel('向 AI 提问').fill('Synthetic follow-up draft.');
-  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+  await page.getByLabel('向 AI 提问').fill('Synthetic study subscription message.');
+  const studySubscriptionOutgoing = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const studySubscription = await studySubscriptionOutgoing;
+  expect(studySubscription.postDataJSON().identityId).toBe('study');
+  expect(studySubscription.postDataJSON().subscriptionProfileId).toBe(id);
+  await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText('Synthetic subscription tool turn complete.');
+
+  // Work kept its own subscription; switching back must not show study's or the generic default.
+  await page.getByTestId('assistant-more-actions').click();
+  await page.getByRole('menuitem', { name: '工作助手', exact: true }).click();
+  await expect(nextModel).toContainText('Kimi Code 会员套餐 · Synthetic overseas');
+
+  // Explicitly switching work back to the generic API only changes work.
   await page.getByTestId('assistant-input-tools').click();
   await picker.click();
   await page.getByRole('button', { name: /通用 API（按量） · mock-model/ }).click();
   await expect(picker).toContainText('下一条会用：通用 API（按量） · mock-model');
   await page.getByRole('button', { name: '关闭详情' }).click();
+  await page.getByLabel('向 AI 提问').fill('Synthetic work generic follow-up.');
   const genericOutgoing = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   const genericSent = await genericOutgoing;
   expect(genericSent.postDataJSON().subscriptionProfileId).toBeUndefined();
   expect(genericSent.postDataJSON().identityId).toBe('work');
-  await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText('当前任务已读取完成。');
+  await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText(/Mock 模型回复。|当前任务已读取完成。/);
+
+  // Study still uses the subscription after work switched back.
+  await page.getByTestId('assistant-more-actions').click();
+  await page.getByRole('menuitem', { name: '学习助手', exact: true }).click();
+  await expect(nextModel).toContainText('Kimi Code 会员套餐 · Synthetic overseas');
   await expect(page.getByLabel('向 AI 提问')).toHaveValue('');
 });
 
@@ -195,14 +265,14 @@ test('same model ID keeps generic default and one-shot Kimi channels distinct', 
   expect((await kimiOutgoing).postDataJSON().subscriptionProfileId).toBe(subscriptionId);
   await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText('Synthetic subscription tool turn complete.');
   await expect(nextModel).toBeVisible();
-  await expect(nextModel).toHaveText('下一条会用：选择本次模型');
-  await expect(nextModel).not.toContainText('Same ID Kimi');
+  await expect(nextModel).toHaveText(`下一条会用：Kimi Code 会员套餐 · Same ID Kimi · ${model}`);
+  await expect(nextModel).not.toContainText('选择本次模型');
 
   await page.getByTestId('assistant-input-tools').click();
-  await expect(picker).toContainText('下一条会用：选择本次模型');
+  await expect(picker).toContainText(`下一条会用：Kimi Code 会员套餐 · Same ID Kimi · ${model}`);
   await picker.click();
   await expect(genericOption).toHaveAttribute('aria-pressed', 'false');
-  await expect(subscriptionOption).toHaveAttribute('aria-pressed', 'false');
+  await expect(subscriptionOption).toHaveAttribute('aria-pressed', 'true');
   await genericOption.click();
   await expect(picker).toContainText(`下一条会用：通用 API（按量） · ${model}`);
   await page.getByRole('button', { name: '关闭详情' }).click();
@@ -215,4 +285,72 @@ test('same model ID keeps generic default and one-shot Kimi channels distinct', 
   await page.getByRole('button', { name: '发送', exact: true }).click();
   expect((await genericOutgoing).postDataJSON().subscriptionProfileId).toBeUndefined();
   await expect(page.locator('.assistant-message[data-role=assistant]').last()).toContainText('Synthetic generic same-id channel reply.');
+});
+
+test('blocks sending when the saved subscription is deleted or the new choice cannot be saved', async ({ page, request }) => {
+  const base = process.env.E2E_API_URL!;
+  const fakeKey = 'sk-kimi-synthetic-browser-fixture';
+  await request.patch(base + '/api/settings', { data: { baseUrl: 'http://127.0.0.1:4010/v1', model: 'mock-model', apiKey: 'synthetic-generic-key' } });
+  const saved = await request.post(base + '/api/settings/profiles', { data: { source: 'kimi-code', name: 'Blocked fixture', model: 'kimi-for-coding', baseUrl: 'https://api.kimi.ai/coding/v1', apiKey: fakeKey } });
+  const profileId = (await saved.json()).data.profiles.find((profile: { source?: string }) => profile.source === 'kimi-code').id;
+
+  await page.goto('/#/chat');
+  const closeDetails = async () => {
+    const sheet = page.locator('.assistant-tools-sheet');
+    const close = page.getByRole('button', { name: '关闭详情' });
+    for (let attempt = 0; attempt < 3 && await sheet.isVisible().catch(() => false); attempt += 1) {
+      if (await close.isVisible().catch(() => false)) await close.click({ force: true });
+      if (await sheet.isVisible().catch(() => false)) await page.keyboard.press('Escape');
+    }
+    await expect(sheet).toHaveCount(0);
+  };
+  await page.getByTestId('assistant-input-tools').click();
+  const picker = page.getByTestId('assistant-model-trigger');
+  await picker.click();
+  await page.getByRole('button', { name: /Kimi Code 会员套餐 · Blocked fixture/ }).click();
+  await expect(picker).toContainText('Kimi Code 会员套餐 · Blocked fixture');
+  await closeDetails();
+
+  // A failed save keeps the next send blocked and never falls back to the previous model.
+  await page.route('**/api/settings/model-selection/work', route => route.fulfill({ status: 500, json: { data: null, error: 'Synthetic model selection save failure' } }));
+  await page.getByTestId('assistant-input-tools').click();
+  await picker.click();
+  await page.getByRole('button', { name: /通用 API（按量） · mock-model/ }).click();
+  await expect(picker).toContainText('下一条会用：选择本次模型');
+  await closeDetails();
+  await expect(page.getByRole('alert')).toContainText('Synthetic model selection save failure');
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+  let chatPosts = 0;
+  page.on('request', req => { if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat') chatPosts++; });
+  await page.getByLabel('向 AI 提问').fill('This must not be sent.');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  expect(chatPosts).toBe(0);
+
+  // After the server recovers, the explicit switch back works.
+  await page.unroute('**/api/settings/model-selection/work');
+  await page.getByTestId('assistant-input-tools').click();
+  await picker.click();
+  await page.getByRole('button', { name: /通用 API（按量） · mock-model/ }).click();
+  await expect(picker).toContainText('下一条会用：通用 API（按量） · mock-model');
+  await closeDetails();
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
+
+  // Select the subscription again, then delete it from the server.
+  await page.getByTestId('assistant-input-tools').click();
+  await picker.click();
+  await page.getByRole('button', { name: /Kimi Code 会员套餐 · Blocked fixture/ }).click();
+  await closeDetails();
+  const removed = await request.delete(`${base}/api/settings/profiles/${profileId}`);
+  expect(removed.ok()).toBe(true);
+  await page.reload();
+  const nextModel = page.getByTestId('assistant-next-model');
+  await expect(nextModel).toContainText('所选配置不可用');
+  await expect(page.getByRole('alert')).toContainText('这个助手原来选择的 Kimi Code 套餐已失效或被删除');
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+  chatPosts = 0;
+  await page.getByLabel('向 AI 提问').fill('This must not be sent either.');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  expect(chatPosts).toBe(0);
 });

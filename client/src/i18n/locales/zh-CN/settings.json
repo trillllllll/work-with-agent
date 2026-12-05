@@ -233,7 +233,7 @@
   },
   "modelSettings": {
     "title": "模型设置 · API",
-    "description": "通用 API 可设为聊天和后台任务的默认配置。Kimi Code 会员套餐供本人在助手中按次选择。",
+    "description": "通用 API 可设为聊天和后台任务的默认配置。Kimi Code 会员套餐供本人在助手中选择；工作助手和学习助手分别记住各自显式选择的模型或套餐。",
     "loadFailed": "设置加载失败",
     "profilesSummary": "{{count}} 套配置 · 当前默认「{{name}}」",
     "noProfilesHint": "还没有配置。点「新建配置」填接口地址和 API Key 开始。",
@@ -310,7 +310,7 @@
     "china": "中国",
     "overseas": "海外",
     "consoleKey": "Kimi Code Console 套餐 API Key",
-    "subscriptionHint": "仅供本人在助手中手动发送消息。保存后，在输入工具的模型选择器里选择本次使用的套餐。",
+    "subscriptionHint": "仅供本人在助手中手动发送消息。保存后，在输入工具的模型选择器里选择套餐；工作助手和学习助手会分别记住这个选择。",
     "manualModel": "可从公开推荐中选择，或手填合法模型 ID。列表不读取账号权限，实际可用性由发送时的套餐权益决定。",
     "manualWindow": "可按套餐文档手填上下文上限，未知时留空。",
     "saveSubscription": "保存套餐配置",
@@ -321,11 +321,15 @@
     "noUsableModel": "没有可用模型",
     "selectionMissing": "所选配置不可用",
     "reselectModel": "请在输入工具中选择下一条消息要使用的模型，再手动发送。",
-    "resendSubscription": "未找到已接收的套餐请求。请核对草稿，重新选择套餐后手动发送。",
+    "resendSubscription": "未找到已接收的套餐请求。请核对草稿后重新发送。",
     "selectHint": "已保存 Kimi Code 套餐，请在输入工具的「生成设置」里选择本次模型。",
     "extraUsage": "套餐额度用完后，如果已在 Kimi 开启加油包，Kimi 可能继续从加油包余额扣费。只想用套餐额度，请在 Kimi 关闭加油包。",
     "console": "Kimi Code Console",
-    "deleteLastDefault": "删除后将只剩套餐配置，后台任务没有默认模型。"
+    "deleteLastDefault": "删除后将只剩套餐配置，后台任务没有默认模型。",
+    "selectionMissingHint": "这个助手原来选择的 Kimi Code 套餐已失效或被删除。请重新选择模型后再发送。",
+    "selectionLoading": "正在读取模型选择…",
+    "selectionLoadFailed": "无法读取模型选择，已暂停发送",
+    "selectionSaveFailed": "模型选择未保存，已暂停发送"
   },
   "backup": {
     "title": "备份与恢复",

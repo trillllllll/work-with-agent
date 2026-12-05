@@ -294,6 +294,17 @@ app.post('/api/settings/profiles/:id/activate', async (req, res, next) => {
 app.post('/api/settings/profiles/:id/copy', async (req, res, next) => {
   try { send(res, await settings.copyProfile(String(req.params.id))); } catch (error) { next(error); }
 });
+// 工作/学习助手各自记住用户显式选择的通用 API 或 Kimi Code 套餐；只保存选择，不写默认凭据。
+const modelSelectionBody = z.discriminatedUnion('source', [
+  z.object({ source: z.literal('api') }).strict(),
+  z.object({ source: z.literal('kimi-code'), profileId: z.string().trim().min(1).max(80) }).strict(),
+]);
+app.put('/api/settings/model-selection/:identityId', schema(modelSelectionBody), async (req, res, next) => {
+  try {
+    const identityId = z.enum(['work', 'study']).parse(req.params.identityId);
+    send(res, await settings.saveModelSelection(identityId, req.body));
+  } catch (error) { next(error); }
+});
 // 模型列表同走供应商的 /models：服务端代理避免 CORS，Key 不进浏览器请求记录；不回传上游响应体。
 const modelCatalogBody = z.object({ baseUrl: z.string().trim().max(2000).optional(), apiKey: z.string().trim().max(1000).optional(), profileId: z.string().trim().max(80).optional() }).strict();
 app.post('/api/settings/models', schema(modelCatalogBody), async (req, res, next) => {

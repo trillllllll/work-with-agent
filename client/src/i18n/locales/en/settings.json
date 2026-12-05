@@ -234,7 +234,7 @@
   },
   "modelSettings": {
     "title": "Model settings · API",
-    "description": "Generic API profiles can be the default for chat and background jobs. Select a personal Kimi Code subscription for an individual assistant turn.",
+    "description": "Generic API profiles can be the default for chat and background jobs. Work and study assistants each remember the model or Kimi Code subscription you explicitly select.",
     "loadFailed": "Couldn't load settings",
     "profilesSummary": "{{count}} profiles · current default: {{name}}",
     "noProfilesHint": "No profiles yet. Click \"New profile\" to add an endpoint and API key.",
@@ -311,7 +311,7 @@
     "china": "China",
     "overseas": "Overseas",
     "consoleKey": "Membership API key from Kimi Code Console",
-    "subscriptionHint": "For your own interactive assistant turns. After saving, select the subscription for your next message in the composer’s model picker.",
+    "subscriptionHint": "For your own interactive assistant turns. After saving, select the subscription in the composer’s model picker; the work and study assistants remember their own choice.",
     "manualModel": "Choose a public recommendation or type any valid model ID. This list does not read account access; your plan is checked only when you send.",
     "manualWindow": "Use the context limit documented for your plan, or leave it blank.",
     "saveSubscription": "Save subscription",
@@ -322,11 +322,15 @@
     "noUsableModel": "No usable model",
     "selectionMissing": "Selected profile unavailable",
     "reselectModel": "Choose a model in the input tools before sending the next message.",
-    "resendSubscription": "No accepted subscription turn was found. Check the draft, select your subscription and send again.",
+    "resendSubscription": "No accepted subscription turn was found. Check the draft and send it again.",
     "selectHint": "A Kimi Code subscription is saved. Select it under generation settings in the composer tools.",
     "extraUsage": "If Extra Usage is on, Kimi may use that balance after your included quota runs out. To use only your included quota, turn off Extra Usage in Kimi.",
     "console": "Kimi Code Console",
-    "deleteLastDefault": "Only subscription profiles will remain. Background jobs will have no default model."
+    "deleteLastDefault": "Only subscription profiles will remain. Background jobs will have no default model.",
+    "selectionMissingHint": "The Kimi Code subscription saved for this assistant is no longer available. Select another model before sending.",
+    "selectionLoading": "Loading the saved model choice…",
+    "selectionLoadFailed": "Couldn't load the saved model choice, so sending is paused",
+    "selectionSaveFailed": "The model choice was not saved, so sending is paused"
   },
   "backup": {
     "title": "Backup and restore",
